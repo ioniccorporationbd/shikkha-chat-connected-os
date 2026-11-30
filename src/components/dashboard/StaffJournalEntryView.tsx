@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiArrowLeft, FiBookOpen, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBookOpen, FiPlus, FiRefreshCw, FiTrash2, FiX } from "react-icons/fi";
 
 import DashboardSelect from "@/components/dashboard/DashboardSelect";
+import AccountSearchInput from "@/components/dashboard/journal/AccountSearchInput";
 import ShikkhaLoader from "./ShikkhaLoader";
 import StaffJournalEntryHistoryPanel from "./StaffJournalEntryHistoryPanel";
 import { formatAmount } from "@/lib/expense-claim/format";
@@ -162,6 +163,16 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
     setRows((prev) =>
       prev.map((row) => (row.id === id ? { ...row, account, partyType: "", party: "" } : row))
     );
+  };
+
+  // "সারি যোগ করুন" (Add row) appends a fresh line; "সারি মুছুন" removes one but
+  // never drops below the two balanced lines the entry needs.
+  const addRow = () => {
+    setRows((prev) => [...prev, newRow()]);
+  };
+
+  const removeRow = (id: string) => {
+    setRows((prev) => (prev.length <= 2 ? prev : prev.filter((row) => row.id !== id)));
   };
 
   const onPartyTypeChange = (id: string, partyType: string) => {
@@ -408,24 +419,6 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
               ariaLabel={copy.fCostCenter}
             />
           </Field>
-          <Field label={copy.fTitle} className="sm:col-span-2">
-            <input
-              type="text"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder={copy.fTitlePlaceholder}
-              className={inputClass}
-            />
-          </Field>
-          <Field label={copy.fRemark} className="sm:col-span-2">
-            <textarea
-              value={remark}
-              onChange={(event) => setRemark(event.target.value)}
-              placeholder={copy.fRemarkPlaceholder}
-              rows={2}
-              className={`${inputClass} resize-y`}
-            />
-          </Field>
         </div>
       </section>
 
@@ -433,6 +426,13 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
       <section className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold text-[var(--color-ink)]">{copy.accountsHeading}</h2>
+          <button
+            type="button"
+            onClick={addRow}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--color-action)] transition hover:bg-[var(--color-action-tint)]"
+          >
+            <FiPlus size={13} /> {copy.addRow}
+          </button>
         </div>
 
         <div className="overflow-x-auto">
@@ -444,19 +444,20 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
                 <th className="whitespace-nowrap px-2 py-2">{copy.colParty}</th>
                 <th className="whitespace-nowrap px-2 py-2 text-right">{copy.colDebit}</th>
                 <th className="whitespace-nowrap px-2 py-2 text-right">{copy.colCredit}</th>
+                <th className="whitespace-nowrap px-2 py-2 text-right">{copy.colAction}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-t border-[var(--color-line)] align-top">
-                  <td className="min-w-[220px] px-2 py-2">
-                    <DashboardSelect
+                  <td className="min-w-[240px] px-2 py-2">
+                    <AccountSearchInput
                       value={row.account}
                       onChange={(value) => onAccountChange(row.id, value)}
                       options={accountOptions}
                       placeholder={copy.selectAccount}
                       ariaLabel={copy.colAccount}
-                      portal
+                      emptyLabel={copy.noAccounts}
                     />
                   </td>
                   <td className="min-w-[150px] px-2 py-2">
@@ -505,6 +506,18 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
                       placeholder="0"
                       className={`${inputClass} w-24 text-right`}
                     />
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => removeRow(row.id)}
+                      disabled={rows.length <= 2}
+                      aria-label={copy.removeRow}
+                      title={copy.removeRow}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)] hover:text-[var(--color-danger,#dc2626)] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <FiTrash2 size={15} />
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -604,6 +617,7 @@ interface Copy {
   colCostCenter: string;
   colAction: string;
   selectAccount: string;
+  noAccounts: string;
   selectParty: string;
   selectPartyType: string;
   selectCostCenter: string;
@@ -653,7 +667,8 @@ const EN: Copy = {
   colCredit: "Credit",
   colCostCenter: "Cost center",
   colAction: "Action",
-  selectAccount: "Select account",
+  selectAccount: "Search account",
+  noAccounts: "No accounts found",
   selectParty: "Select party",
   selectPartyType: "Select party type",
   selectCostCenter: "Select cost center",
@@ -703,7 +718,8 @@ const BN: Copy = {
   colCredit: "ক্রেডিট",
   colCostCenter: "কস্ট সেন্টার",
   colAction: "অ্যাকশন",
-  selectAccount: "অ্যাকাউন্ট নির্বাচন করুন",
+  selectAccount: "অ্যাকাউন্ট খুঁজে নির্বাচন করুন",
+  noAccounts: "কোনো অ্যাকাউন্ট পাওয়া যায়নি",
   selectParty: "পক্ষ নির্বাচন করুন",
   selectPartyType: "পক্ষের ধরন নির্বাচন করুন",
   selectCostCenter: "কস্ট সেন্টার নির্বাচন করুন",
@@ -722,8 +738,8 @@ const BN: Copy = {
   errRows: "কমপক্ষে দুটি অ্যাকাউন্ট সারি যোগ করুন।",
   errAccount: "প্রতিটি সারিতে অ্যাকাউন্ট লাগবে।",
   errDebitCredit: "প্রতিটি সারিতে হয় ডেবিট নাহয় ক্রেডিট, দুটোই নয়।",
-  errParty: "পেয়েবল / রিসিভেবল সারির জন্য পক্ষ নির্বাচন করুন।",
-  errPartyType: "পেয়েবল / রিসিভেবল সারির জন্য পক্ষের ধরন নির্বাচন করুন।",
+  errParty: "পেয়েবল / রিসিভেবল সারির জন্য পক্ষ নির্বাচন করুন।",
+  errPartyType: "পেয়েবল / রিসিভেবল সারির জন্য পক্ষের ধরন নির্বাচন করুন।",
   errBalance: "ডেবিট ও ক্রেডিট সমান এবং শূন্যের বেশি হতে হবে।",
 };
 
