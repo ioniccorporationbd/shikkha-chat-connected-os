@@ -6,7 +6,6 @@ import { todayLocalIso } from "@/lib/format/datetime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FiArrowLeft,
-  FiCreditCard,
   FiRefreshCw,
   FiSearch,
   FiX,
@@ -495,18 +494,7 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   ]);
 
   const heading = (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex items-start gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--color-primary)] text-[19px] text-[var(--color-white)]">
-          <FiCreditCard />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-[16px] font-semibold text-[var(--color-primary)]">{copy.heading}</h2>
-          <p className="mt-0.5 text-[12px] text-[color-mix(in_srgb,var(--color-primary)_58%,transparent)]">
-            {copy.subtitle}
-          </p>
-        </div>
-      </div>
+    <div className="flex flex-wrap items-center justify-end gap-3">
       <button
         type="button"
         onClick={onBack}
@@ -576,18 +564,7 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
 
   const paymentForm = open ? (
     <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] p-4 sm:p-5">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--color-primary)] text-[var(--color-white)]">
-            <FiCreditCard size={16} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold text-[var(--color-primary)]">{copy.heading}</h2>
-            <p className="mt-0.5 text-[11.5px] text-[color-mix(in_srgb,var(--color-primary)_58%,transparent)]">
-              {copy.subtitle}
-            </p>
-          </div>
-        </div>
+      <div className="mb-3 flex items-center justify-end gap-3">
         <button
           type="button"
           onClick={() => {
@@ -835,6 +812,7 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
       <StaffPaymentHistoryPanel
         refreshToken={historyToken}
         canCreate
+        formOpen={open}
         onMakePayment={() => setOpen(true)}
         onBack={onBack}
       >

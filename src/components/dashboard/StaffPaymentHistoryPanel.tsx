@@ -43,12 +43,14 @@ import { fetchStaffPaymentEntries } from "@/lib/staff-payment/api";
 export default function StaffPaymentHistoryPanel({
   refreshToken = 0,
   canCreate = false,
+  formOpen = false,
   onMakePayment,
   onBack,
   children,
 }: {
   refreshToken?: number;
   canCreate?: boolean;
+  formOpen?: boolean;
   onMakePayment?: () => void;
   onBack?: () => void;
   children?: ReactNode;
@@ -244,18 +246,7 @@ export default function StaffPaymentHistoryPanel({
   return (
     <section className="flex flex-col gap-4">
       {/* ---- Page header (mirrors the customer payment page) ---- */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--color-primary)] text-[var(--color-white)]">
-            <FiCreditCard size={20} />
-          </span>
-          <div className="min-w-0">
-            <h1 className="text-[20px] font-semibold">{copy.heading}</h1>
-            <p className="mt-0.5 text-[13px] text-[color-mix(in_srgb,var(--color-primary)_62%,transparent)]">
-              {copy.subtitle}
-            </p>
-          </div>
-        </div>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         <div className="flex items-center gap-2">
           {onMakePayment ? (
             <button
@@ -287,7 +278,7 @@ export default function StaffPaymentHistoryPanel({
 
       {children}
 
-      {loading ? (
+      {formOpen ? null : loading ? (
         <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] px-5 py-16 text-center">
           <p className="text-[13px] text-[color-mix(in_srgb,var(--color-primary)_58%,transparent)]">{copy.loading}</p>
         </div>
