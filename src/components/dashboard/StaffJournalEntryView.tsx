@@ -189,33 +189,28 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
   }, [rows]);
   const balanced = totals.debit > 0 && Math.abs(totals.diff) < 0.005;
 
+  // Every account cell draws from the SAME full ledger list the desk
+  // `accounts/account` view shows — `context.accounts` is the company's
+  // postable (non-group) ledger, each row carrying its `account_type`.
   const accountOptions: SelectOption[] = useMemo(
     () => (context?.accounts || []).map((account) => ({ value: account.value, label: account.label })),
     [context]
   );
-  const hasAccountType = (account: { account_type?: string }, type: string): boolean =>
-    (account.account_type || "").trim().toLowerCase().includes(type);
-  const expenseAccounts: SelectOption[] = useMemo(
-    () =>
-      (context?.accounts || [])
-        .filter((account) => hasAccountType(account, "expense account"))
-        .map((account) => ({ value: account.value, label: account.label })),
+  // Party Type / Party are meaningful only for receivable/payable ledgers. The
+  // eligibility comes straight from the selected Account's `account_type`
+  // field (e.g. "Employee Advances - MSL" -> account_type "Payable"), so no
+  // extra request is needed — the value is already in `context.accounts`.
+  const accountTypeOf = useCallback(
+    (accountName: string): string =>
+      (context?.accounts.find((account) => account.value === accountName)?.account_type || "")
+        .trim()
+        .toLowerCase(),
     [context]
   );
-  const payableAccounts: SelectOption[] = useMemo(() => {
-    // Prefer the dedicated Payable list that mirrors the desk
-    // account_type=Payable view (may include group accounts); fall back to
-    // filtering the postable account pool if it is empty.
-    const dedicated = context?.payable_accounts || [];
-    if (dedicated.length) return dedicated;
-    return (context?.accounts || [])
-      .filter((account) => hasAccountType(account, "payable"))
-      .map((account) => ({ value: account.value, label: account.label }));
-  }, [context]);
-  // Row 1 -> Expense Account, Row 2 -> Payable (as specified);
-  // any extra rows fall back to the full account list.
-  const accountOptionsForRow = (index: number): SelectOption[] =>
-    index === 0 ? expenseAccounts : index === 1 ? payableAccounts : accountOptions;
+  const rowNeedsParty = (accountName: string): boolean => {
+    const type = accountTypeOf(accountName);
+    return type === "payable" || type === "receivable";
+  };
   const costCenterOptions: SelectOption[] = useMemo(
     () =>
       (context?.cost_centers || []).map((center) => ({ value: center.value, label: center.label })),
@@ -276,8 +271,8 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
           .filter((row) => row.account)
           .map((row) => ({
             account: row.account,
-            party_type: row.partyType || undefined,
-            party: row.partyType ? row.party : undefined,
+            party_type: rowNeedsParty(row.account) ? row.partyType || undefined : undefined,
+            party: rowNeedsParty(row.account) && row.partyType ? row.party : undefined,
             debit: toNumber(row.debit),
             credit: toNumber(row.credit),
             cost_center: costCenter || undefined,
@@ -452,38 +447,46 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rowIndex) => (
+              {rows.map((row) => (
                 <tr key={row.id} className="border-t border-[var(--color-line)] align-top">
                   <td className="min-w-[220px] px-2 py-2">
                     <DashboardSelect
                       value={row.account}
                       onChange={(value) => onAccountChange(row.id, value)}
-                      options={accountOptionsForRow(rowIndex)}
+                      options={accountOptions}
                       placeholder={copy.selectAccount}
                       ariaLabel={copy.colAccount}
                       portal
                     />
                   </td>
                   <td className="min-w-[150px] px-2 py-2">
-                    <DashboardSelect
-                      value={row.partyType}
-                      onChange={(value) => onPartyTypeChange(row.id, value)}
-                      options={partyTypeOptions}
-                      placeholder={copy.selectPartyType}
-                      ariaLabel={copy.colPartyType}
-                      portal
-                    />
+                    {rowNeedsParty(row.account) ? (
+                      <DashboardSelect
+                        value={row.partyType}
+                        onChange={(value) => onPartyTypeChange(row.id, value)}
+                        options={partyTypeOptions}
+                        placeholder={copy.selectPartyType}
+                        ariaLabel={copy.colPartyType}
+                        portal
+                      />
+                    ) : (
+                      <span className="inline-block px-1 py-2 text-[13px] text-[var(--color-muted)]">—</span>
+                    )}
                   </td>
                   <td className="min-w-[170px] px-2 py-2">
-                    <DashboardSelect
-                      value={row.party}
-                      onChange={(value) => updateRow(row.id, { party: value })}
-                      options={partyCache[row.partyType] || []}
-                      placeholder={copy.selectParty}
-                      ariaLabel={copy.colParty}
-                      disabled={!row.partyType}
-                      portal
-                    />
+                    {rowNeedsParty(row.account) ? (
+                      <DashboardSelect
+                        value={row.party}
+                        onChange={(value) => updateRow(row.id, { party: value })}
+                        options={partyCache[row.partyType] || []}
+                        placeholder={copy.selectParty}
+                        ariaLabel={copy.colParty}
+                        disabled={!row.partyType}
+                        portal
+                      />
+                    ) : (
+                      <span className="inline-block px-1 py-2 text-[13px] text-[var(--color-muted)]">—</span>
+                    )}
                   </td>
                   <td className="px-2 py-2 text-right">
                     <input
