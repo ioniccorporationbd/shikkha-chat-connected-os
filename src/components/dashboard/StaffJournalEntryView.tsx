@@ -349,16 +349,10 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
     <div className="flex flex-col gap-5">
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
+        <div className="flex items-center gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--color-action-tint)] text-[var(--color-action)]">
             <FiBookOpen size={20} />
           </span>
-          <div>
-            <h1 className="text-[19px] font-semibold leading-tight text-[var(--color-ink)]">
-              {copy.title}
-            </h1>
-            <p className="mt-0.5 text-[13px] text-[var(--color-muted)]">{copy.subtitle}</p>
-          </div>
         </div>
         <div className="flex items-center gap-2">
           {formOpen ? (
@@ -596,9 +590,9 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
         </div>
       </section>
         </>
-      ) : null}
-
-      <StaffJournalEntryHistoryPanel refreshToken={historyToken} />
+      ) : (
+        <StaffJournalEntryHistoryPanel refreshToken={historyToken} />
+      )}
 
       {editingRow ? (
         <div
