@@ -16,9 +16,11 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import {
   createPaymentEntry,
   fetchPaymentEntryFormContext,
+  fetchPaymentEntryInvoices,
   fetchPaymentEntryParties,
 } from "@/lib/staff-payment/api";
 import type {
+  InvoiceOption,
   PartyOption,
   PaymentEntryFormContext,
   PaymentType,
@@ -65,6 +67,15 @@ interface Copy {
   referenceDate: string;
   remarks: string;
   remarksHint: string;
+  invoiceReference: string;
+  invoicePlaceholder: string;
+  invoiceAvailable: string;
+  invoiceEmpty: string;
+  invoiceLoading: string;
+  invoiceHint: string;
+  allocatedAmount: string;
+  errAllocated: string;
+  errAllocatedExceeds: string;
   submit: string;
   submitting: string;
   reset: string;
@@ -113,6 +124,15 @@ const COPY: Record<"bn" | "en", Copy> = {
     referenceDate: "Reference Date",
     remarks: "মন্তব্য",
     remarksHint: "ঐচ্ছিক — এই এন্ট্রির জন্য নোট।",
+    invoiceReference: "ইনভয়েস রেফারেন্স",
+    invoicePlaceholder: "ইনভয়েস নির্বাচন করুন",
+    invoiceAvailable: "বকেয়া",
+    invoiceEmpty: "এই party-র কোনো বকেয়া ইনভয়েস নেই।",
+    invoiceLoading: "লোড হচ্ছে…",
+    invoiceHint: "ঐচ্ছিক — নির্বাচিত ইনভয়েসের বিপরীতে এই পেমেন্ট সমন্বয় হবে।",
+    allocatedAmount: "বরাদ্দ পরিমাণ",
+    errAllocated: "ইনভয়েসের জন্য সঠিক বরাদ্দ পরিমাণ দিন।",
+    errAllocatedExceeds: "বরাদ্দ পরিমাণ পেমেন্ট পরিমাণের বেশি হতে পারে না।",
     submit: "সাবমিট করুন",
     submitting: "সংরক্ষণ হচ্ছে…",
     reset: "রিসেট",
@@ -159,6 +179,15 @@ const COPY: Record<"bn" | "en", Copy> = {
     referenceDate: "Reference Date",
     remarks: "Remarks",
     remarksHint: "Optional — a note for this entry.",
+    invoiceReference: "Reference invoice",
+    invoicePlaceholder: "Select an invoice",
+    invoiceAvailable: "Due",
+    invoiceEmpty: "This party has no outstanding invoices.",
+    invoiceLoading: "Loading…",
+    invoiceHint: "Optional — allocate this payment against the selected invoice.",
+    allocatedAmount: "Allocated amount",
+    errAllocated: "Enter a valid allocated amount for the invoice.",
+    errAllocatedExceeds: "Allocated amount cannot exceed the payment amount.",
     submit: "Submit",
     submitting: "Saving…",
     reset: "Reset",
@@ -347,6 +376,10 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   const [referenceNo, setReferenceNo] = useState("");
   const [referenceDate, setReferenceDate] = useState("");
   const [remarks, setRemarks] = useState("");
+  const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
+  const [invoicesLoading, setInvoicesLoading] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState("");
+  const [allocatedAmount, setAllocatedAmount] = useState("");
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -384,6 +417,7 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   }, [loadContext]);
 
   const isTransfer = paymentType === "Internal Transfer";
+  const canAllocate = !isTransfer && (partyType === "Customer" || partyType === "Supplier");
 
   const modeOptions = useMemo(
     () => (context?.mode_of_payments ?? []).map((item) => ({ value: item.value, label: item.label })),
@@ -405,6 +439,42 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   const currency = context?.currency ?? "BDT";
   const numericAmount = Number.parseFloat(amount || "0") || 0;
 
+  // Load the party's outstanding invoices whenever the party / party type /
+  // payment type changes. Only Customer (Sales Invoice) and Supplier (Purchase
+  // Invoice) carry an invoice ledger; transfers and other party types clear it.
+  useEffect(() => {
+    setSelectedInvoice("");
+    setAllocatedAmount("");
+    if (!canAllocate || !party) {
+      setInvoices([]);
+      setInvoicesLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setInvoicesLoading(true);
+    fetchPaymentEntryInvoices(partyType, party, language)
+      .then((payload) => {
+        if (cancelled) return;
+        setInvoices(payload.invoices ?? []);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const failure = error as { code?: string; message?: string };
+        reportClientError({
+          scope: "payment-entry:invoices",
+          message: failure?.message || "Invoice load failed",
+          detail: failure,
+        });
+        setInvoices([]);
+      })
+      .finally(() => {
+        if (!cancelled) setInvoicesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canAllocate, party, partyType, language]);
+
   const resetForm = useCallback(() => {
     setPaymentType((context?.payment_types[0]?.value as PaymentType) || "Receive");
     setPartyType(context?.party_types[0]?.value || "Customer");
@@ -418,6 +488,9 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     setReferenceNo("");
     setReferenceDate("");
     setRemarks("");
+    setInvoices([]);
+    setSelectedInvoice("");
+    setAllocatedAmount("");
     setErrors({});
   }, [context]);
 
@@ -431,10 +504,15 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     } else {
       if (!party) next.party = copy.errParty;
       if (!mode) next.mode = copy.errMode;
+      if (canAllocate && selectedInvoice) {
+        const allocated = Number.parseFloat(allocatedAmount || "0") || 0;
+        if (!(allocated > 0)) next.allocated = copy.errAllocated;
+        else if (allocated > numericAmount + 0.005) next.allocated = copy.errAllocatedExceeds;
+      }
     }
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [numericAmount, postingDate, isTransfer, fromAccount, toAccount, party, mode, copy]);
+  }, [numericAmount, postingDate, isTransfer, fromAccount, toAccount, party, mode, canAllocate, selectedInvoice, allocatedAmount, copy]);
 
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
@@ -457,6 +535,12 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
           reference_no: referenceNo.trim() || undefined,
           reference_date: referenceDate || undefined,
           remarks: remarks.trim() || undefined,
+          references:
+            canAllocate &&
+            selectedInvoice &&
+            (Number.parseFloat(allocatedAmount || "0") || 0) > 0
+              ? [{ reference_name: selectedInvoice, allocated_amount: Number.parseFloat(allocatedAmount) }]
+              : undefined,
         },
         language
       );
@@ -487,6 +571,9 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     referenceNo,
     referenceDate,
     remarks,
+    canAllocate,
+    selectedInvoice,
+    allocatedAmount,
     language,
     copy,
     resetForm,
@@ -712,6 +799,77 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
             </div>
           </div>
         </div>
+
+        {canAllocate && party ? (
+          <div className="rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className={LABEL}>{copy.invoiceReference}</span>
+              {invoicesLoading ? <span className={HELPER}>{copy.invoiceLoading}</span> : null}
+            </div>
+            {!invoicesLoading && invoices.length === 0 ? (
+              <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceEmpty}</p>
+            ) : (
+              <div className="mt-1.5 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <DashboardSelect
+                    value={selectedInvoice}
+                    onChange={(value) => {
+                      setSelectedInvoice(value);
+                      const picked = invoices.find((invoice) => invoice.name === value);
+                      if (picked) {
+                        const suggested =
+                          numericAmount > 0
+                            ? Math.min(numericAmount, picked.available_amount)
+                            : picked.available_amount;
+                        setAllocatedAmount(suggested > 0 ? String(suggested) : "");
+                      } else {
+                        setAllocatedAmount("");
+                      }
+                      setErrors((prev) => {
+                        const nextErrors = { ...prev };
+                        delete nextErrors.allocated;
+                        return nextErrors;
+                      });
+                    }}
+                    options={invoices.map((invoice) => ({
+                      value: invoice.name,
+                      label: `${invoice.name} · ${copy.invoiceAvailable} ${formatAmount(
+                        invoice.available_amount,
+                        invoice.currency || currency,
+                        language
+                      )}`,
+                    }))}
+                    placeholder={copy.invoicePlaceholder}
+                    ariaLabel={copy.invoiceReference}
+                    invalid={Boolean(errors.allocated)}
+                  />
+                </div>
+                <div>
+                  <span className={LABEL}>{copy.allocatedAmount}</span>
+                  <div className="mt-1.5 relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={allocatedAmount}
+                      disabled={!selectedInvoice}
+                      onChange={(event) => setAllocatedAmount(event.target.value.replace(/[^0-9.]/g, ""))}
+                      placeholder="0.00"
+                      className={`${INPUT_BASE} ${borderClass(Boolean(errors.allocated))} pr-14`}
+                    />
+                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[12px] font-semibold text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">
+                      {currency}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            {errors.allocated ? (
+              <p className="mt-1 text-[11.5px] text-[var(--color-danger-strong)]">{errors.allocated}</p>
+            ) : (
+              <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceHint}</p>
+            )}
+          </div>
+        ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

@@ -62,6 +62,33 @@ export interface PaymentEntryCreateInput {
   reference_no?: string;
   reference_date?: string;
   remarks?: string;
+  /** Receive/Pay only: allocate the payment against specific outstanding invoices. */
+  references?: PaymentEntryReferenceInput[];
+}
+
+/** One invoice line carried into the created Payment Entry (`Payment Entry Reference`). */
+export interface PaymentEntryReferenceInput {
+  reference_name: string;
+  allocated_amount: number;
+}
+
+/** `GET /api/payment-entry/invoices` — outstanding invoices a Receive/Pay can settle. */
+export interface InvoiceOption {
+  name: string;
+  reference_doctype: string;
+  grand_total: number;
+  outstanding_amount: number;
+  /** Outstanding minus what Draft Payment Entries already claim against it. */
+  available_amount: number;
+  posting_date: string;
+  due_date: string;
+  currency: string;
+}
+
+export interface InvoiceOptionsPayload {
+  reference_doctype: string;
+  party_type?: string;
+  invoices: InvoiceOption[];
 }
 
 /** The created Payment Entry echoed back after a successful submit. */

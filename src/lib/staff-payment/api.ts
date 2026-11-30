@@ -3,6 +3,7 @@
 import { getJson, postJson } from "@/lib/api/http";
 
 import type {
+  InvoiceOptionsPayload,
   PartyOptionsPayload,
   PaymentEntryCreateInput,
   PaymentEntryFormContext,
@@ -42,6 +43,16 @@ export function createPaymentEntry(
   language: string
 ): Promise<PaymentEntryResult> {
   return postJson<PaymentEntryResult>("/api/payment-entry/create", { data: values, language });
+}
+
+/** Outstanding invoices for a Customer/Supplier that a Receive/Pay can settle. */
+export function fetchPaymentEntryInvoices(
+  partyType: string,
+  party: string,
+  language: string
+): Promise<InvoiceOptionsPayload> {
+  const params = new URLSearchParams({ party_type: partyType, party, language });
+  return getJson<InvoiceOptionsPayload>(`/api/payment-entry/invoices?${params.toString()}`);
 }
 
 /**
