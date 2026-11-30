@@ -802,49 +802,50 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
 
         {canAllocate && party ? (
           <div className="rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))] p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className={LABEL}>{copy.invoiceReference}</span>
-              {invoicesLoading ? <span className={HELPER}>{copy.invoiceLoading}</span> : null}
-            </div>
-            {!invoicesLoading && invoices.length === 0 ? (
-              <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceEmpty}</p>
+            {invoicesLoading ? (
+              <p className={HELPER}>{copy.invoiceLoading}</p>
+            ) : invoices.length === 0 ? (
+              <p className={HELPER}>{copy.invoiceEmpty}</p>
             ) : (
-              <div className="mt-1.5 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <DashboardSelect
-                    value={selectedInvoice}
-                    onChange={(value) => {
-                      setSelectedInvoice(value);
-                      const picked = invoices.find((invoice) => invoice.name === value);
-                      if (picked) {
-                        const suggested =
-                          numericAmount > 0
-                            ? Math.min(numericAmount, picked.available_amount)
-                            : picked.available_amount;
-                        setAllocatedAmount(suggested > 0 ? String(suggested) : "");
-                      } else {
-                        setAllocatedAmount("");
-                      }
-                      setErrors((prev) => {
-                        const nextErrors = { ...prev };
-                        delete nextErrors.allocated;
-                        return nextErrors;
-                      });
-                    }}
-                    options={invoices.map((invoice) => ({
-                      value: invoice.name,
-                      label: `${invoice.name} · ${copy.invoiceAvailable} ${formatAmount(
-                        invoice.available_amount,
-                        invoice.currency || currency,
-                        language
-                      )}`,
-                    }))}
-                    placeholder={copy.invoicePlaceholder}
-                    ariaLabel={copy.invoiceReference}
-                    invalid={Boolean(errors.allocated)}
-                  />
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <span className={LABEL}>{copy.invoiceReference}</span>
+                  <div className="mt-1.5">
+                    <DashboardSelect
+                      value={selectedInvoice}
+                      onChange={(value) => {
+                        setSelectedInvoice(value);
+                        const picked = invoices.find((invoice) => invoice.name === value);
+                        if (picked) {
+                          const suggested =
+                            numericAmount > 0
+                              ? Math.min(numericAmount, picked.available_amount)
+                              : picked.available_amount;
+                          setAllocatedAmount(suggested > 0 ? String(suggested) : "");
+                        } else {
+                          setAllocatedAmount("");
+                        }
+                        setErrors((prev) => {
+                          const nextErrors = { ...prev };
+                          delete nextErrors.allocated;
+                          return nextErrors;
+                        });
+                      }}
+                      options={invoices.map((invoice) => ({
+                        value: invoice.name,
+                        label: `${invoice.name} · ${copy.invoiceAvailable} ${formatAmount(
+                          invoice.available_amount,
+                          invoice.currency || currency,
+                          language
+                        )}`,
+                      }))}
+                      placeholder={copy.invoicePlaceholder}
+                      ariaLabel={copy.invoiceReference}
+                      invalid={Boolean(errors.allocated)}
+                    />
+                  </div>
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <span className={LABEL}>{copy.allocatedAmount}</span>
                   <div className="mt-1.5 relative">
                     <input
@@ -897,19 +898,6 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
               />
             </div>
           </div>
-        </div>
-
-        <div>
-          <span className={LABEL}>{copy.remarks}</span>
-          <div className="mt-1.5">
-            <textarea
-              value={remarks}
-              onChange={(event) => setRemarks(event.target.value)}
-              rows={3}
-              className={`${INPUT_BASE} resize-y`}
-            />
-          </div>
-          <p className={`mt-1 ${HELPER}`}>{copy.remarksHint}</p>
         </div>
 
         {errors.accounts ? (
