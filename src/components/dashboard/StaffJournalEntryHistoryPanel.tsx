@@ -309,9 +309,6 @@ export default function StaffJournalEntryHistoryPanel({
   return (
     <section className="flex flex-col gap-4">
       <header className="flex items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-[var(--color-primary)] text-[var(--color-white)]">
-          <FiBookOpen size={20} aria-hidden />
-        </span>
         <div className="min-w-0">
           <h1 className="text-[20px] font-semibold text-[var(--color-primary)]">{copy.heading}</h1>
           <p className="mt-0.5 truncate text-[13px] text-[color-mix(in_srgb,var(--color-primary)_62%,transparent)]">
