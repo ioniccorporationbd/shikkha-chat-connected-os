@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { FiArrowLeft, FiCreditCard, FiDollarSign, FiEye, FiHash, FiLayers, FiPlusCircle, FiRotateCcw } from "react-icons/fi";
+import { FiArrowLeft, FiCreditCard, FiDollarSign, FiEye, FiHash, FiLayers, FiPlusCircle, FiRotateCcw, FiX } from "react-icons/fi";
 
 import ListFilterBar from "./ListFilterBar";
 import ListPagination from "./ListPagination";
@@ -45,6 +45,7 @@ export default function StaffPaymentHistoryPanel({
   canCreate = false,
   formOpen = false,
   onMakePayment,
+  onCloseForm,
   onBack,
   children,
 }: {
@@ -52,6 +53,7 @@ export default function StaffPaymentHistoryPanel({
   canCreate?: boolean;
   formOpen?: boolean;
   onMakePayment?: () => void;
+  onCloseForm?: () => void;
   onBack?: () => void;
   children?: ReactNode;
 }) {
@@ -249,17 +251,28 @@ export default function StaffPaymentHistoryPanel({
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
         <div className="flex items-center gap-2">
           {onMakePayment ? (
-            <button
-              type="button"
-              onClick={onMakePayment}
-              disabled={!canCreate}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--color-action)] px-3.5 py-2 shadow-[0_14px_30px_-16px_color-mix(in_srgb,var(--color-action)_80%,transparent)] transition hover:bg-[var(--color-action-hover)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--color-white)]">
-                <FiPlusCircle size={15} />
-                {mpCopy.makePayment}
-              </span>
-            </button>
+            formOpen ? (
+              <button
+                type="button"
+                onClick={onCloseForm}
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] px-3.5 py-2 text-[12.5px] font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-action)] hover:bg-[var(--color-action-tint)]"
+              >
+                <FiX size={14} />
+                {copy.close}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onMakePayment}
+                disabled={!canCreate}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--color-action)] px-3.5 py-2 shadow-[0_14px_30px_-16px_color-mix(in_srgb,var(--color-action)_80%,transparent)] transition hover:bg-[var(--color-action-hover)] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--color-white)]">
+                  <FiPlusCircle size={15} />
+                  {mpCopy.makePayment}
+                </span>
+              </button>
+            )
           ) : null}
           {onBack ? (
             <button

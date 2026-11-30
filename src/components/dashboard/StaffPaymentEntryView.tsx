@@ -8,7 +8,6 @@ import {
   FiArrowLeft,
   FiRefreshCw,
   FiSearch,
-  FiX,
 } from "react-icons/fi";
 
 import { formatAmount } from "@/lib/expense-claim/format";
@@ -564,19 +563,6 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
 
   const paymentForm = open ? (
     <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] p-4 sm:p-5">
-      <div className="mb-3 flex items-center justify-end gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            if (!submitting) setOpen(false);
-          }}
-          disabled={submitting}
-          aria-label={copy.back}
-          className="grid h-9 w-9 place-items-center rounded-xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[var(--color-action-tint)] disabled:opacity-50"
-        >
-          <FiX size={16} />
-        </button>
-      </div>
       <div className="space-y-4">
         {/* Row 1: Payment type (left) | Mode of Payment (right) */}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -814,6 +800,7 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
         canCreate
         formOpen={open}
         onMakePayment={() => setOpen(true)}
+        onCloseForm={() => setOpen(false)}
         onBack={onBack}
       >
         {paymentForm}
