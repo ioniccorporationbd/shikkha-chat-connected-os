@@ -378,8 +378,8 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   const [remarks, setRemarks] = useState("");
   const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
-  const [selectedInvoice, setSelectedInvoice] = useState("");
-  const [allocatedAmount, setAllocatedAmount] = useState("");
+  const [selectedInvoices, setSelectedInvoices] = useState<string[]>([]);
+  const [allocations, setAllocations] = useState<Record<string, string>>({});
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -439,12 +439,51 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
   const currency = context?.currency ?? "BDT";
   const numericAmount = Number.parseFloat(amount || "0") || 0;
 
+  const totalAllocated = useMemo(
+    () =>
+      selectedInvoices.reduce(
+        (sum, name) => sum + (Number.parseFloat(allocations[name] || "0") || 0),
+        0
+      ),
+    [selectedInvoices, allocations]
+  );
+
+  const toggleInvoice = useCallback(
+    (name: string) => {
+      if (selectedInvoices.includes(name)) {
+        setSelectedInvoices((prev) => prev.filter((item) => item !== name));
+        setAllocations((map) => {
+          const next = { ...map };
+          delete next[name];
+          return next;
+        });
+      } else {
+        const othersTotal = selectedInvoices.reduce(
+          (sum, item) => sum + (Number.parseFloat(allocations[item] || "0") || 0),
+          0
+        );
+        const remaining = Math.max(0, numericAmount - othersTotal);
+        const available = invoices.find((invoice) => invoice.name === name)?.available_amount ?? 0;
+        const base = remaining > 0 ? remaining : available;
+        const suggested = Math.min(base, available);
+        setSelectedInvoices((prev) => [...prev, name]);
+        setAllocations((map) => ({ ...map, [name]: suggested > 0 ? String(suggested) : "" }));
+      }
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next.allocated;
+        return next;
+      });
+    },
+    [selectedInvoices, allocations, numericAmount, invoices]
+  );
+
   // Load the party's outstanding invoices whenever the party / party type /
   // payment type changes. Only Customer (Sales Invoice) and Supplier (Purchase
   // Invoice) carry an invoice ledger; transfers and other party types clear it.
   useEffect(() => {
-    setSelectedInvoice("");
-    setAllocatedAmount("");
+    setSelectedInvoices([]);
+    setAllocations({});
     if (!canAllocate || !party) {
       setInvoices([]);
       setInvoicesLoading(false);
@@ -489,8 +528,8 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     setReferenceDate("");
     setRemarks("");
     setInvoices([]);
-    setSelectedInvoice("");
-    setAllocatedAmount("");
+    setSelectedInvoices([]);
+    setAllocations({});
     setErrors({});
   }, [context]);
 
@@ -504,15 +543,18 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     } else {
       if (!party) next.party = copy.errParty;
       if (!mode) next.mode = copy.errMode;
-      if (canAllocate && selectedInvoice) {
-        const allocated = Number.parseFloat(allocatedAmount || "0") || 0;
-        if (!(allocated > 0)) next.allocated = copy.errAllocated;
-        else if (allocated > numericAmount + 0.005) next.allocated = copy.errAllocatedExceeds;
+      if (canAllocate && selectedInvoices.length > 0) {
+        const total = selectedInvoices.reduce(
+          (sum, name) => sum + (Number.parseFloat(allocations[name] || "0") || 0),
+          0
+        );
+        if (!(total > 0)) next.allocated = copy.errAllocated;
+        else if (total > numericAmount + 0.005) next.allocated = copy.errAllocatedExceeds;
       }
     }
     setErrors(next);
     return Object.keys(next).length === 0;
-  }, [numericAmount, postingDate, isTransfer, fromAccount, toAccount, party, mode, canAllocate, selectedInvoice, allocatedAmount, copy]);
+  }, [numericAmount, postingDate, isTransfer, fromAccount, toAccount, party, mode, canAllocate, selectedInvoices, allocations, copy]);
 
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
@@ -535,12 +577,16 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
           reference_no: referenceNo.trim() || undefined,
           reference_date: referenceDate || undefined,
           remarks: remarks.trim() || undefined,
-          references:
-            canAllocate &&
-            selectedInvoice &&
-            (Number.parseFloat(allocatedAmount || "0") || 0) > 0
-              ? [{ reference_name: selectedInvoice, allocated_amount: Number.parseFloat(allocatedAmount) }]
-              : undefined,
+          references: (() => {
+            if (!canAllocate) return undefined;
+            const rows = selectedInvoices
+              .map((name) => ({
+                reference_name: name,
+                allocated_amount: Number.parseFloat(allocations[name] || "0") || 0,
+              }))
+              .filter((row) => row.allocated_amount > 0);
+            return rows.length > 0 ? rows : undefined;
+          })(),
         },
         language
       );
@@ -572,8 +618,8 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
     referenceDate,
     remarks,
     canAllocate,
-    selectedInvoice,
-    allocatedAmount,
+    selectedInvoices,
+    allocations,
     language,
     copy,
     resetForm,
@@ -802,70 +848,80 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
 
         {canAllocate && party ? (
           <div className="rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={LABEL}>{copy.invoiceReference}</span>
+              {totalAllocated > 0 ? (
+                <span className="text-[11.5px] font-semibold text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)]">
+                  {copy.allocatedAmount}: {formatAmount(totalAllocated, currency, language)}
+                </span>
+              ) : null}
+            </div>
             {invoicesLoading ? (
-              <p className={HELPER}>{copy.invoiceLoading}</p>
+              <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceLoading}</p>
             ) : invoices.length === 0 ? (
-              <p className={HELPER}>{copy.invoiceEmpty}</p>
+              <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceEmpty}</p>
             ) : (
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <span className={LABEL}>{copy.invoiceReference}</span>
-                  <div className="mt-1.5">
-                    <DashboardSelect
-                      value={selectedInvoice}
-                      onChange={(value) => {
-                        setSelectedInvoice(value);
-                        const picked = invoices.find((invoice) => invoice.name === value);
-                        if (picked) {
-                          const suggested =
-                            numericAmount > 0
-                              ? Math.min(numericAmount, picked.available_amount)
-                              : picked.available_amount;
-                          setAllocatedAmount(suggested > 0 ? String(suggested) : "");
-                        } else {
-                          setAllocatedAmount("");
-                        }
-                        setErrors((prev) => {
-                          const nextErrors = { ...prev };
-                          delete nextErrors.allocated;
-                          return nextErrors;
-                        });
-                      }}
-                      options={invoices.map((invoice) => ({
-                        value: invoice.name,
-                        label: `${invoice.name} · ${copy.invoiceAvailable} ${formatAmount(
-                          invoice.available_amount,
-                          invoice.currency || currency,
-                          language
-                        )}`,
-                      }))}
-                      placeholder={copy.invoicePlaceholder}
-                      ariaLabel={copy.invoiceReference}
-                      invalid={Boolean(errors.allocated)}
-                    />
-                  </div>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className={LABEL}>{copy.allocatedAmount}</span>
-                  <div className="mt-1.5 relative">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={allocatedAmount}
-                      disabled={!selectedInvoice}
-                      onChange={(event) => setAllocatedAmount(event.target.value.replace(/[^0-9.]/g, ""))}
-                      placeholder="0.00"
-                      className={`${INPUT_BASE} ${borderClass(Boolean(errors.allocated))} pr-14`}
-                    />
-                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[12px] font-semibold text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">
-                      {currency}
-                    </span>
-                  </div>
-                </div>
+              <div className="mt-2 max-h-[224px] space-y-2 overflow-y-auto pr-1">
+                {invoices.map((invoice) => {
+                  const checked = selectedInvoices.includes(invoice.name);
+                  return (
+                    <div
+                      key={invoice.name}
+                      className={`flex items-center gap-3 rounded-xl border px-3 py-2 transition ${
+                        checked
+                          ? "border-[color-mix(in_srgb,var(--color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_6%,var(--color-white))]"
+                          : "border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)]"
+                      }`}
+                    >
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleInvoice(invoice.name)}
+                          aria-label={invoice.name}
+                          className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--color-action)]"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[12.5px] font-semibold text-[var(--color-primary)]">
+                            {invoice.name}
+                          </span>
+                          <span className="block text-[11px] text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">
+                            {copy.invoiceAvailable}{" "}
+                            {formatAmount(invoice.available_amount, invoice.currency || currency, language)}
+                          </span>
+                        </span>
+                      </label>
+                      {checked ? (
+                        <div className="relative w-[122px] shrink-0">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={allocations[invoice.name] ?? ""}
+                            onChange={(event) => {
+                              const raw = event.target.value.replace(/[^0-9.]/g, "");
+                              setAllocations((map) => ({ ...map, [invoice.name]: raw }));
+                              setErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.allocated;
+                                return next;
+                              });
+                            }}
+                            placeholder="0.00"
+                            aria-label={`${copy.allocatedAmount} · ${invoice.name}`}
+                            className={`${INPUT_BASE} ${borderClass(Boolean(errors.allocated))} pr-12 text-right`}
+                          />
+                          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">
+                            {currency}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {errors.allocated ? (
-              <p className="mt-1 text-[11.5px] text-[var(--color-danger-strong)]">{errors.allocated}</p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--color-danger-strong)]">{errors.allocated}</p>
             ) : (
               <p className={`mt-1.5 ${HELPER}`}>{copy.invoiceHint}</p>
             )}
