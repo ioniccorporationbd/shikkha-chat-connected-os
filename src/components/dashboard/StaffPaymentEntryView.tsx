@@ -1,6 +1,7 @@
 "use client";
 
 import DashboardSelect from "@/components/dashboard/DashboardSelect";
+import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import StaffPaymentHistoryPanel from "@/components/dashboard/StaffPaymentHistoryPanel";
 import { todayLocalIso } from "@/lib/format/datetime";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,6 +48,7 @@ function borderClass(invalid: boolean): string {
 interface Copy {
   heading: string;
   subtitle: string;
+  loading: string;
   back: string;
   paymentType: string;
   amount: string;
@@ -104,6 +106,7 @@ const COPY: Record<"bn" | "en", Copy> = {
   bn: {
     heading: "Payment Entry",
     subtitle: "রিসিভ করুন, পেমেন্ট করুন বা অ্যাকাউন্টের মধ্যে ট্রান্সফার করুন।",
+    loading: "লোড হচ্ছে…",
     back: "ফিরে যান",
     paymentType: "Payment Type",
     amount: "পরিমাণ",
@@ -159,6 +162,7 @@ const COPY: Record<"bn" | "en", Copy> = {
   en: {
     heading: "Payment Entry",
     subtitle: "Receive a payment, pay a party, or transfer between accounts.",
+    loading: "Loading…",
     back: "Back",
     paymentType: "Payment Type",
     amount: "Amount",
@@ -642,17 +646,9 @@ export default function StaffPaymentEntryView({ onBack }: { onBack: () => void }
 
   if (loading) {
     return (
-      <section className={CARD}>
-        {heading}
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((index) => (
-            <div
-              key={index}
-              className="h-[66px] animate-pulse rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_14%,var(--color-white))]"
-            />
-          ))}
-        </div>
-      </section>
+      <div className="grid min-h-[320px] place-items-center rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] px-6 py-10">
+        <ShikkhaLoader label={copy.loading} size="md" />
+      </div>
     );
   }
 
