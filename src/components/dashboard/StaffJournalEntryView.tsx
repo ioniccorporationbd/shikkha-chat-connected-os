@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiArrowLeft, FiBookOpen, FiPlus, FiRefreshCw, FiTrash2, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBookOpen, FiEdit2, FiPlus, FiRefreshCw, FiTrash2, FiX } from "react-icons/fi";
 
 import DashboardSelect from "@/components/dashboard/DashboardSelect";
 import AccountSearchInput from "@/components/dashboard/journal/AccountSearchInput";
@@ -67,6 +67,7 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
   const [remark, setRemark] = useState("");
   const [costCenter, setCostCenter] = useState("");
   const [rows, setRows] = useState<DraftRow[]>(() => [newRow(), newRow()]);
+  const [editingRow, setEditingRow] = useState<DraftRow | null>(null);
 
   const [partyCache, setPartyCache] = useState<Record<string, SelectOption[]>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -173,6 +174,18 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
 
   const removeRow = (id: string) => {
     setRows((prev) => (prev.length <= 2 ? prev : prev.filter((row) => row.id !== id)));
+  };
+
+  // "edit option": open a single row in a modal to change its fields, then save
+  // back into the same row (purely additive — inline editing stays available).
+  const openEdit = (row: DraftRow) => setEditingRow({ ...row });
+  const patchEdit = (patch: Partial<DraftRow>) =>
+    setEditingRow((prev) => (prev ? { ...prev, ...patch } : prev));
+  const saveEdit = () => {
+    setRows((prev) =>
+      prev.map((row) => (editingRow && row.id === editingRow.id ? editingRow : row))
+    );
+    setEditingRow(null);
   };
 
   const onPartyTypeChange = (id: string, partyType: string) => {
@@ -383,6 +396,15 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
       <section className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-4 sm:p-5">
         <h2 className="mb-4 text-[15px] font-semibold text-[var(--color-ink)]">{copy.detailsHeading}</h2>
         <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={copy.fTitle} className="sm:col-span-2">
+            <input
+              type="text"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder={copy.fTitlePlaceholder}
+              className={inputClass}
+            />
+          </Field>
           <Field label={copy.fVoucherType}>
             <DashboardSelect
               value={voucherType}
@@ -508,16 +530,27 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
                     />
                   </td>
                   <td className="px-2 py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => removeRow(row.id)}
-                      disabled={rows.length <= 2}
-                      aria-label={copy.removeRow}
-                      title={copy.removeRow}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)] hover:text-[var(--color-danger,#dc2626)] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <FiTrash2 size={15} />
-                    </button>
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(row)}
+                        aria-label={copy.editRow}
+                        title={copy.editRow}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-action)] transition hover:bg-[var(--color-action-tint)]"
+                      >
+                        <FiEdit2 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeRow(row.id)}
+                        disabled={rows.length <= 2}
+                        aria-label={copy.removeRow}
+                        title={copy.removeRow}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)] hover:text-[var(--color-danger,#dc2626)] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <FiTrash2 size={15} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -566,6 +599,96 @@ export default function StaffJournalEntryView({ onBack }: { onBack?: () => void 
       ) : null}
 
       <StaffJournalEntryHistoryPanel refreshToken={historyToken} />
+
+      {editingRow ? (
+        <div
+          className="fixed inset-0 z-[90] grid place-items-center bg-black/40 p-4"
+          onClick={() => setEditingRow(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-5 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 className="mb-4 text-[15px] font-semibold text-[var(--color-ink)]">{copy.editRowTitle}</h3>
+            <div className="grid gap-4">
+              <Field label={copy.colAccount}>
+                <AccountSearchInput
+                  value={editingRow.account}
+                  onChange={(value) => patchEdit({ account: value, partyType: "", party: "" })}
+                  options={accountOptions}
+                  placeholder={copy.selectAccount}
+                  ariaLabel={copy.colAccount}
+                  emptyLabel={copy.noAccounts}
+                />
+              </Field>
+              {rowNeedsParty(editingRow.account) ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label={copy.colPartyType}>
+                    <DashboardSelect
+                      value={editingRow.partyType}
+                      onChange={(value) => {
+                        patchEdit({ partyType: value, party: "" });
+                        if (value) void ensureParties(value);
+                      }}
+                      options={partyTypeOptions}
+                      placeholder={copy.selectPartyType}
+                      ariaLabel={copy.colPartyType}
+                      portal
+                    />
+                  </Field>
+                  <Field label={copy.colParty}>
+                    <DashboardSelect
+                      value={editingRow.party}
+                      onChange={(value) => patchEdit({ party: value })}
+                      options={partyCache[editingRow.partyType] || []}
+                      placeholder={copy.selectParty}
+                      ariaLabel={copy.colParty}
+                      disabled={!editingRow.partyType}
+                      portal
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={copy.colDebit}>
+                  <input
+                    inputMode="decimal"
+                    value={editingRow.debit}
+                    onChange={(event) => patchEdit({ debit: event.target.value })}
+                    placeholder="0"
+                    className={`${inputClass} text-right`}
+                  />
+                </Field>
+                <Field label={copy.colCredit}>
+                  <input
+                    inputMode="decimal"
+                    value={editingRow.credit}
+                    onChange={(event) => patchEdit({ credit: event.target.value })}
+                    placeholder="0"
+                    className={`${inputClass} text-right`}
+                  />
+                </Field>
+              </div>
+            </div>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingRow(null)}
+                className="inline-flex items-center justify-center rounded-full border border-[var(--color-line)] px-4 py-2 text-[13px] font-semibold text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)]"
+              >
+                {copy.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={saveEdit}
+                className="inline-flex items-center justify-center rounded-full bg-[var(--color-action)] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90"
+              >
+                {copy.save}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -609,6 +732,10 @@ interface Copy {
   fRemarkPlaceholder: string;
   addRow: string;
   removeRow: string;
+  editRow: string;
+  editRowTitle: string;
+  save: string;
+  cancel: string;
   colAccount: string;
   colParty: string;
   colPartyType: string;
@@ -654,12 +781,16 @@ const EN: Copy = {
   fCompany: "Company",
   fPostingDate: "Posting date",
   fCostCenter: "Cost center",
-  fTitle: "Title / Pay To / Received From",
+  fTitle: "Title",
   fTitlePlaceholder: "e.g. IONIC Corporation",
   fRemark: "Remark",
   fRemarkPlaceholder: "Reference or narration",
   addRow: "Add row",
   removeRow: "Remove row",
+  editRow: "Edit row",
+  editRowTitle: "Edit account line",
+  save: "Save",
+  cancel: "Cancel",
   colAccount: "Account",
   colParty: "Party",
   colPartyType: "Party type",
@@ -705,12 +836,16 @@ const BN: Copy = {
   fCompany: "কোম্পানি",
   fPostingDate: "পোস্টিং তারিখ",
   fCostCenter: "কস্ট সেন্টার",
-  fTitle: "টাইটেল / পরিশোধ / প্রাপ্তি",
+  fTitle: "টাইটেল",
   fTitlePlaceholder: "যেমন: IONIC Corporation",
   fRemark: "মন্তব্য",
   fRemarkPlaceholder: "রেফারেন্স বা বিবরণ",
   addRow: "সারি যোগ করুন",
   removeRow: "সারি মুছুন",
+  editRow: "সারি সম্পাদনা",
+  editRowTitle: "অ্যাকাউন্ট সারি সম্পাদনা",
+  save: "সংরক্ষণ",
+  cancel: "বাতিল",
   colAccount: "অ্যাকাউন্ট",
   colParty: "পক্ষ",
   colPartyType: "পক্ষের ধরন",

@@ -185,7 +185,7 @@ export default function AccountSearchInput({
               role="listbox"
               aria-label={ariaLabel}
               style={{ position: "fixed", top: coords.top, left: coords.left, width: coords.width }}
-              className="fixed z-[80] max-h-60 origin-top overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[var(--color-white)] p-1.5 shadow-[0_26px_54px_-24px_color-mix(in_srgb,var(--color-primary)_60%,transparent)]"
+              className="fixed z-[120] max-h-60 origin-top overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[var(--color-white)] p-1.5 shadow-[0_26px_54px_-24px_color-mix(in_srgb,var(--color-primary)_60%,transparent)]"
             >
               {filtered.length === 0 ? (
                 <li className="px-3 py-2 text-[13px] text-[var(--color-muted)]">
