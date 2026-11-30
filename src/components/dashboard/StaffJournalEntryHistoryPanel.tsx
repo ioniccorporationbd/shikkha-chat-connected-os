@@ -313,7 +313,8 @@ export default function StaffJournalEntryHistoryPanel({
           <FiBookOpen size={20} aria-hidden />
         </span>
         <div className="min-w-0">
-          <p className="truncate text-[13px] text-[color-mix(in_srgb,var(--color-primary)_62%,transparent)]">
+          <h1 className="text-[20px] font-semibold text-[var(--color-primary)]">{copy.heading}</h1>
+          <p className="mt-0.5 truncate text-[13px] text-[color-mix(in_srgb,var(--color-primary)_62%,transparent)]">
             {copy.subtitle}
           </p>
         </div>
