@@ -13,7 +13,7 @@
  *
  *   node scripts/client-sales-order-e2e.mjs
  */
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -33,6 +33,22 @@ const LOG = path.join("/tmp", `client-so-e2e-${process.pid}.log`);
 
 const children = [];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Free a port by killing its listener (stale servers from killed runs linger). */
+function freePort(port) {
+  try {
+    const out = execSync(`ss -ltnp 2>/dev/null | grep ':'${port}' ' || true`, { encoding: "utf8" });
+    for (const match of out.matchAll(/pid=(\d+)/g)) {
+      try {
+        process.kill(Number(match[1]), "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+  } catch {
+    /* best effort */
+  }
+}
 
 function start(name, cmd, args, env, logFile) {
   const child = spawn(cmd, args, {
@@ -107,6 +123,9 @@ let app;
 let browser;
 
 try {
+  freePort(MOCK_PORT);
+  freePort(APP_PORT);
+  await sleep(500);
   mock = start("mock", process.execPath, ["scripts/mock-frappe.mjs"], {
     MOCK_FRAPPE_PORT: String(MOCK_PORT),
   }, LOG);
@@ -212,20 +231,30 @@ try {
   await page.screenshot({ path: "/tmp/client-sales-order.png", fullPage: true });
 
   // --- 4) Status filter narrows the table -----------------------------------
-  const filterSelect = page.locator("select").first();
-  await filterSelect.selectOption({ index: 1 }); // first real status
-  await page.waitForTimeout(600);
+  // The status control is a custom combobox (DashboardSelect), not a native
+  // <select>: open it and pick the first real option (index 1, after "All").
+  const statusCombo = page.locator('[role=combobox]').first();
+  await statusCombo.click();
+  const firstStatus = page.locator('[role=option]').nth(1);
+  const firstStatusLabel = (await firstStatus.innerText()).trim().split("\n")[0];
+  await firstStatus.locator("button").click();
+  await page.waitForTimeout(700);
   const filteredNames = await page.evaluate(() =>
     [...document.querySelectorAll("table tbody tr")].map((tr) => tr.innerText)
   );
-  assert(filteredNames.length <= 4, `status filter narrows rows (${filteredNames.length} row(s))`);
+  assert(
+    filteredNames.length >= 1 && filteredNames.length < 4,
+    `status "${firstStatusLabel}" narrows rows (${filteredNames.length} of 4)`
+  );
 
-  const applyButton = page.locator("button").filter({ hasText: /^প্রয়োগ করুন$|^apply$/i }).first();
-  if (await applyButton.count()) {
-    // status filter applies immediately; the amount/date filters need Apply.
-  }
-  await page.locator("select").first().selectOption({ index: 0 });
-  await page.waitForTimeout(500);
+  // Reset back to "All".
+  await page.locator('[role=combobox]').first().click();
+  await page.locator('[role=option]').first().locator("button").click();
+  await page.waitForTimeout(700);
+  const resetCount = await page.evaluate(
+    () => document.querySelectorAll("table tbody tr").length
+  );
+  assert(resetCount === 4, "resetting the filter restores all 4 rows");
 
   // --- 5) Details popup with line items -------------------------------------
   await page
