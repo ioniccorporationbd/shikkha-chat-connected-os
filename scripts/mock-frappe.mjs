@@ -50,6 +50,11 @@ const envelope = (data) =>
 const serverMessages = (message, title = "") =>
   JSON.stringify([JSON.stringify({ message, title, indicator: "red" })]);
 
+// Sales Order state for the staff "Sales Order" form mock: created drafts live
+// here so `frappe.client.submit` can flip them to docstatus 1 like the real ERP.
+const MOCK_SALES_ORDERS = new Map();
+let MOCK_SALES_ORDER_SEQ = 0;
+
 function failure(response, status, excType, message, title) {
   const body = JSON.stringify({
     exc_type: excType,
@@ -2044,6 +2049,246 @@ function invoiceSummary(rows, currency) {
     this_month_count: monthCount,
     this_month_amount: monthAmount,
     latest_invoice_date: latest,
+    currency,
+  };
+}
+
+// --- customer sales orders (mirrors shikkha_os.api.v1.sales_order.*) ------- //
+// Same shape as the real module: the customer comes from the logged-in user,
+// the list is scoped to `customer` with docstatus in (0, 1), and the seeded
+// Cancelled row proves exclusion. Draft + Submitted rows are both shown.
+const salesOrders = [
+  {
+    name: "SAL-ORD-2026-00001",
+    transaction_date: "2026-11-20",
+    delivery_date: "2026-11-30",
+    status: "To Deliver and Bill",
+    docstatus: 1,
+    grand_total: 12500,
+    rounded_total: 12500,
+    net_total: 12500,
+    total: 12500,
+    currency: "BDT",
+    company: "Magnetic Solution Limited",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    po_no: "PO-7781",
+    project: "",
+    per_delivered: 0,
+    per_billed: 0,
+    contact_person: "Nusrat Jahan",
+    contact_email: "nusrat@example.com",
+    territory: "Bangladesh",
+    remarks: "First quarter office setup order",
+    items: [
+      {
+        item_code: "ITM-001",
+        item_name: "Laptop Stand",
+        description: "Aluminium laptop stand",
+        qty: 10,
+        uom: "Nos",
+        rate: 1000,
+        amount: 10000,
+      },
+      {
+        item_code: "ITM-002",
+        item_name: "USB-C Hub",
+        description: "7-in-1 USB-C hub",
+        qty: 5,
+        uom: "Nos",
+        rate: 500,
+        amount: 2500,
+      },
+    ],
+  },
+  {
+    name: "SAL-ORD-2026-00002",
+    transaction_date: "2026-11-28",
+    delivery_date: "2026-12-05",
+    status: "To Bill",
+    docstatus: 1,
+    grand_total: 4200,
+    rounded_total: 4200,
+    net_total: 4200,
+    total: 4200,
+    currency: "BDT",
+    company: "Magnetic Solution Limited",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    po_no: "",
+    project: "",
+    per_delivered: 100,
+    per_billed: 0,
+    items: [
+      {
+        item_code: "ITM-003",
+        item_name: "Wireless Keyboard",
+        description: "Compact wireless keyboard",
+        qty: 6,
+        uom: "Nos",
+        rate: 700,
+        amount: 4200,
+      },
+    ],
+  },
+  {
+    name: "SAL-ORD-2026-00003",
+    transaction_date: "2026-12-01",
+    delivery_date: "",
+    status: "Draft",
+    docstatus: 0,
+    grand_total: 3000,
+    rounded_total: 3000,
+    net_total: 3000,
+    total: 3000,
+    currency: "BDT",
+    company: "Magnetic Solution Limited",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    po_no: "",
+    project: "",
+    per_delivered: 0,
+    per_billed: 0,
+    items: [
+      {
+        item_code: "ITM-004",
+        item_name: "Desk Lamp",
+        description: "LED desk lamp",
+        qty: 2,
+        uom: "Nos",
+        rate: 1500,
+        amount: 3000,
+      },
+    ],
+  },
+  {
+    name: "SAL-ORD-2026-00004",
+    transaction_date: "2026-10-10",
+    delivery_date: "2026-10-18",
+    status: "Completed",
+    docstatus: 1,
+    grand_total: 8600,
+    rounded_total: 8600,
+    net_total: 8600,
+    total: 8600,
+    currency: "BDT",
+    company: "Magnetic Solution Limited",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    po_no: "PO-7104",
+    project: "",
+    per_delivered: 100,
+    per_billed: 100,
+    items: [
+      {
+        item_code: "ITM-001",
+        item_name: "Laptop Stand",
+        description: "Aluminium laptop stand",
+        qty: 8,
+        uom: "Nos",
+        rate: 1000,
+        amount: 8000,
+      },
+      {
+        item_code: "ITM-005",
+        item_name: "Mouse Pad",
+        description: "Extended mouse pad",
+        qty: 2,
+        uom: "Nos",
+        rate: 300,
+        amount: 600,
+      },
+    ],
+  },
+  {
+    // Cancelled (docstatus 2): must never appear in the list nor open.
+    name: "SAL-ORD-2026-00009",
+    transaction_date: "2026-09-05",
+    delivery_date: "",
+    status: "Cancelled",
+    docstatus: 2,
+    grand_total: 1500,
+    rounded_total: 1500,
+    net_total: 1500,
+    total: 1500,
+    currency: "BDT",
+    company: "Magnetic Solution Limited",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    po_no: "",
+    project: "",
+    per_delivered: 0,
+    per_billed: 0,
+    items: [],
+  },
+];
+
+function salesOrderDisplayAmount(row) {
+  for (const key of ["grand_total", "rounded_total", "total"]) {
+    const value = row[key];
+    if (value !== undefined && value !== null && value !== "") return Number(value) || 0;
+  }
+  return 0;
+}
+
+function salesOrderRowPayload(row) {
+  return {
+    name: row.name,
+    transaction_date: row.transaction_date || "",
+    delivery_date: row.delivery_date || "",
+    status: row.status || "",
+    docstatus: Number(row.docstatus || 0),
+    grand_total: Number(row.grand_total || 0),
+    rounded_total: Number(row.rounded_total || 0),
+    net_total: Number(row.net_total || 0),
+    total: Number(row.total || 0),
+    currency: row.currency || "",
+    company: row.company || "",
+    customer: row.customer || "",
+    customer_name: row.customer_name || "",
+    po_no: row.po_no || "",
+    project: row.project || "",
+    per_delivered: Number(row.per_delivered || 0),
+    per_billed: Number(row.per_billed || 0),
+    amount: salesOrderDisplayAmount(row),
+    display_status: String(row.status || "").trim().toLowerCase() || "draft",
+  };
+}
+
+function salesOrderSummary(rows, currency) {
+  const month = new Date().toISOString().slice(0, 7);
+  let totalAmount = 0;
+  let submittedAmount = 0;
+  let submittedCount = 0;
+  let monthAmount = 0;
+  let monthCount = 0;
+  let latest = "";
+
+  for (const row of rows) {
+    const amount = Number(row.amount || 0);
+    totalAmount += amount;
+    const date = String(row.transaction_date || "");
+    if (date) {
+      if (date > latest) latest = date;
+      if (date.slice(0, 7) === month) {
+        monthCount += 1;
+        monthAmount += amount;
+      }
+    }
+    if (Number(row.docstatus || 0) === 1) {
+      submittedCount += 1;
+      submittedAmount += amount;
+    }
+  }
+
+  return {
+    total: rows.length,
+    total_amount: totalAmount,
+    submitted_count: submittedCount,
+    submitted_amount: submittedAmount,
+    this_month_count: monthCount,
+    this_month_amount: monthAmount,
+    latest_order_date: latest,
     currency,
   };
 }
@@ -5683,6 +5928,9 @@ const server = createServer(async (request, response) => {
         "shikkha_os.api.v1.sales_invoice.list_mine",
         "shikkha_os.api.v1.sales_invoice.details",
         "shikkha_os.api.v1.sales_invoice.report_error",
+        "shikkha_os.api.v1.sales_order.list_mine",
+        "shikkha_os.api.v1.sales_order.details",
+        "shikkha_os.api.v1.sales_order.report_error",
         "shikkha_os.api.v1.registration.send_otp",
         "shikkha_os.api.v1.registration.verify_otp",
         "shikkha_os.api.v1.registration.availability",
@@ -5761,7 +6009,146 @@ const server = createServer(async (request, response) => {
       ]);
       return;
     }
+
+    // ---- Staff Sales Order form lookups ------------------------------------
+    if (dt === "Customer") {
+      const txt = (url.searchParams.get("txt") || "").trim().toLowerCase();
+      const rows = [
+        { name: "CUST-0001", customer_name: "Acme Ltd", customer_group: "Commercial" },
+        { name: "tajul23", customer_name: "tajul23", customer_group: "Individual" },
+      ].filter((row) => !txt || row.name.toLowerCase().includes(txt) || row.customer_name.toLowerCase().includes(txt));
+      ok(response, rows);
+      return;
+    }
+    if (dt === "Item") {
+      const txt = (url.searchParams.get("txt") || "").trim().toLowerCase();
+      const rows = [
+        { name: "0000", item_name: "Tast-1", stock_uom: "Nos", is_stock_item: 1 },
+        { name: "TUITION-FEE", item_name: "Tuition Fee", stock_uom: "Nos", is_stock_item: 0 },
+      ].filter((row) => !txt || row.name.toLowerCase().includes(txt) || row.item_name.toLowerCase().includes(txt));
+      ok(response, rows);
+      return;
+    }
+    if (dt === "Item Price") {
+      const itemCode = String(url.searchParams.get("filters") || "").includes("TUITION-FEE")
+        ? "TUITION-FEE"
+        : "0000";
+      ok(response, [{ price_list_rate: itemCode === "TUITION-FEE" ? 150 : 5 }]);
+      return;
+    }
+    if (dt === "Price List") {
+      ok(response, [{ name: "Standard Selling", currency: "BDT" }]);
+      return;
+    }
+    if (dt === "Warehouse") {
+      ok(response, [{ name: "Stores - MSL" }]);
+      return;
+    }
+    if (dt === "Sales Order") {
+      // Right-side history table on /userDashboard/sales-order — every order
+      // the E2E run created through the mock insert/submit handlers.
+      const rows = [...MOCK_SALES_ORDERS.values()].map((doc) => ({
+        name: doc.name,
+        customer: doc.customer || "",
+        customer_name: doc.customer_name || doc.customer || "",
+        transaction_date: doc.transaction_date || "",
+        delivery_date: doc.delivery_date || "",
+        grand_total: doc.grand_total || 0,
+        currency: doc.currency || "BDT",
+        status: doc.status || (doc.docstatus === 1 ? "Submitted" : "Draft"),
+        docstatus: doc.docstatus || 0,
+        company: doc.company || "",
+        creation: doc.creation || `${doc.transaction_date || ""} 10:00:00`,
+      }));
+      ok(response, rows);
+      return;
+    }
+
     ok(response, []);
+    return;
+  }
+
+  // ---- CORE-API singles/objects used by the Sales Order form --------------
+  if (method === "frappe.client.get_single_value") {
+    ok(response, "Standard Selling");
+    return;
+  }
+
+  if (method === "frappe.client.get") {
+    const dt = url.searchParams.get("doctype") || "";
+    if (dt === "Item") {
+      const name = url.searchParams.get("name") || "";
+      const item =
+        name === "TUITION-FEE"
+          ? { name, item_name: "Tuition Fee", stock_uom: "Nos", is_stock_item: 0 }
+          : { name: name || "0000", item_name: "Tast-1", stock_uom: "Nos", is_stock_item: 1 };
+      ok(response, {
+        ...item,
+        item_defaults: [{ company: "MSL", default_warehouse: "Stores - MSL" }],
+      });
+      return;
+    }
+    if (dt === "Sales Order") {
+      const name = url.searchParams.get("name") || "";
+      const doc = MOCK_SALES_ORDERS.get(name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    failure(response, 404, "DoesNotExistError", `not found: ${dt}`, "Not Found");
+    return;
+  }
+
+  if (method === "frappe.client.insert") {
+    const body = await readBody(request);
+    const doc = (body && body.doc) || {};
+    if (doc.doctype !== "Sales Order") {
+      failure(response, 417, "ValidationError", "Unsupported doctype in mock.", "Validation Error");
+      return;
+    }
+    MOCK_SALES_ORDER_SEQ += 1;
+    const name = `SAL-ORD-2026-${String(MOCK_SALES_ORDER_SEQ).padStart(5, "0")}`;
+    const items = (Array.isArray(doc.items) ? doc.items : []).map((line) => ({
+      ...line,
+      // Frappe computes the line amount server-side; mirror it so the
+      // detail popup shows real numbers under the mock too.
+      amount: (Number(line.qty) || 0) * (Number(line.rate) || 0),
+    }));
+    const total = items.reduce((sum, line) => sum + line.amount, 0);
+    const created = {
+      ...doc,
+      name,
+      docstatus: 0,
+      status: "Draft",
+      currency: "BDT",
+      items,
+      total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
+      net_total: total,
+      grand_total: total,
+      rounded_total: total,
+    };
+    MOCK_SALES_ORDERS.set(name, created);
+    // Exposed for the E2E run to assert exactly what the portal sent.
+    globalThis.__mockLastSalesOrder = { ...created };
+    ok(response, created);
+    return;
+  }
+
+  if (method === "frappe.client.submit") {
+    const body = await readBody(request);
+    const target = ((body && body.doc) || {});
+    const name = String(target.name || "");
+    const stored = MOCK_SALES_ORDERS.get(name);
+    if (!stored) {
+      failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+      return;
+    }
+    stored.docstatus = 1;
+    stored.status = "To Deliver and Bill";
+    ok(response, stored);
     return;
   }
 
@@ -8874,6 +9261,109 @@ const server = createServer(async (request, response) => {
     const body = await readBody(request);
     console.log(
       `[mock] sales_invoice.report_error from ${email}: ${String(body.context || "")} - ${String(body.message || "")}`
+    );
+    ok(response, {
+      logged: true,
+      context: String(body.context || ""),
+      message: String(body.message || ""),
+    });
+    return;
+  }
+
+  // --- customer sales orders (mirrors shikkha_os.api.v1.sales_order.*) ------ //
+  if (method === "shikkha_os.api.v1.sales_order.list_mine") {
+    const email = userFor(request);
+    if (!email) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    const customer = linkedCustomers[email];
+    if (!customer) {
+      ok(response, {
+        doctype: "Sales Order",
+        linked: false,
+        orders: [],
+        summary: salesOrderSummary([], ""),
+      });
+      return;
+    }
+
+    const mine = salesOrders.filter(
+      (row) =>
+        row.customer === customer.name &&
+        // Draft (0) + Submitted (1); Cancelled (2) is never shown.
+        (Number(row.docstatus) === 0 || Number(row.docstatus) === 1)
+    );
+    const orders = mine.map(salesOrderRowPayload);
+    const currency = (orders.find((p) => p.currency) || {}).currency || "BDT";
+
+    ok(response, {
+      doctype: "Sales Order",
+      linked: true,
+      customer,
+      orders,
+      summary: salesOrderSummary(orders, currency),
+    });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.sales_order.details") {
+    const email = userFor(request);
+    if (!email) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    const customer = linkedCustomers[email];
+    if (!customer) {
+      failure(response, 403, "PermissionError", "You are not permitted to view this sales order.", "Sales Order");
+      return;
+    }
+
+    const name = (url.searchParams.get("name") ?? "").trim();
+    const row = salesOrders.find((r) => r.name === name);
+    if (!row) {
+      failure(response, 404, "DoesNotExistError", "This sales order could not be found.", "Sales Order");
+      return;
+    }
+    // Ownership: never trust the name from the client.
+    if (row.customer !== customer.name) {
+      failure(response, 403, "PermissionError", "You are not permitted to view this sales order.", "Sales Order");
+      return;
+    }
+    if (Number(row.docstatus) === 2) {
+      failure(response, 404, "ValidationError", "This sales order has been cancelled.", "Sales Order");
+      return;
+    }
+
+    ok(response, {
+      ...salesOrderRowPayload(row),
+      base_grand_total: Number(row.base_grand_total ?? row.grand_total ?? 0),
+      base_net_total: Number(row.base_net_total ?? row.net_total ?? 0),
+      discount_amount: Number(row.discount_amount || 0),
+      total_taxes_and_charges: Number(row.total_taxes_and_charges || 0),
+      set_warehouse: row.set_warehouse || "",
+      contact_person: row.contact_person || "",
+      contact_email: row.contact_email || "",
+      territory: row.territory || "",
+      tax_id: row.tax_id || "",
+      order_type: row.order_type || "",
+      shipping_address: row.shipping_address || "",
+      remarks: row.remarks || "",
+      items: row.items || [],
+      verified: true,
+    });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.sales_order.report_error") {
+    const email = userFor(request);
+    if (!email) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    const body = await readBody(request);
+    console.log(
+      `[mock] sales_order.report_error from ${email}: ${String(body.context || "")} - ${String(body.message || "")}`
     );
     ok(response, {
       logged: true,

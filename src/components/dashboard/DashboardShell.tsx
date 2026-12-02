@@ -40,8 +40,10 @@ import PanelCard from "@/components/dashboard/PanelCard";
 import PaymentEntryView from "@/components/dashboard/PaymentEntryView";
 import PaymentSuccessView from "@/components/dashboard/payment/PaymentSuccessView";
 import ServiceBuildView from "@/components/dashboard/ServiceBuildView";
+import ClientSalesOrderView from "@/components/dashboard/ClientSalesOrderView";
 import StaffPaymentEntryView from "@/components/dashboard/StaffPaymentEntryView";
 import StaffJournalEntryView from "@/components/dashboard/StaffJournalEntryView";
+import StaffSalesOrderView from "@/components/dashboard/StaffSalesOrderView";
 import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import QuickLinks from "@/components/dashboard/QuickLinks";
 import StatCard from "@/components/dashboard/StatCard";
@@ -401,6 +403,7 @@ export default function DashboardShell({
   const expenseClaimNewPath = `${expenseClaimPath}/new`;
   const paymentEntryPath = `${basePath}/payment-entry`;
   const journalEntryPath = `${basePath}/journal-entry`;
+  const salesOrderPath = `${basePath}/sales-order`;
   const onCreateView = !isClient && pathname.startsWith(createCustomerPath);
   const onCheckinView = !isClient && pathname.startsWith(checkinPath);
   const onLeadsView = !isClient && pathname.startsWith(leadsPath);
@@ -410,6 +413,8 @@ export default function DashboardShell({
   // The staff "Payment Entry" form, directly below Expense Claim in the rail.
   const onPaymentEntryView = !isClient && pathname.startsWith(paymentEntryPath);
   const onJournalEntryView = !isClient && pathname.startsWith(journalEntryPath);
+  // The staff "Sales Order" form, directly below Journal Entry in the rail.
+  const onSalesOrderView = !isClient && pathname.startsWith(salesOrderPath);
   // The client panel's own sub-route: the account's Payment Entry history.
   const onPaymentHistoryView = isClient && pathname.startsWith(PAYMENT_HISTORY_PATH);
   // The client panel's child route: the confirmation page for a just-created
@@ -419,6 +424,9 @@ export default function DashboardShell({
   const onPaymentSuccessView = isClient && pathname.startsWith(PAYMENT_SUCCESS_PATH);
   // The client panel's own sub-route: the account's Service Build (Sales Invoice) history.
   const onServiceBuildView = isClient && pathname.startsWith(SERVICE_BUILD_PATH);
+  // The client panel's own sub-route: the account's Sales Order history,
+  // directly below Service Build in the rail.
+  const onClientSalesOrderView = isClient && pathname.startsWith(salesOrderPath);
   // The help desk is a dashboard-internal module on BOTH panels — the same
   // shared component, mounted under each panel's own help-desk route.
   const helpDeskPath = `${basePath}/${HELP_DESK_SEGMENT}`;
@@ -546,6 +554,8 @@ export default function DashboardShell({
     ? copy.nav.paymentHistory
     : onServiceBuildView
       ? copy.nav.serviceBuild
+      : onClientSalesOrderView
+      ? copy.nav.salesOrder
       : onLeadsView
       ? copy.nav.leads
       : onExpenseClaimNewView
@@ -647,6 +657,9 @@ export default function DashboardShell({
   // "Journal Entry" — the staff create-a-journal-entry form — sits directly
   // below Payment Entry in the rail. Same audience (the desk staff panel).
   const showJournalEntry = !isClient && isSystemUser;
+  // "Sales Order" — the staff create-and-post-a-sales-order form — sits directly
+  // below Journal Entry in the rail. Same audience (the desk staff panel).
+  const showSalesOrder = !isClient && isSystemUser;
 
   const roles = user?.roles ?? [];
   // The Payment History link is a customer-panel feature: it appears only on the
@@ -658,6 +671,9 @@ export default function DashboardShell({
   // The Service Build link is likewise a customer-panel feature: client scope,
   // customer accounts only, shown directly below Payment History.
   const showServiceBuild = isClient && (isWebsiteUser || roles.includes("Customer"));
+  // The Sales Order link sits directly below Service Build and is scoped the
+  // same way: client panel, customer accounts only.
+  const showClientSalesOrder = isClient && (isWebsiteUser || roles.includes("Customer"));
   const hiddenRoles = Math.max(0, roles.length - MAX_ROLES);
   const visibleRoles = rolesOpen ? roles : roles.slice(0, MAX_ROLES);
 
@@ -706,7 +722,7 @@ export default function DashboardShell({
   const renderNav = () => {
     const items = navKeys.map((key) => {
       const Icon = NAV_ICONS[key];
-      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onHelpDeskView;
+      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onHelpDeskView;
 
       return (
         <button
@@ -869,6 +885,29 @@ export default function DashboardShell({
       );
     }
 
+    if (showSalesOrder) {
+      const SalesOrderIcon = NAV_ICONS.salesorder;
+      const active = onSalesOrderView;
+
+      items.push(
+        <button
+          key="sales-order"
+          type="button"
+          onClick={() => {
+            router.push(salesOrderPath);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <SalesOrderIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.salesOrder}</span>
+          </span>
+        </button>
+      );
+    }
+
     if (showPaymentHistory) {
       const PaymentIcon = NAV_ICONS.paymenthistory;
       const active = onPaymentHistoryView;
@@ -910,6 +949,29 @@ export default function DashboardShell({
           <span className={navLabelClass(active)}>
             <ServiceIcon className="shrink-0 text-[16px]" />
             <span className="truncate">{copy.nav.serviceBuild}</span>
+          </span>
+        </button>
+      );
+    }
+
+    if (showClientSalesOrder) {
+      const SalesOrderIcon = NAV_ICONS.salesorder;
+      const active = onClientSalesOrderView;
+
+      items.push(
+        <button
+          key="client-sales-order"
+          type="button"
+          onClick={() => {
+            router.push(salesOrderPath);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <SalesOrderIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.salesOrder}</span>
           </span>
         </button>
       );
@@ -1152,6 +1214,8 @@ export default function DashboardShell({
               <PaymentEntryView onBack={() => router.push(basePath)} />
             ) : onServiceBuildView ? (
               <ServiceBuildView onBack={() => router.push(basePath)} />
+            ) : onClientSalesOrderView ? (
+              <ClientSalesOrderView onBack={() => router.push(basePath)} />
             ) : onCreateView ? (
               <CustomerRoutes path={createCustomerPath} onExit={() => router.push(basePath)} />
             ) : onCheckinView ? (
@@ -1160,6 +1224,8 @@ export default function DashboardShell({
               <LeadsView />
             ) : onJournalEntryView ? (
               <StaffJournalEntryView onBack={() => router.push(basePath)} />
+            ) : onSalesOrderView ? (
+              <StaffSalesOrderView onBack={() => router.push(basePath)} />
             ) : onPaymentEntryView ? (
               <StaffPaymentEntryView onBack={() => router.push(basePath)} />
             ) : onExpenseClaimNewView ? (
