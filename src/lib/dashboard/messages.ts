@@ -16,6 +16,7 @@ export interface DashboardCopy {
     paymentEntry: string;
     /** Staff-only create-a-journal-entry form (`/userDashboard/journal-entry`). */
     journalEntry: string;
+    salesOrder: string;
     /** Customer-facing Payment History link (client scope only). */
     paymentHistory: string;
     /** Customer-facing Service Build (Sales Invoice) link (client scope only). */
@@ -165,6 +166,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       expenseClaim: "এক্সপেন্স ক্লেম",
       paymentEntry: "পেমেন্ট এন্ট্রি",
       journalEntry: "জার্নাল এন্ট্রি",
+      salesOrder: "সেলস অর্ডার",
       paymentHistory: "পেমেন্ট এন্ট্রি",
       serviceBuild: "সার্ভিস বিল্ড",
       helpDesk: "হেল্প ডেস্ক",
@@ -336,6 +338,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       expenseClaim: "Expense Claim",
       paymentEntry: "Payment Entry",
       journalEntry: "Journal Entry",
+      salesOrder: "Sales Order",
       paymentHistory: "Payment Entry",
       serviceBuild: "Service Build",
       helpDesk: "Help Desk",

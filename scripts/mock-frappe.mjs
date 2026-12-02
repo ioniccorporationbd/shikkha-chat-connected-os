@@ -50,6 +50,11 @@ const envelope = (data) =>
 const serverMessages = (message, title = "") =>
   JSON.stringify([JSON.stringify({ message, title, indicator: "red" })]);
 
+// Sales Order state for the staff "Sales Order" form mock: created drafts live
+// here so `frappe.client.submit` can flip them to docstatus 1 like the real ERP.
+const MOCK_SALES_ORDERS = new Map();
+let MOCK_SALES_ORDER_SEQ = 0;
+
 function failure(response, status, excType, message, title) {
   const body = JSON.stringify({
     exc_type: excType,
@@ -5761,7 +5766,114 @@ const server = createServer(async (request, response) => {
       ]);
       return;
     }
+
+    // ---- Staff Sales Order form lookups ------------------------------------
+    if (dt === "Customer") {
+      const txt = (url.searchParams.get("txt") || "").trim().toLowerCase();
+      const rows = [
+        { name: "CUST-0001", customer_name: "Acme Ltd", customer_group: "Commercial" },
+        { name: "tajul23", customer_name: "tajul23", customer_group: "Individual" },
+      ].filter((row) => !txt || row.name.toLowerCase().includes(txt) || row.customer_name.toLowerCase().includes(txt));
+      ok(response, rows);
+      return;
+    }
+    if (dt === "Item") {
+      const txt = (url.searchParams.get("txt") || "").trim().toLowerCase();
+      const rows = [
+        { name: "0000", item_name: "Tast-1", stock_uom: "Nos", is_stock_item: 1 },
+        { name: "TUITION-FEE", item_name: "Tuition Fee", stock_uom: "Nos", is_stock_item: 0 },
+      ].filter((row) => !txt || row.name.toLowerCase().includes(txt) || row.item_name.toLowerCase().includes(txt));
+      ok(response, rows);
+      return;
+    }
+    if (dt === "Item Price") {
+      const itemCode = String(url.searchParams.get("filters") || "").includes("TUITION-FEE")
+        ? "TUITION-FEE"
+        : "0000";
+      ok(response, [{ price_list_rate: itemCode === "TUITION-FEE" ? 150 : 5 }]);
+      return;
+    }
+    if (dt === "Price List") {
+      ok(response, [{ name: "Standard Selling", currency: "BDT" }]);
+      return;
+    }
+    if (dt === "Warehouse") {
+      ok(response, [{ name: "Stores - MSL" }]);
+      return;
+    }
+
     ok(response, []);
+    return;
+  }
+
+  // ---- CORE-API singles/objects used by the Sales Order form --------------
+  if (method === "frappe.client.get_single_value") {
+    ok(response, "Standard Selling");
+    return;
+  }
+
+  if (method === "frappe.client.get") {
+    const dt = url.searchParams.get("doctype") || "";
+    if (dt === "Item") {
+      const name = url.searchParams.get("name") || "";
+      const item =
+        name === "TUITION-FEE"
+          ? { name, item_name: "Tuition Fee", stock_uom: "Nos", is_stock_item: 0 }
+          : { name: name || "0000", item_name: "Tast-1", stock_uom: "Nos", is_stock_item: 1 };
+      ok(response, {
+        ...item,
+        item_defaults: [{ company: "MSL", default_warehouse: "Stores - MSL" }],
+      });
+      return;
+    }
+    failure(response, 404, "DoesNotExistError", `not found: ${dt}`, "Not Found");
+    return;
+  }
+
+  if (method === "frappe.client.insert") {
+    const body = await readBody(request);
+    const doc = (body && body.doc) || {};
+    if (doc.doctype !== "Sales Order") {
+      failure(response, 417, "ValidationError", "Unsupported doctype in mock.", "Validation Error");
+      return;
+    }
+    MOCK_SALES_ORDER_SEQ += 1;
+    const name = `SAL-ORD-2026-${String(MOCK_SALES_ORDER_SEQ).padStart(5, "0")}`;
+    const items = Array.isArray(doc.items) ? doc.items : [];
+    const total = items.reduce(
+      (sum, line) => sum + (Number(line.qty) || 0) * (Number(line.rate) || 0),
+      0
+    );
+    const created = {
+      ...doc,
+      name,
+      docstatus: 0,
+      status: "Draft",
+      currency: "BDT",
+      total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
+      net_total: total,
+      grand_total: total,
+      rounded_total: total,
+    };
+    MOCK_SALES_ORDERS.set(name, created);
+    // Exposed for the E2E run to assert exactly what the portal sent.
+    globalThis.__mockLastSalesOrder = { ...created };
+    ok(response, created);
+    return;
+  }
+
+  if (method === "frappe.client.submit") {
+    const body = await readBody(request);
+    const target = ((body && body.doc) || {});
+    const name = String(target.name || "");
+    const stored = MOCK_SALES_ORDERS.get(name);
+    if (!stored) {
+      failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+      return;
+    }
+    stored.docstatus = 1;
+    stored.status = "To Deliver and Bill";
+    ok(response, stored);
     return;
   }
 

@@ -59,6 +59,14 @@ export const PAYMENT_ENTRY_PATH = `${STAFF_DASHBOARD_PATH}/payment-entry`;
 export const JOURNAL_ENTRY_PATH = `${STAFF_DASHBOARD_PATH}/journal-entry`;
 
 /**
+ * Staff Sales Order creator (`/userDashboard/sales-order`). Sits directly below
+ * Journal Entry in the rail; the form creates and posts a Sales Order in the
+ * ERP (`/desk/accounts/sales-order`) with customers from the Customer doctype
+ * and items from the enabled Item list.
+ */
+export const SALES_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/sales-order`;
+
+/**
  * Staff-only sub-route that renders the CRM lead board (`/userDashboard/leads`),
  * the portal mirror of Desk's `/crm/leads/view/list`.
  */

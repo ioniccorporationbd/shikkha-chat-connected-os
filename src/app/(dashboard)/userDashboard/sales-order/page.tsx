@@ -1,0 +1,55 @@
+import type { Metadata } from "next";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+
+import DashboardShell from "@/components/dashboard/DashboardShell";
+import { callFrappe } from "@/lib/api/frappe";
+import {
+  CLIENT_DASHBOARD_PATH,
+  dashboardPathFor,
+  LOGIN_PATH,
+  SALES_ORDER_PATH,
+  SESSION_COOKIE,
+} from "@/lib/auth/session";
+import type { DashboardPayload } from "@/lib/auth/types";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Sales Order · Shikkha Chat",
+  description: "Create and post a sales order against a customer and its items.",
+};
+
+/**
+ * The staff Sales Order creator on its own URL (`/userDashboard/sales-order`),
+ * directly below Journal Entry in the rail. Renders the same dashboard shell as
+ * the overview; the form itself creates and posts the Sales Order in the ERP.
+ * A portal customer is bounced to `/clientDashboard`.
+ */
+export default async function SalesOrderPage() {
+  const cookieStore = await cookies();
+  const sid = cookieStore.get(SESSION_COOKIE)?.value;
+
+  if (!sid) {
+    redirect(`${LOGIN_PATH}?next=${encodeURIComponent(SALES_ORDER_PATH)}`);
+  }
+
+  const result = await callFrappe<DashboardPayload>("shikkha_os.api.v1.dashboard.overview", {
+    sid,
+  });
+
+  if (!result.ok && result.status === 401) {
+    redirect(`${LOGIN_PATH}?next=${encodeURIComponent(SALES_ORDER_PATH)}&expired=1`);
+  }
+
+  if (result.ok && dashboardPathFor(result.data.user) === CLIENT_DASHBOARD_PATH) {
+    redirect(CLIENT_DASHBOARD_PATH);
+  }
+
+  return (
+    <DashboardShell
+      initialData={result.ok ? result.data : undefined}
+      initialError={result.ok ? undefined : result.message}
+    />
+  );
+}
