@@ -97,6 +97,15 @@ export const PAYMENT_SUCCESS_PATH = `${PAYMENT_HISTORY_PATH}/success`;
 export const SERVICE_BUILD_PATH = `${CLIENT_DASHBOARD_PATH}/service-build`;
 
 /**
+ * Customer-facing sub-route that renders the account's own Sales Order history
+ * (`/clientDashboard/sales-order`). It sits directly below Service Build in the
+ * client rail and renders inside the same dashboard shell. The server resolves
+ * the Customer from the session and scopes every query to it — the URL carries
+ * no customer identity.
+ */
+export const CLIENT_SALES_ORDER_PATH = `${CLIENT_DASHBOARD_PATH}/sales-order`;
+
+/**
  * Public, login-free support centre. Unlike the dashboard routes these live at
  * the site root (not under a dashboard shell) and are reachable by guests,
  * customers, employees and system users alike — `proxy.ts` deliberately does

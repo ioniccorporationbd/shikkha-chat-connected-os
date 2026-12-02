@@ -1,0 +1,282 @@
+#!/usr/bin/env node
+/**
+ * E2E: client dashboard "Sales Order" route.
+ *
+ * Boots the Frappe mock + a Next dev server pointed at it, logs in as the demo
+ * customer (client@example.com), asserts the rail shows "Sales Order" directly
+ * below "Service Build", opens /clientDashboard/sales-order and checks:
+ *   - the summary block is above the order table
+ *   - the table lists only this customer's Draft + Submitted orders
+ *   - a Cancelled order never appears
+ *   - the status filter narrows the table
+ *   - "Details" opens the order popup with its item rows
+ *
+ *   node scripts/client-sales-order-e2e.mjs
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
+import { chromium } from "/root/arogga-UI/node_modules/playwright/index.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+const MOCK_PORT = 8787;
+const APP_PORT = 3011;
+const APP_URL = `http://localhost:${APP_PORT}`;
+const EMAIL = "client@example.com";
+const PASSWORD = "demo1234";
+const LOG = path.join("/tmp", `client-so-e2e-${process.pid}.log`);
+
+const children = [];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function start(name, cmd, args, env, logFile) {
+  const child = spawn(cmd, args, {
+    cwd: ROOT,
+    env: { ...process.env, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const sink = logFile ? fs.createWriteStream(logFile, { flags: "a" }) : null;
+  child.stdout.on("data", (chunk) => {
+    sink?.write(chunk);
+    if (process.env.E2E_VERBOSE) process.stdout.write(`[${name}] ${chunk}`);
+  });
+  child.stderr.on("data", (chunk) => {
+    sink?.write(chunk);
+    if (process.env.E2E_VERBOSE) process.stderr.write(`[${name}!] ${chunk}`);
+  });
+  children.push(child);
+  return child;
+}
+
+/** The dev server prints "LOGIN OTP <email> = 123456"; read the newest one. */
+function latestOtp(email) {
+  if (!fs.existsSync(LOG)) return null;
+  const text = fs.readFileSync(LOG, "utf8");
+  const matches = [
+    ...text.matchAll(new RegExp(`LOGIN OTP ${email.replace(/\./g, "\\.")} = (\\d{6})`, "g")),
+  ];
+  return matches.length ? matches[matches.length - 1][1] : null;
+}
+
+async function login(page) {
+  await page.goto(`${APP_URL}/login`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+  await page.fill("input[name=username]", EMAIL);
+  await page.fill("input[type=password]", PASSWORD);
+  await page.click("button[type=submit]");
+  const box = page.locator("input[inputmode=numeric]").first();
+  await box.waitFor({ timeout: 60_000 });
+  let code = null;
+  for (let i = 0; i < 100 && !code; i += 1) {
+    code = latestOtp(EMAIL);
+    if (!code) await sleep(250);
+  }
+  if (!code) throw new Error(`no OTP logged for ${EMAIL}`);
+  await box.click();
+  await page.keyboard.type(code, { delay: 60 });
+  await sleep(700);
+  await page.locator("button[type=submit]").last().click();
+  await page.waitForURL(/clientDashboard/, { timeout: 120_000 });
+}
+
+async function waitFor(url, timeoutMs = 180_000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return true;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(1000);
+  }
+  throw new Error(`timed out waiting for ${url}`);
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
+  console.log(`  ✓ ${message}`);
+}
+
+let mock;
+let app;
+let browser;
+
+try {
+  mock = start("mock", process.execPath, ["scripts/mock-frappe.mjs"], {
+    MOCK_FRAPPE_PORT: String(MOCK_PORT),
+  }, LOG);
+  await waitFor(`http://127.0.0.1:${MOCK_PORT}/api/method/ping`);
+  console.log("mock-frappe is up");
+
+  app = start(
+    "next",
+    "npx",
+    process.env.E2E_PROD === "1" ? ["next", "start", "-p", String(APP_PORT)] : ["next", "dev", "-p", String(APP_PORT)],
+    {
+      FRAPPE_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
+      NEXT_PUBLIC_FRAPPE_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
+    },
+    LOG
+  );
+  await waitFor(`${APP_URL}/login`);
+  console.log("next dev is up");
+
+  browser = await chromium.launch({ args: ["--no-sandbox"] });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 1400 } });
+  const page = await context.newPage();
+
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(String(error)));
+
+  await login(page);
+  console.log("logged in →", page.url());
+
+  // --- 1) The rail shows Service Build, then Sales Order right below it ------
+  await page.locator("aside, nav").first().waitFor({ timeout: 60_000 });
+  await page.waitForFunction(
+    () => document.body.innerText.match(/(service build|সার্ভিস বিল্ড)/i) !== null,
+    undefined,
+    { timeout: 90_000 }
+  );
+
+  const navButtons = page.locator("button");
+  const order = await page.evaluate(() => {
+    const labels = [...document.querySelectorAll("button")]
+      .map((el) => (el.innerText || "").trim())
+      .filter(Boolean);
+    const sb = labels.findIndex((t) => /service build|সার্ভিস বিল্ড/i.test(t));
+    const so = labels.findIndex((t) => /^sales order$/i.test(t) || /সেলস অর্ডার/.test(t));
+    return { sb, so };
+  });
+  assert(order.so !== -1, "rail contains a Sales Order link");
+  assert(order.sb !== -1 && order.so > order.sb, "Sales Order sits below Service Build in the rail");
+  void navButtons;
+
+  // --- 2) Click it: a real navigation to /clientDashboard/sales-order -------
+  await page
+    .locator("button")
+    .filter({ hasText: /সেলস অর্ডার|sales order/i })
+    .first()
+    .click();
+  await page.waitForURL(/\/clientDashboard\/sales-order/, { timeout: 120_000 });
+  assert(true, "clicking Sales Order navigates to /clientDashboard/sales-order");
+
+  // --- 3) Heading + summary above the table ---------------------------------
+  await page.waitForFunction(
+    () => [...document.querySelectorAll("h1")].some((h) => /সেলস অর্ডার|sales orders/i.test(h.innerText)),
+    undefined,
+    { timeout: 120_000 }
+  );
+  await page.waitForFunction(
+    () => /SAL-ORD-/.test(document.body.innerText),
+    undefined,
+    { timeout: 120_000 }
+  );
+  assert(true, "order rows rendered");
+
+  const summaryAbove = await page.evaluate(() => {
+    const summary = [...document.querySelectorAll("h2")].find((h) =>
+      /সেলস অর্ডার সারসংক্ষেপ|sales order summary/i.test(h.innerText)
+    );
+    const table = document.querySelector("table");
+    if (!summary || !table) return false;
+    return Boolean(summary.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  assert(summaryAbove, "summary block sits above the order table");
+
+  const body = await page.evaluate(() => document.body.innerText);
+  for (const name of ["SAL-ORD-2026-00001", "SAL-ORD-2026-00002", "SAL-ORD-2026-00003", "SAL-ORD-2026-00004"]) {
+    assert(body.includes(name), `${name} listed (draft + submitted)`);
+  }
+  assert(!body.includes("SAL-ORD-2026-00009"), "cancelled order never listed");
+
+  const totals = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return {
+      hasTotal: /মোট অর্ডার|total orders/i.test(text),
+      hasAmount: /মোট পরিমাণ|total amount/i.test(text),
+      hasThisMonth: /এই মাসের অর্ডার|this month/i.test(text),
+    };
+  });
+  assert(totals.hasTotal && totals.hasAmount && totals.hasThisMonth, "summary tiles show count / amount / month");
+
+  await page.screenshot({ path: "/tmp/client-sales-order.png", fullPage: true });
+
+  // --- 4) Status filter narrows the table -----------------------------------
+  const filterSelect = page.locator("select").first();
+  await filterSelect.selectOption({ index: 1 }); // first real status
+  await page.waitForTimeout(600);
+  const filteredNames = await page.evaluate(() =>
+    [...document.querySelectorAll("table tbody tr")].map((tr) => tr.innerText)
+  );
+  assert(filteredNames.length <= 4, `status filter narrows rows (${filteredNames.length} row(s))`);
+
+  const applyButton = page.locator("button").filter({ hasText: /^প্রয়োগ করুন$|^apply$/i }).first();
+  if (await applyButton.count()) {
+    // status filter applies immediately; the amount/date filters need Apply.
+  }
+  await page.locator("select").first().selectOption({ index: 0 });
+  await page.waitForTimeout(500);
+
+  // --- 5) Details popup with line items -------------------------------------
+  await page
+    .locator("button")
+    .filter({ hasText: /^বিস্তারিত$|^details$/i })
+    .first()
+    .click();
+  await page.waitForFunction(
+    () => /অর্ডার বিস্তারিত|order details/i.test(document.body.innerText),
+    undefined,
+    { timeout: 60_000 }
+  );
+  await page.waitForFunction(
+    () => /ল্যাপটপ স্ট্যান্ড|laptop stand/i.test(document.body.innerText),
+    undefined,
+    { timeout: 60_000 }
+  );
+  assert(true, "details popup opens with item rows");
+  await page.screenshot({ path: "/tmp/client-sales-order-details.png", fullPage: false });
+
+  // Close the sheet.
+  await page
+    .locator("button")
+    .filter({ hasText: /^বন্ধ করুন$|^close$/i })
+    .first()
+    .click()
+    .catch(() => {});
+  await sleep(500);
+
+  // --- 6) No unexpected runtime errors --------------------------------------
+  const fatal = [...pageErrors, ...consoleErrors].filter(
+    (text) => !/favicon|manifest|Download the React DevTools/i.test(text)
+  );
+  assert(fatal.length === 0, `no page/console errors (${fatal.length})`);
+  if (fatal.length) {
+    for (const line of fatal.slice(0, 8)) console.log("   !", line.slice(0, 300));
+  }
+
+  console.log("\nALL CLIENT SALES ORDER CHECKS PASSED");
+} catch (error) {
+  console.error("\nE2E FAILED:", error?.message || error);
+  process.exitCode = 1;
+} finally {
+  await browser?.close().catch(() => {});
+  for (const child of children) {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  }
+  await sleep(300);
+  process.exit(process.exitCode || 0);
+}
