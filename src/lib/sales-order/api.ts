@@ -7,7 +7,9 @@ import type {
   ItemDetail,
   ItemOption,
   SalesOrderCreateInput,
+  SalesOrderDetail,
   SalesOrderFormContext,
+  SalesOrderListResult,
   SalesOrderResult,
 } from "./types";
 
@@ -65,4 +67,19 @@ export function createSalesOrder(
   language: string
 ): Promise<SalesOrderResult> {
   return postJson<SalesOrderResult>("/api/sales-order/create", { data: values, language });
+}
+
+/** The signed-in user's Sales Orders + totals block (right-side history table). */
+export function fetchSalesOrders(language: string): Promise<SalesOrderListResult> {
+  const params = new URLSearchParams({ language, _ts: String(Date.now()) });
+  return getJson<SalesOrderListResult>(`/api/sales-order/list?${params.toString()}`);
+}
+
+/** One Sales Order with its item lines, for the details popup. */
+export function fetchSalesOrderDetail(
+  name: string,
+  language: string
+): Promise<SalesOrderDetail> {
+  const params = new URLSearchParams({ name, language, _ts: String(Date.now()) });
+  return getJson<SalesOrderDetail>(`/api/sales-order/detail?${params.toString()}`);
 }

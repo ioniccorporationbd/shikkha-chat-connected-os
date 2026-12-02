@@ -144,6 +144,14 @@ try {
   await navItem.waitFor({ state: "visible", timeout: 60_000 });
   await navItem.click();
   await page.waitForURL(/userDashboard\/sales-order/, { timeout: 90_000 });
+  // The right side opens on the history panel (same as journal-entry) …
+  await page.getByText(/sales order|সেলস অর্ডার/i).first().waitFor({ timeout: 90_000 });
+  // … and the form only appears after pressing the create button.
+  const openForm = page
+    .getByRole("button", { name: /new sales order|নতুন সেলস অর্ডার/i })
+    .first();
+  await openForm.waitFor({ state: "visible", timeout: 60_000 });
+  await openForm.click();
   await page.getByText(/order details|অর্ডারের বিবরণ/i).first().waitFor({ timeout: 90_000 });
   console.log("sales-order form rendered at", page.url());
 
@@ -196,6 +204,16 @@ try {
     .innerText();
   assert(/SAL-ORD-2026-00001/.test(toastText), "success toast names the posted order");
   assert(/To Deliver and Bill/.test(toastText), "success toast reports posted status");
+
+  // --- the panel returns and lists the new order ------------------------
+  const row = page.locator("tbody").getByText(/SAL-ORD-2026-00001/).first();
+  await row.waitFor({ timeout: 60_000 });
+  assert(true, "history table shows the new order after posting");
+  const detailButtons = page.getByRole("button", { name: /details|বিস্তারিত/i });
+  await detailButtons.first().click();
+  await page.getByText(/order date|অর্ডার তারিখ/i).first().waitFor({ timeout: 60_000 });
+  assert(true, "detail popup opens from the history row");
+  await page.keyboard.press("Escape");
 
   assert(
     consoleLogs.some((line) => line.includes("[sales-order] context loaded")),

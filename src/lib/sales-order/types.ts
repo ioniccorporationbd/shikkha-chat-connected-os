@@ -60,6 +60,65 @@ export interface SalesOrderCreateInput {
   items: SalesOrderItemInput[];
 }
 
+/** One row of the right-side Sales Order history table. */
+export interface SalesOrderListRow {
+  name: string;
+  customer: string;
+  customer_name: string;
+  transaction_date: string;
+  delivery_date: string;
+  amount: number;
+  currency: string;
+  status: string;
+  docstatus: number;
+  company: string;
+  creation: string;
+}
+
+export interface SalesOrderSummary {
+  total: number;
+  total_amount: number;
+  this_month_count: number;
+  this_month_amount: number;
+  submitted_count: number;
+  submitted_amount: number;
+  latest_date: string;
+  currency: string;
+}
+
+export interface SalesOrderListResult {
+  doctype: string;
+  orders: SalesOrderListRow[];
+  summary: SalesOrderSummary;
+}
+
+/** One item line of a Sales Order (details popup / print). */
+export interface SalesOrderDetailLine {
+  item_code: string;
+  item_name: string;
+  qty: number;
+  rate: number;
+  amount: number;
+  uom: string;
+  warehouse: string;
+}
+
+export interface SalesOrderDetail {
+  name: string;
+  customer: string;
+  customer_name: string;
+  transaction_date: string;
+  delivery_date: string;
+  status: string;
+  docstatus: number;
+  grand_total: number;
+  total_qty: number;
+  currency: string;
+  company: string;
+  price_list: string;
+  items: SalesOrderDetailLine[];
+}
+
 export interface SalesOrderResult {
   name: string;
   docstatus: number;

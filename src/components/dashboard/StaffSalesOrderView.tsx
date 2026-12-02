@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FiArrowLeft, FiPlus, FiRefreshCw, FiShoppingCart, FiTrash2 } from "react-icons/fi";
+import { FiArrowLeft, FiPlus, FiRefreshCw, FiShoppingCart, FiTrash2, FiX } from "react-icons/fi";
 
 import DashboardSelect from "@/components/dashboard/DashboardSelect";
 import ShikkhaLoader from "./ShikkhaLoader";
+import StaffSalesOrderHistoryPanel from "./StaffSalesOrderHistoryPanel";
 import { RemoteSearchInput } from "./sales-order/RemoteSearchInput";
 import { formatAmount } from "@/lib/expense-claim/format";
 import { todayLocalIso } from "@/lib/format/datetime";
@@ -71,6 +72,11 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
   const [priceList, setPriceList] = useState("");
   const [rows, setRows] = useState<DraftItem[]>(() => [newItem()]);
   const [submitting, setSubmitting] = useState(false);
+  // Same create/close pattern as `/userDashboard/journal-entry`: the right
+  // side opens on the history list and the form only appears after pressing
+  // the "নতুন সেলস অর্ডার" button.
+  const [formOpen, setFormOpen] = useState(false);
+  const [historyToken, setHistoryToken] = useState(0);
 
   const loadContext = useCallback(
     async (targetCompany?: string) => {
@@ -291,6 +297,8 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
             .replace("{total}", formatAmount(result.grand_total, result.currency || currency, language))
         );
         resetForm();
+        setHistoryToken((token) => token + 1);
+        setFormOpen(false);
       } else {
         // The draft was created but posting was refused — surface the why.
         toast.warning(
@@ -303,6 +311,8 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
           message: `created=${result.name} submit_refused=${result.submit_message || "unknown"}`,
         });
         resetForm();
+        setHistoryToken((token) => token + 1);
+        setFormOpen(false);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : copy.submitError;
@@ -348,6 +358,23 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {formOpen ? (
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] px-3 py-1.5 text-[12.5px] font-semibold text-[var(--color-muted)] hover:bg-[var(--color-action-tint)] hover:text-[var(--color-action)]"
+            >
+              <FiX size={13} /> {copy.close}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFormOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-action)] px-3.5 py-1.5 text-[12.5px] font-semibold text-white transition hover:opacity-90"
+            >
+              <FiPlus size={14} /> {copy.newOrder}
+            </button>
+          )}
           {onBack ? (
             <button
               type="button"
@@ -360,6 +387,8 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
         </div>
       </div>
 
+      {formOpen ? (
+        <>
       {/* Order details */}
       <section className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-4 sm:p-5">
         <h2 className="mb-4 text-[15px] font-semibold text-[var(--color-ink)]">{copy.detailsHeading}</h2>
@@ -500,9 +529,9 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
                       disabled={rows.length <= 1}
                       title={copy.removeRow}
                       aria-label={copy.removeRow}
-                      className="inline-grid h-8 w-8 place-items-center rounded-full border border-[var(--color-line)] text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)] hover:text-[var(--color-danger,#dc2626)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-muted)] transition hover:bg-[var(--color-action-tint)] hover:text-[var(--color-danger,#dc2626)] disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      <FiTrash2 size={13} />
+                      <FiTrash2 size={15} />
                     </button>
                   </td>
                 </tr>
@@ -542,12 +571,16 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
           </div>
         </div>
       </section>
+        </>
+      ) : (
+        <StaffSalesOrderHistoryPanel refreshToken={historyToken} />
+      )}
     </div>
   );
 }
 
 const inputClass =
-  "h-10 w-full rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[var(--color-white)] px-3 text-[13px] text-[var(--color-primary)] outline-none transition hover:border-[var(--color-action)] focus-visible:border-[color-mix(in_srgb,var(--color-action)_50%,transparent)] focus-visible:ring-2 focus-visible:ring-[var(--color-action-ring)]";
+  "w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2 text-[13.5px] text-[var(--color-ink)] outline-none transition focus:border-[var(--color-action)]";
 
 function Field({
   label,
@@ -568,6 +601,8 @@ function Field({
 
 interface Copy {
   back: string;
+  close: string;
+  newOrder: string;
   loading: string;
   loadError: string;
   retry: string;
@@ -615,6 +650,8 @@ interface Copy {
 
 const EN: Copy = {
   back: "Back",
+  close: "Close",
+  newOrder: "New sales order",
   loading: "Loading…",
   loadError: "Could not load the sales order form. Please try again.",
   retry: "Retry",
@@ -663,6 +700,8 @@ const EN: Copy = {
 
 const BN: Copy = {
   back: "ফিরে যান",
+  close: "বন্ধ করুন",
+  newOrder: "নতুন সেলস অর্ডার",
   loading: "লোড হচ্ছে…",
   loadError: "সেলস অর্ডার ফর্ম লোড করা যায়নি। আবার চেষ্টা করুন।",
   retry: "আবার চেষ্টা",

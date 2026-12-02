@@ -5801,6 +5801,25 @@ const server = createServer(async (request, response) => {
       ok(response, [{ name: "Stores - MSL" }]);
       return;
     }
+    if (dt === "Sales Order") {
+      // Right-side history table on /userDashboard/sales-order — every order
+      // the E2E run created through the mock insert/submit handlers.
+      const rows = [...MOCK_SALES_ORDERS.values()].map((doc) => ({
+        name: doc.name,
+        customer: doc.customer || "",
+        customer_name: doc.customer_name || doc.customer || "",
+        transaction_date: doc.transaction_date || "",
+        delivery_date: doc.delivery_date || "",
+        grand_total: doc.grand_total || 0,
+        currency: doc.currency || "BDT",
+        status: doc.status || (doc.docstatus === 1 ? "Submitted" : "Draft"),
+        docstatus: doc.docstatus || 0,
+        company: doc.company || "",
+        creation: doc.creation || `${doc.transaction_date || ""} 10:00:00`,
+      }));
+      ok(response, rows);
+      return;
+    }
 
     ok(response, []);
     return;
@@ -5826,6 +5845,16 @@ const server = createServer(async (request, response) => {
       });
       return;
     }
+    if (dt === "Sales Order") {
+      const name = url.searchParams.get("name") || "";
+      const doc = MOCK_SALES_ORDERS.get(name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
     failure(response, 404, "DoesNotExistError", `not found: ${dt}`, "Not Found");
     return;
   }
@@ -5839,17 +5868,20 @@ const server = createServer(async (request, response) => {
     }
     MOCK_SALES_ORDER_SEQ += 1;
     const name = `SAL-ORD-2026-${String(MOCK_SALES_ORDER_SEQ).padStart(5, "0")}`;
-    const items = Array.isArray(doc.items) ? doc.items : [];
-    const total = items.reduce(
-      (sum, line) => sum + (Number(line.qty) || 0) * (Number(line.rate) || 0),
-      0
-    );
+    const items = (Array.isArray(doc.items) ? doc.items : []).map((line) => ({
+      ...line,
+      // Frappe computes the line amount server-side; mirror it so the
+      // detail popup shows real numbers under the mock too.
+      amount: (Number(line.qty) || 0) * (Number(line.rate) || 0),
+    }));
+    const total = items.reduce((sum, line) => sum + line.amount, 0);
     const created = {
       ...doc,
       name,
       docstatus: 0,
       status: "Draft",
       currency: "BDT",
+      items,
       total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
       net_total: total,
       grand_total: total,
