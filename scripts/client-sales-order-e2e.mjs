@@ -32,6 +32,7 @@ const PASSWORD = "demo1234";
 const LOG = path.join("/tmp", `client-so-e2e-${process.pid}.log`);
 
 const children = [];
+let page = null;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Free a port by killing its listener (stale servers from killed runs linger). */
@@ -147,7 +148,7 @@ try {
 
   browser = await chromium.launch({ args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1360, height: 1400 } });
-  const page = await context.newPage();
+  page = await context.newPage();
 
   const consoleErrors = [];
   const pageErrors = [];
@@ -257,6 +258,36 @@ try {
   assert(resetCount === 4, "resetting the filter restores all 4 rows");
 
   // --- 5) Details popup with line items -------------------------------------
+  // A draft order has nothing to pay yet: its popup must NOT offer the CTA.
+  const draftRow = page
+    .locator("table tbody tr")
+    .filter({ hasText: /খসড়া|draft/i })
+    .first();
+  await draftRow
+    .locator("button")
+    .filter({ hasText: /^বিস্তারিত$|^details$/i })
+    .first()
+    .click();
+  await page.waitForFunction(
+    () => /অর্ডার বিস্তারিত|order details/i.test(document.body.innerText),
+    undefined,
+    { timeout: 60_000 }
+  );
+  const draftPopupText = await page.evaluate(() => document.body.innerText);
+  assert(
+    !/পেমেন্ট করুন|pay now/i.test(draftPopupText),
+    "draft order popup has no payment CTA"
+  );
+  // The sheet's close control is an icon-only button (aria-label = copy.close),
+  // so use Escape — the detail sheet handles it, same as the other dialogs.
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => !/অর্ডার বিস্তারিত|order details/i.test(document.body.innerText),
+    undefined,
+    { timeout: 30_000 }
+  );
+  await sleep(400);
+
   await page
     .locator("button")
     .filter({ hasText: /^বিস্তারিত$|^details$/i })
@@ -273,16 +304,68 @@ try {
     { timeout: 60_000 }
   );
   assert(true, "details popup opens with item rows");
-  await page.screenshot({ path: "/tmp/client-sales-order-details.png", fullPage: false });
 
-  // Close the sheet.
-  await page
+  // --- 5b) Payment block for "To Deliver and Bill" ---------------------------
+  const popupText = await page.evaluate(() => document.body.innerText);
+  assert(
+    /প্রদেয় পরিমাণ|payable amount/i.test(popupText),
+    "popup shows the payment section with the payable amount"
+  );
+  assert(
+    /অনলাইন \/ বিকাশ|online \/ bkash/i.test(popupText),
+    "popup lists the available payment methods"
+  );
+  const payButton = page
     .locator("button")
-    .filter({ hasText: /^বন্ধ করুন$|^close$/i })
+    .filter({ hasText: /^পেমেন্ট করুন$|^pay now$/i })
+    .first();
+  assert(
+    (await payButton.count()) === 1,
+    "popup shows পেমেন্ট করুন for a To Deliver and Bill order"
+  );
+  await page.screenshot({ path: "/tmp/client-sales-order-popup-payment.png" });
+
+  // Pay Now → payment modal → Manual → bKash → submit. The mock writes a real
+  // Draft Payment Entry, and the page redirects to the payment-success route.
+  await payButton.click();
+  await page.waitForFunction(
+    () => /অনলাইন পেমেন্ট|online pay/i.test(document.body.innerText),
+    undefined,
+    { timeout: 30_000 }
+  );
+  assert(true, "পেমেন্ট করুন opens the payment modal (Online + Manual methods)");
+
+  // Step 1 → Manual. Scope every modal click to [role=dialog] so a stray
+  // match on the page behind can never close the sheet instead.
+  const dialog = page.locator('[role="dialog"]');
+  await dialog
+    .locator("button")
+    .filter({ hasText: /ম্যানুয়াল পেমেন্ট|manual pay/i })
     .first()
-    .click()
-    .catch(() => {});
-  await sleep(500);
+    .click();
+  // Step 2 of the modal is the brand selector — pick bKash to reach the form.
+  await dialog
+    .locator("button")
+    .filter({ hasText: /bKash/i })
+    .first()
+    .click();
+  await page.waitForSelector("#bkash-amount", { timeout: 30_000 });
+  await page.fill("#bkash-amount", "12500");
+  await page.fill("#bkash-mobile", "01712345678");
+  await page.fill("#bkash-trx", "BK9988771122");
+  await page.screenshot({ path: "/tmp/client-sales-order-pay-bkash.png" });
+  await dialog
+    .locator("button")
+    .filter({ hasText: /^পেমেন্ট জমা দিন$|^submit payment$/i })
+    .first()
+    .click();
+  await page.waitForURL(/payment-entry\/success/, { timeout: 60_000 });
+  const successText = await page.evaluate(() => document.body.innerText);
+  assert(
+    /সফল|success/i.test(successText),
+    "bKash payment from the popup lands on the payment-success page"
+  );
+  await page.screenshot({ path: "/tmp/client-sales-order-pay-success.png", fullPage: true });
 
   // --- 6) No unexpected runtime errors --------------------------------------
   const fatal = [...pageErrors, ...consoleErrors].filter(
@@ -296,6 +379,18 @@ try {
   console.log("\nALL CLIENT SALES ORDER CHECKS PASSED");
 } catch (error) {
   console.error("\nE2E FAILED:", error?.message || error);
+  try {
+    await page.screenshot({ path: "/tmp/client-so-fail.png", fullPage: false });
+    const btns = await page.$$eval("button", (els) =>
+      els
+        .map((el) => (el.innerText || "").replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .slice(0, 25)
+    );
+    console.log("   visible buttons:", JSON.stringify(btns));
+  } catch {
+    /* best effort */
+  }
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});

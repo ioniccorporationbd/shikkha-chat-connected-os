@@ -63,6 +63,14 @@ export interface ClientSalesOrderCopy {
   dSecInfo: string;
   dSecAmount: string;
   dSecReference: string;
+  /** Payment block inside the details popup ("To Deliver and Bill" orders only). */
+  dSecPayment: string;
+  payNow: string;
+  payAmountLabel: string;
+  payMethodsLabel: string;
+  payMethodsValue: string;
+  payNote: string;
+  payAdvanceNote: string;
   dOrderId: string;
   dOrderDate: string;
   dDeliveryDate: string;
@@ -175,6 +183,13 @@ const BN: ClientSalesOrderCopy = {
   dSecInfo: "অর্ডার তথ্য",
   dSecAmount: "পরিমাণ",
   dSecReference: "রেফারেন্স",
+  dSecPayment: "পেমেন্ট",
+  payNow: "পেমেন্ট করুন",
+  payAmountLabel: "প্রদেয় পরিমাণ",
+  payMethodsLabel: "পেমেন্ট মাধ্যম",
+  payMethodsValue: "অনলাইন / বিকাশ / নগদ / রকেট / ব্যাংক",
+  payNote: "বিল হওয়ার আগেই অগ্রিম হিসেবে জমা দিতে পারবেন।",
+  payAdvanceNote: "হিসাব বিভাগ যাচাই করে বিলের সাথে সমন্বয় করবে।",
   dOrderId: "অর্ডার আইডি",
   dOrderDate: "অর্ডার তারিখ",
   dDeliveryDate: "ডেলিভারি তারিখ",
@@ -294,6 +309,13 @@ const EN: ClientSalesOrderCopy = {
   dSecInfo: "Order Info",
   dSecAmount: "Amounts",
   dSecReference: "Reference",
+  dSecPayment: "Payment",
+  payNow: "Pay Now",
+  payAmountLabel: "Payable amount",
+  payMethodsLabel: "Payment methods",
+  payMethodsValue: "Online / bKash / Nagad / Rocket / Bank",
+  payNote: "You can pay an advance before this order is billed.",
+  payAdvanceNote: "Accounts verifies it and reconciles it against the bill.",
   dOrderId: "Order ID",
   dOrderDate: "Order Date",
   dDeliveryDate: "Delivery Date",

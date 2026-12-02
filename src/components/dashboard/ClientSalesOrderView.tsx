@@ -7,12 +7,14 @@ import {
   FiArrowLeft,
   FiCheckCircle,
   FiChevronRight,
+  FiCreditCard,
   FiDollarSign,
   FiEye,
   FiFileText,
   FiHash,
   FiLayers,
   FiLink,
+  FiPlusCircle,
   FiRotateCcw,
   FiShoppingCart,
   FiUserCheck,
@@ -24,6 +26,7 @@ import DetailSheet, {
   type DetailRow,
   type DetailSection,
 } from "@/components/dashboard/DetailSheet";
+import MakePaymentModal from "@/components/dashboard/payment/MakePaymentModal";
 import {
   EMPTY_AMOUNT,
   EMPTY_APPLIED,
@@ -37,7 +40,7 @@ import { useReloadHandler } from "@/lib/dashboard/reload-registry";
 
 import { ApiError } from "@/lib/api/http";
 import { reportClientError } from "@/lib/log/report-error";
-import { CLIENT_DASHBOARD_PATH, LOGIN_PATH } from "@/lib/auth/session";
+import { CLIENT_DASHBOARD_PATH, LOGIN_PATH, PAYMENT_SUCCESS_PATH } from "@/lib/auth/session";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { fetchSalesOrderDetails, fetchSalesOrders } from "@/lib/client-sales-order/api";
 import { formatAmount, formatDate } from "@/lib/service-build/format";
@@ -283,6 +286,28 @@ function OrderCard({
   );
 }
 
+/** Payable from the popup: the order is still awaiting delivery + billing. */
+function isPayableOrder(detail: ClientSalesOrderDetails): boolean {
+  const status = String(detail.display_status || detail.status || "").trim().toLowerCase();
+  return status === "to deliver and bill";
+}
+
+/** The পেমেন্ট করুন CTA — the service-build payment-entry button, at popup scale. */
+function PayNowButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--color-action)] px-3 py-1.5 shadow-[0_14px_30px_-16px_color-mix(in_srgb,var(--color-action)_80%,transparent)] transition hover:bg-[var(--color-action-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-action-ring)]"
+    >
+      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--color-white)]">
+        <FiPlusCircle size={12} />
+        {label}
+      </span>
+    </button>
+  );
+}
+
 /** The grouped, logical sections of the order details popup. */
 function orderSections(
   detail: ClientSalesOrderDetails,
@@ -339,6 +364,21 @@ function orderSections(
       title: copy.dSecReference,
       icon: <FiLink size={15} />,
       rows: referenceRows,
+    });
+  }
+  // "To Deliver and Bill" orders can still be paid from the popup: the money is
+  // recorded as an advance (a real Draft Payment Entry) and accounts staff
+  // reconciles it against the bill once the invoice exists.
+  if (isPayableOrder(detail)) {
+    sections.push({
+      key: "payment",
+      title: copy.dSecPayment,
+      icon: <FiCreditCard size={15} />,
+      rows: [
+        { label: copy.payAmountLabel, value: fmt(detail.rounded_total || detail.amount), emphasis: true },
+        { label: copy.payMethodsLabel, value: copy.payMethodsValue },
+        { label: copy.payNote, value: copy.payAdvanceNote },
+      ] as DetailRow[],
     });
   }
   return sections;
@@ -423,6 +463,9 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
   const [detail, setDetail] = useState<ClientSalesOrderDetails | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+
+  // ---- Payment from the details popup ("To Deliver and Bill" orders) ----
+  const [payOpen, setPayOpen] = useState(false);
 
   // ---- Filters ----
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -964,6 +1007,11 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
         onClose={closeDetails}
         closeLabel={copy.close}
         eyebrow={copy.detailsHeading}
+        headerAction={
+          detail && isPayableOrder(detail) ? (
+            <PayNowButton label={copy.payNow} onClick={() => setPayOpen(true)} />
+          ) : null
+        }
         title={detailName ?? ""}
         subtitle={detail ? detail.customer_name || detail.company || copy.dSubtitle : copy.dSubtitle}
         icon={<FiShoppingCart size={20} />}
@@ -1022,6 +1070,19 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
       >
         {detail ? orderItems(detail, copy, language, currency) : null}
       </DetailSheet>
+
+      {payOpen && detail ? (
+        <MakePaymentModal
+          language={language}
+          currency={detail.currency || currency}
+          initialAmount={Number(detail.rounded_total || detail.amount || 0)}
+          onCreated={(paymentEntryId) => {
+            setPayOpen(false);
+            router.push(`${PAYMENT_SUCCESS_PATH}?payment=${encodeURIComponent(paymentEntryId)}`);
+          }}
+          onClose={() => setPayOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }
