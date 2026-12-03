@@ -87,9 +87,12 @@ function failureMessage(message: string): string {
 }
 
 export async function fetchMyTickets(sid: string, limit = 12): Promise<AssistantDataResult<AssistantTicket[]>> {
+  // The ERP reads GET query params here (`require_method("GET")`), exactly like
+  // the help-desk page's own proxy — a POST is rejected with "Method not allowed".
+  const pageSize = Math.min(Math.max(limit, 1), 25);
   const result = await callFrappe<{ conversations?: Row[] }>(
-    "shikkha_os.api.v1.help_desk_messages.list_conversations",
-    { sid, httpMethod: "POST", body: { page: 1, page_size: Math.min(Math.max(limit, 1), 25) } }
+    `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}`,
+    { sid }
   );
 
   if (!result.ok) {
@@ -121,8 +124,8 @@ export async function fetchTicketThread(
   if (!name) return { ok: false, reason: "upstream", message: "A ticket id is required." };
 
   const result = await callFrappe<{ conversation?: Row; messages?: Row[] }>(
-    "shikkha_os.api.v1.help_desk_messages.get_conversation",
-    { sid, httpMethod: "POST", body: { name, limit: 20 } }
+    `shikkha_os.api.v1.help_desk_messages.get_conversation?name=${encodeURIComponent(name)}&limit=20`,
+    { sid }
   );
 
   if (!result.ok) {
@@ -163,9 +166,10 @@ export async function fetchTicketThread(
 }
 
 export async function fetchMyPayments(sid: string, limit = 20): Promise<AssistantDataResult<AssistantPayment[]>> {
+  // `list_mine` is GET-only on the ERP (require_method("GET")).
   const result = await callFrappe<{ linked?: boolean; payments?: Row[] }>(
     "shikkha_os.api.v1.payment_entry.list_mine",
-    { sid, httpMethod: "POST", body: {} }
+    { sid }
   );
 
   if (!result.ok) {
@@ -197,9 +201,10 @@ export async function fetchMyPayments(sid: string, limit = 20): Promise<Assistan
 }
 
 export async function fetchMyProposals(sid: string, limit = 20): Promise<AssistantDataResult<AssistantProposal[]>> {
+  // `list_mine` is GET-only on the ERP (require_method("GET")).
   const result = await callFrappe<{ linked?: boolean; orders?: Row[] }>(
     "shikkha_os.api.v1.sales_order.list_mine",
-    { sid, httpMethod: "POST", body: {} }
+    { sid }
   );
 
   if (!result.ok) {

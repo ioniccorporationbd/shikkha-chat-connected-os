@@ -7538,6 +7538,10 @@ const server = createServer(async (request, response) => {
     }
 
     if (action === "list_conversations") {
+      if (request.method !== "GET") {
+        failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+        return;
+      }
       const statuses = String(url.searchParams.get("statuses") ?? "").trim();
       const page = Math.max(Number(url.searchParams.get("page") ?? "1") || 1, 1);
       const pageSize = Math.max(Number(url.searchParams.get("page_size") ?? "10") || 10, 1);
@@ -7568,9 +7572,12 @@ const server = createServer(async (request, response) => {
     }
 
     if (action === "get_conversation") {
+      if (request.method !== "GET") {
+        failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+        return;
+      }
       // Real Frappe accepts whitelisted kwargs from the POST body as well as the
-      // query string, so the assistant tools (and any server-side caller) can
-      // POST {name, limit}. Fall back to the query string for the browser path.
+      // query string; the query string is the path the portal actually uses.
       const postBody = request.method === "POST" ? await readBody(request) : null;
       const postData =
         postBody && typeof postBody.data === "object" && postBody.data ? postBody.data : postBody ?? {};
@@ -8977,6 +8984,12 @@ const server = createServer(async (request, response) => {
 
   // --- Customer payment history (mirrors shikkha_os.api.v1.payment_entry.*) ---
   if (method === "shikkha_os.api.v1.payment_entry.list_mine") {
+    // Mirrors prod: these endpoints call require_method("GET") and answer
+    // "Method not allowed." for any other verb, so a POST regression fails here.
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
     const email = userFor(request);
     if (!email) {
       failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
@@ -9531,6 +9544,12 @@ const server = createServer(async (request, response) => {
   }
 
   if (method === "shikkha_os.api.v1.sales_order.list_mine") {
+    // Mirrors prod: these endpoints call require_method("GET") and answer
+    // "Method not allowed." for any other verb, so a POST regression fails here.
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
     const email = userFor(request);
     if (!email) {
       failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");

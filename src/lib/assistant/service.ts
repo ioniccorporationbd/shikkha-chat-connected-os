@@ -28,8 +28,36 @@ function envKey(): string {
   return (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
 }
 
+/**
+ * Normalise `AI_BASE_URL`. Copy-pasting the OpenAI **console** URL
+ * (`https://platform.openai.com/api-keys`) is a common mistake; the SDK then
+ * posts to `/api-keys/responses` and the site answers `405 Not Allowed`. A
+ * console/dashboard path is mapped back to the real API root, and a bare
+ * origin gets the `/v1` the OpenAI-shaped endpoints expect.
+ */
+function normalizeBaseUrl(raw: string): string {
+  const value = raw.trim().replace(/\s+/g, "").replace(/\/+$/, "");
+  if (!value) return "";
+
+  try {
+    const url = new URL(value);
+    const isOpenAiConsole =
+      /(^|\.)platform\.openai\.com$/.test(url.hostname) ||
+      /(^|\.)chatgpt\.com$/.test(url.hostname) ||
+      /^\/(api-keys|dashboard|settings|projects|organization)\b/.test(url.pathname);
+
+    if (isOpenAiConsole) return "https://api.openai.com/v1";
+    if (!url.pathname || url.pathname === "/") return `${url.origin}/v1`;
+
+    return value;
+  } catch {
+    // Not a URL — hand it to the SDK unchanged; its error is more useful.
+    return value;
+  }
+}
+
 function envBaseUrl(): string {
-  const explicit = (process.env.AI_BASE_URL || "").trim();
+  const explicit = normalizeBaseUrl(process.env.AI_BASE_URL || "");
   if (explicit) return explicit;
   const hasOpenAi = (process.env.OPENAI_API_KEY || process.env.AI_API_KEY || "").trim().length > 0;
   if (!hasOpenAi && (process.env.DEEPSEEK_API_KEY || "").trim()) return "https://api.deepseek.com/v1";
@@ -104,7 +132,8 @@ export function providerErrorReason(error: unknown): string {
   }
   if (!detail && typeof shape.message === "string") detail = shape.message;
   detail = detail
-    .replace(/\b(at|sk|sk-or-v1|sk-ant)-[A-Za-z0-9_-]{6,}/g, "$1-***")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\b(at|sk|sk-or-v1|sk-ant|sk-proj)-[A-Za-z0-9_-]{6,}/g, "$1-***")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);
@@ -150,6 +179,13 @@ export function assistantInstructions(): string {
 /** Alias kept for the AI_MOCK=1 demo path. */
 export const mockAssistantAnswer = (sid: string, question: string) => buildRecordsAnswer(sid, question);
 
+/** A short, HTML-free reason for an inline "could not load" line. */
+function clipReason(message: string): string {
+  const text = (message || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return "সার্ভার কোনো উত্তর দেয়নি";
+  return text.length > 80 ? `${text.slice(0, 77)}…` : text;
+}
+
 export async function buildRecordsAnswer(
   sid: string,
   question: string,
@@ -176,6 +212,8 @@ export async function buildRecordsAnswer(
       }
     } else if (mismatch(tickets)) {
       lines.push("", "টিকেট: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    } else {
+      lines.push("", `টিকেট: এখনই তথ্য আনা যায়নি (${clipReason(tickets.message)})।`);
     }
     if (payments.ok) {
       const submitted = payments.data.filter((row) => row.docstatus === 1);
@@ -189,6 +227,8 @@ export async function buildRecordsAnswer(
       }
     } else if (mismatch(payments)) {
       lines.push("", "পেমেন্ট: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    } else {
+      lines.push("", `পেমেন্ট: এখনই তথ্য আনা যায়নি (${clipReason(payments.message)})।`);
     }
     if (proposals.ok) {
       lines.push("", `প্রস্তাবনা (${proposals.data.length})`);
@@ -198,6 +238,8 @@ export async function buildRecordsAnswer(
       }
     } else if (mismatch(proposals)) {
       lines.push("", "প্রস্তাবনা: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    } else {
+      lines.push("", `প্রস্তাবনা: এখনই তথ্য আনা যায়নি (${clipReason(proposals.message)})।`);
     }
     // The demo marker only belongs to the AI_MOCK path; a live run that fell
     // back to records shows the explanatory note instead.
@@ -213,6 +255,10 @@ export async function buildRecordsAnswer(
     for (const ticket of tickets.data) {
       lines.push(`- ${ticket.ticket} — ${ticket.subject} — status: ${ticket.statusLabel || ticket.status}`);
     }
+  } else if (mismatch(tickets)) {
+    lines.push("", "Tickets: no Customer profile is linked to this account.");
+  } else {
+    lines.push("", `Tickets: could not be loaded just now (${clipReason(tickets.message)}).`);
   }
   if (payments.ok) {
     const submitted = payments.data.filter((row) => row.docstatus === 1);
@@ -224,6 +270,10 @@ export async function buildRecordsAnswer(
         `- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}${row.docstatus === 0 ? " (draft)" : ""}`
       );
     }
+  } else if (mismatch(payments)) {
+    lines.push("", "Payments: no Customer profile is linked to this account.");
+  } else {
+    lines.push("", `Payments: could not be loaded just now (${clipReason(payments.message)}).`);
   }
   if (proposals.ok) {
     lines.push("", `Proposals (${proposals.data.length})`);
@@ -231,6 +281,10 @@ export async function buildRecordsAnswer(
     for (const row of proposals.data) {
       lines.push(`- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
     }
+  } else if (mismatch(proposals)) {
+    lines.push("", "Proposals: no Customer profile is linked to this account.");
+  } else {
+    lines.push("", `Proposals: could not be loaded just now (${clipReason(proposals.message)}).`);
   }
   if (options.note) lines.push("", options.note);
   else lines.push("", "(Demo mode: this answer was built from your records without a model.)");
