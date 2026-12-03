@@ -280,18 +280,18 @@ try {
     );
     return heading?.closest("[class*='rounded-3xl']")?.innerText ?? "";
   });
-  const submittedCountTile = summaryCard.match(/সাবমিটেড অর্ডার\s*(\d+)/);
+  const submittedCountTile = summaryCard.match(/মোট পরিশোধিত অর্ডার\s*(\d+)/);
   assert(
     Boolean(submittedCountTile) && Number(submittedCountTile[1]) === 1,
-    "সাবমিটেড অর্ডার tile counts the delivered-and-paid rows (1)"
+    "মোট পরিশোধিত অর্ডার tile counts the delivered-and-paid rows (1)"
   );
-  const submittedAmountTile = summaryCard.match(/সাবমিটেড পরিমাণ\s*([০-৯\d][০-৯\d,.]*)/);
+  const submittedAmountTile = summaryCard.match(/মোট পরিশোধিত পরিমাণ\s*([০-৯\d][০-৯\d,.]*)/);
   const bnToLatin = (text) =>
     String(text || "").replace(/[০-৯]/g, (digit) => "০১২৩৪৫৬৭৮৯".indexOf(digit));
   const submittedAmountValue = Number(bnToLatin(submittedAmountTile?.[1]).replace(/[^\d.]/g, ""));
   assert(
     submittedAmountValue === 4200,
-    `সাবমিটেড পরিমাণ tile sums the delivered-and-paid rows, ৳4,200 (got "${submittedAmountTile?.[1] ?? "nothing"}")`
+    `মোট পরিশোধিত পরিমাণ tile sums the delivered-and-paid rows, ৳4,200 (got "${submittedAmountTile?.[1] ?? "nothing"}")`
   );
 
   // --- 4) Status filter narrows the table -----------------------------------

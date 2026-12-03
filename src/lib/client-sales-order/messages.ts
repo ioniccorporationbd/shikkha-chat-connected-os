@@ -153,8 +153,10 @@ const BN: ClientSalesOrderCopy = {
   summaryHint: "ফিল্টার অনুযায়ী",
   summaryTotal: "মোট অর্ডার",
   summaryAmount: "মোট পরিমাণ",
-  summarySubmitted: "সাবমিটেড অর্ডার",
-  summarySubmittedAmount: "সাবমিটেড পরিমাণ",
+  // "total paid" wording: these two tiles count orders fully paid by a
+  // submitted Payment Entry (the table's "ডেলিভারি ও পেমেন্ট সম্পন্ন" rows).
+  summarySubmitted: "মোট পরিশোধিত অর্ডার",
+  summarySubmittedAmount: "মোট পরিশোধিত পরিমাণ",
   summaryMonth: "এই মাসের অর্ডার",
   summaryLatest: "সর্বশেষ অর্ডার",
   summaryNone: "কোনো অর্ডার নেই",
@@ -280,8 +282,8 @@ const EN: ClientSalesOrderCopy = {
   summaryHint: "Matches filters",
   summaryTotal: "Total Orders",
   summaryAmount: "Total Amount",
-  summarySubmitted: "Submitted Orders",
-  summarySubmittedAmount: "Submitted Amount",
+  summarySubmitted: "Total Paid Orders",
+  summarySubmittedAmount: "Total Paid Amount",
   summaryMonth: "This Month",
   summaryLatest: "Latest Order",
   summaryNone: "No orders",
