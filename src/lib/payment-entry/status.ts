@@ -6,6 +6,7 @@
 export function statusTone(key: string): string {
   switch (key) {
     case "paid":
+    case "delivered and paid":
       return "var(--color-success)";
     case "reconciled":
     case "received":

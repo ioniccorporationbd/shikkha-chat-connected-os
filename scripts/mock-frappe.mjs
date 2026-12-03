@@ -6072,6 +6072,26 @@ const server = createServer(async (request, response) => {
       ]);
       return;
     }
+    if (dt === "Payment Entry Reference") {
+      // Feeds the /userDashboard/sales-order status overlay: only SUBMITTED
+      // parent Payment Entries count (child-row docstatus mirrors the parent).
+      const rows = [];
+      for (const entry of paymentEntries) {
+        for (const ref of entry.references || []) {
+          if ((ref.reference_doctype || "") !== "Sales Order") continue;
+          rows.push({
+            parenttype: "Payment Entry",
+            reference_doctype: "Sales Order",
+            reference_name: ref.reference_name,
+            allocated_amount: ref.allocated_amount,
+            parent: entry.name,
+            docstatus: Number(entry.docstatus) || 0,
+          });
+        }
+      }
+      ok(response, rows);
+      return;
+    }
     if (dt === "Mode of Payment") {
       ok(response, [{ name: "Cash" }, { name: "Bank" }, { name: "bKash" }]);
       return;
@@ -7426,6 +7446,55 @@ const server = createServer(async (request, response) => {
     );
     console.log(`[mock-frappe] HD RESET ${HD_SEED_ALL.size} threads (${restored} seeded)`);
     ok(response, { ok: true, messages: restored, threads: HD_SEED_ALL.size });
+    return;
+  }
+
+  if (method === "mock.pay_sales_order") {
+    // Harness helper: post a SUBMITTED Payment Entry whose references row
+    // points at a Sales Order, so a suite can prove the "delivered and paid"
+    // status without the full SSLCommerz round trip.
+    const body = await readBody(request);
+    const data = body && typeof body.data === "object" && body.data ? body.data : body ?? {};
+    const orderName = String(data.order ?? "").trim();
+    const order = MOCK_SALES_ORDERS.get(orderName);
+    if (!order) {
+      failure(response, 404, "ValidationError", `Unknown Sales Order ${orderName}.`, "Mock");
+      return;
+    }
+    const amount =
+      Number(data.amount) ||
+      Number(order.rounded_total ?? order.grand_total) ||
+      0;
+    const entry = {
+      name: `ACC-PAY-MOCK-${String(paymentEntries.length + 1).padStart(5, "0")}`,
+      payment_type: "Receive",
+      party_type: "Customer",
+      party: order.customer || "CUST-0001",
+      paid_from: "Debtors - MSL",
+      paid_to: "Bank - MSL",
+      paid_amount: 0,
+      received_amount: amount,
+      total_allocated_amount: amount,
+      unallocated_amount: 0,
+      posting_date: "2026-12-03",
+      mode_of_payment: "Bank",
+      reference_no: `MOCK-${orderName}`,
+      status: "Submitted",
+      docstatus: 1,
+      company: order.company || "MSL",
+      remarks: `Paid against Sales Order ${orderName}`,
+      references: [
+        {
+          parenttype: "Payment Entry",
+          reference_doctype: "Sales Order",
+          reference_name: orderName,
+          allocated_amount: amount,
+          docstatus: 1,
+        },
+      ],
+    };
+    paymentEntries.push(entry);
+    ok(response, { name: entry.name, order: orderName, amount, status: "Submitted" });
     return;
   }
 

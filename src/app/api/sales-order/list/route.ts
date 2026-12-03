@@ -38,10 +38,11 @@ async function coreList(
   sid: string,
   fields: string[],
   orderBy: string,
-  filters: unknown[] = []
+  filters: unknown[] = [],
+  doctype = "Sales Order"
 ) {
   const params = new URLSearchParams();
-  params.set("doctype", "Sales Order");
+  params.set("doctype", doctype);
   params.set("fields", JSON.stringify(fields));
   if (filters.length) params.set("filters", JSON.stringify(filters));
   if (orderBy) params.set("order_by", orderBy);
@@ -108,6 +109,39 @@ export async function GET(request: Request) {
       creation: str(row.creation),
     }))
     .filter((row) => Boolean(row.name));
+
+  // স্ট্যাটাস says "delivered and paid" once a SUBMITTED Payment Entry whose
+  // references row points at the order (reference_doctype "Sales Order") has
+  // covered it in full — mirror of the client panel's overlay. Best-effort:
+  // an older site that cannot list the child table keeps ERPNext statuses.
+  if (orders.length) {
+    const refRes = await coreList(
+      sid,
+      ["reference_name", "allocated_amount", "parent", "docstatus"],
+      "",
+      [
+        ["parenttype", "=", "Payment Entry"],
+        ["reference_doctype", "=", "Sales Order"],
+        ["reference_name", "in", orders.map((row) => row.name)],
+        ["docstatus", "=", 1],
+      ],
+      "Payment Entry Reference"
+    );
+    if (refRes.ok && Array.isArray(refRes.data)) {
+      const paid = new Map<string, number>();
+      for (const ref of refRes.data as Row[]) {
+        const name = str(ref.reference_name);
+        if (!name) continue;
+        paid.set(name, (paid.get(name) || 0) + num(ref.allocated_amount));
+      }
+      for (const row of orders) {
+        const settled = paid.get(row.name) || 0;
+        if (row.docstatus === 1 && row.amount > 0 && settled + 0.005 >= row.amount) {
+          row.status = "delivered and paid";
+        }
+      }
+    }
+  }
 
   const now = new Date();
   const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

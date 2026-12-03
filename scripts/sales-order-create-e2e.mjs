@@ -199,7 +199,7 @@ try {
   await page.getByRole("button", { name: /create & post sales order|তৈরি ও পোস্ট/i }).click();
 
   const toastText = await page
-    .getByText(/SAL-ORD-2026-00001/, { timeout: 60_000 })
+    .locator(".Toastify__toast", { hasText: /SAL-ORD-2026-00001/ })
     .first()
     .innerText();
   assert(/SAL-ORD-2026-00001/.test(toastText), "success toast names the posted order");
@@ -214,6 +214,25 @@ try {
   await page.getByText(/order date|অর্ডার তারিখ/i).first().waitFor({ timeout: 60_000 });
   assert(true, "detail popup opens from the history row");
   await page.keyboard.press("Escape");
+
+  // --- স্ট্যাটাস: a submitted, order-referenced Payment Entry flips the row to
+  // "delivered and paid" ----------------------------------------------------
+  const payRes = await fetch(`http://127.0.0.1:${MOCK_PORT}/api/method/mock.pay_sales_order`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ order: "SAL-ORD-2026-00001" }),
+  });
+  assert(payRes.ok, "mock posted a submitted Payment Entry against the order");
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const paidRow = page.locator("tbody tr", { hasText: "SAL-ORD-2026-00001" }).first();
+  await paidRow.waitFor({ timeout: 60_000 });
+  await page
+    .locator("tbody tr", { hasText: "SAL-ORD-2026-00001" })
+    .getByText(/Delivered and Paid|ডেলিভারি ও পেমেন্ট সম্পন্ন/)
+    .first()
+    .waitFor({ timeout: 60_000 });
+  assert(true, "স্ট্যাটাস shows Delivered and Paid once a submitted PE pays the order");
 
   assert(
     consoleLogs.some((line) => line.includes("[sales-order] context loaded")),
