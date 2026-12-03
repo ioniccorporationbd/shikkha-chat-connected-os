@@ -74,6 +74,8 @@ function statusTone(key: string): string {
       return "#f97316";
     case "cancelled":
       return "#ef4444";
+    case "delivered and paid":
+      return "#16a34a";
     default:
       return "var(--color-primary)";
   }
@@ -89,6 +91,7 @@ const STATUS_KEYS: ClientSalesOrderStatusKey[] = [
   "closed",
   "on hold",
   "cancelled",
+  "delivered and paid",
 ];
 
 function isStatusKey(value: string): value is ClientSalesOrderStatusKey {
@@ -160,7 +163,7 @@ function StatusBadge({ status, copy }: { status: string; copy: ClientSalesOrderC
   // Mirrors the payment-entry স্ট্যাটাস pills: a neutral dot + label, with the
   // two headline states tinted — সম্পন্ন (completed) green, বাতিল (cancelled) red.
   const tint =
-    lower === "completed"
+    lower === "completed" || lower === "delivered and paid"
       ? {
           background: "color-mix(in srgb, var(--color-success) 14%, var(--color-white))",
           borderColor: "color-mix(in srgb, var(--color-success) 40%, transparent)",

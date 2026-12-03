@@ -219,6 +219,35 @@ try {
   }
   assert(!body.includes("SAL-ORD-2026-00009"), "cancelled order never listed");
 
+  // --- 3b) A submitted Sales-Order payment flips the status column ---------
+  const rowText = async (name) =>
+    page.evaluate((orderName) => {
+      const row = [...document.querySelectorAll("table tbody tr")].find((tr) =>
+        tr.innerText.includes(orderName)
+      );
+      return row ? row.innerText : "";
+    }, name);
+
+  // ACC-PAY-2026-00052 is SUBMITTED against SAL-ORD-2026-00002 for the full
+  // ৳4,200 → the row's স্ট্যাটাস must read "delivered and paid".
+  const paidRow = await rowText("SAL-ORD-2026-00002");
+  assert(
+    /ডেলিভারি ও পেমেন্ট সম্পন্ন|delivered and paid/i.test(paidRow),
+    "submitted Payment Entry (Sales Order ref) → স্ট্যাটাস = delivered and paid"
+  );
+
+  // SAL-ORD-2026-00001 has no submitted payment yet → keeps its own status and
+  // must not borrow the label from its neighbour.
+  const unpaidRow = await rowText("SAL-ORD-2026-00001");
+  assert(
+    /ডেলিভারি ও বিল বাকি|to deliver and bill/i.test(unpaidRow),
+    "unpaid order keeps its ERPNext status"
+  );
+  assert(
+    !/delivered and paid|ডেলিভারি ও পেমেন্ট সম্পন্ন/i.test(unpaidRow),
+    "no paid label before any submitted payment"
+  );
+
   const totals = await page.evaluate(() => {
     const text = document.body.innerText;
     return {

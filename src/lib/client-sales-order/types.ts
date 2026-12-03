@@ -6,8 +6,14 @@ export interface ClientSalesOrderRow {
   delivery_date: string;
   /** The document's own ERPNext `status` field, verbatim. */
   status: string;
-  /** Normalised (lower-case) form of `status`, used for chips/filters. */
+  /** Normalised (lower-case) form of `status`, used for chips/filters.
+   *  The backend overrides this with "delivered and paid" once a submitted
+   *  Payment Entry referenced to this order covers it in full. */
   display_status: string;
+  /** Σ allocated_amount of SUBMITTED Payment Entries referencing this order. */
+  paid_amount?: number;
+  /** "paid" | "partially paid" | "unpaid" — derived from `paid_amount`. */
+  payment_state?: string;
   docstatus: number;
   grand_total: number;
   rounded_total: number;
@@ -89,4 +95,7 @@ export type ClientSalesOrderStatusKey =
   | "completed"
   | "closed"
   | "on hold"
-  | "cancelled";
+  | "cancelled"
+  /** Not an ERPNext status: the portal's own — set when a SUBMITTED Payment
+   *  Entry (references → Sales Order) has paid this order in full. */
+  | "delivered and paid";

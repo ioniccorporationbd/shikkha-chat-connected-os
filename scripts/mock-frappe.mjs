@@ -1492,6 +1492,43 @@ const paymentEntries = [
     remarks: "",
     references: [],
   },
+  // Submitted against a Sales Order — this is what flips the order's status
+  // column to "delivered and paid" (reference_doctype === "Sales Order",
+  // allocated == order total). Cancelling it must flip the status back.
+  {
+    name: "ACC-PAY-2026-00052",
+    paid_from: "Debtors - MSL",
+    paid_to: "Bank - MSL",
+    contact_person: "Nusrat Jahan",
+    contact_email: "nusrat@example.com",
+    total_allocated_amount: 4200,
+    unallocated_amount: 0,
+    posting_date: "2026-11-29",
+    payment_type: "Receive",
+    party_type: "Customer",
+    party: "CUST-0001",
+    party_name: "Nusrat Jahan",
+    paid_amount: 4200,
+    received_amount: 4200,
+    paid_from_account_currency: "BDT",
+    paid_to_account_currency: "BDT",
+    mode_of_payment: "Bank",
+    reference_no: "SO-PAY-7781",
+    reference_date: "2026-11-29",
+    status: "Submitted",
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    remarks: "Paid against Sales Order SAL-ORD-2026-00002",
+    references: [
+      {
+        reference_doctype: "Sales Order",
+        reference_name: "SAL-ORD-2026-00002",
+        total_amount: 4200,
+        outstanding_amount: 0,
+        allocated_amount: 4200,
+      },
+    ],
+  },
   // Cancelled - must NEVER appear in the history.
   {
     name: "ACC-PAY-2026-00051",
@@ -2258,6 +2295,44 @@ function salesOrderRowPayload(row) {
     amount: salesOrderDisplayAmount(row),
     display_status: String(row.status || "").trim().toLowerCase() || "draft",
   };
+}
+
+/** Money received per order: SUBMITTED Payment Entries whose references row
+ *  points at it (reference_doctype = "Sales Order"). Draft never counts. */
+function salesOrderPaidMap(names) {
+  const wanted = new Set(names.filter(Boolean));
+  const paid = new Map();
+  for (const entry of paymentEntries) {
+    if (Number(entry.docstatus) !== 1) continue;
+    for (const ref of entry.references || []) {
+      if (ref.reference_doctype !== "Sales Order") continue;
+      if (!wanted.has(ref.reference_name)) continue;
+      const current = paid.get(ref.reference_name) || 0;
+      paid.set(
+        ref.reference_name,
+        Math.round((current + Number(ref.allocated_amount || 0)) * 100) / 100
+      );
+    }
+  }
+  return paid;
+}
+
+/** Mirrors shikkha_os.api.v1.sales_order._apply_paid_overlay: a fully covered
+ *  order reports "delivered and paid" in the status column (and loses the pay
+ *  CTA), a partial one keeps its ERPNext status but reports payment_state. */
+function applySalesOrderPaidOverlay(payload, paid) {
+  const total = Number(payload.amount || 0);
+  const value = Math.round(Number(paid || 0) * 100) / 100;
+  payload.paid_amount = value;
+  if (total > 0 && value + 0.005 >= total) {
+    payload.payment_state = "paid";
+    payload.display_status = "delivered and paid";
+  } else if (value > 0) {
+    payload.payment_state = "partially paid";
+  } else {
+    payload.payment_state = "unpaid";
+  }
+  return payload;
 }
 
 function salesOrderSummary(rows, currency) {
@@ -9047,8 +9122,11 @@ const server = createServer(async (request, response) => {
         return;
       }
       const orderTotal = Number(order.rounded_total || order.grand_total) || 0;
-      const booked = Number(order.advance_paid) || 0;
       const pendingClaim = doctypePendingClaim("Sales Order", order.name);
+      // A submitted Payment Entry has already posted (advance_paid on a real
+      // site); the fixture mirror seeds advance_paid lazily, so take the max.
+      const submittedClaim = salesOrderPaidMap([order.name]).get(order.name) || 0;
+      const booked = Math.max(Number(order.advance_paid) || 0, submittedClaim);
       const outstanding = Math.max(
         Math.round((orderTotal - booked - pendingClaim) * 100) / 100,
         0
@@ -9365,6 +9443,10 @@ const server = createServer(async (request, response) => {
         (Number(row.docstatus) === 0 || Number(row.docstatus) === 1)
     );
     const orders = mine.map(salesOrderRowPayload);
+    const orderPaid = salesOrderPaidMap(orders.map((row) => row.name));
+    for (const order of orders) {
+      applySalesOrderPaidOverlay(order, orderPaid.get(order.name) || 0);
+    }
     const currency = (orders.find((p) => p.currency) || {}).currency || "BDT";
 
     ok(response, {
@@ -9406,7 +9488,10 @@ const server = createServer(async (request, response) => {
     }
 
     ok(response, {
-      ...salesOrderRowPayload(row),
+      ...applySalesOrderPaidOverlay(
+        salesOrderRowPayload(row),
+        salesOrderPaidMap([row.name]).get(row.name) || 0
+      ),
       base_grand_total: Number(row.base_grand_total ?? row.grand_total ?? 0),
       base_net_total: Number(row.base_net_total ?? row.net_total ?? 0),
       discount_amount: Number(row.discount_amount || 0),

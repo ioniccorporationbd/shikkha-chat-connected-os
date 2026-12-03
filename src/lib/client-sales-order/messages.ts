@@ -224,6 +224,7 @@ const BN: ClientSalesOrderCopy = {
     closed: "ক্লোজড",
     "on hold": "হোল্ডে",
     cancelled: "বাতিল",
+    "delivered and paid": "ডেলিভারি ও পেমেন্ট সম্পন্ন",
   },
 
   filterHeading: "ফিল্টার",
@@ -350,6 +351,7 @@ const EN: ClientSalesOrderCopy = {
     closed: "Closed",
     "on hold": "On Hold",
     cancelled: "Cancelled",
+    "delivered and paid": "Delivered and Paid",
   },
 
   filterHeading: "Filter",
