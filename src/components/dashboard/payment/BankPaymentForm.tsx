@@ -25,6 +25,8 @@ interface BankPaymentFormProps {
   initialAmount?: number;
   /** Sales Invoice this payment is for — becomes the Payment Entry's reference row. */
   salesInvoice?: string;
+  /** Sales Order this advance is for — becomes the Payment Entry's reference row. */
+  salesOrder?: string;
   onSubmit: (input: ManualPaymentSubmitInput) => void;
 }
 
@@ -108,6 +110,7 @@ export default function BankPaymentForm({
   submitting,
   initialAmount,
   salesInvoice,
+  salesOrder,
   onSubmit,
 }: BankPaymentFormProps) {
   const today = todayISO();
@@ -188,6 +191,7 @@ export default function BankPaymentForm({
       transfer_reference: reference.trim(),
       note: note.trim() || undefined,
       sales_invoice: salesInvoice || undefined,
+      sales_order: salesOrder || undefined,
       proof_file_data: proof.preview,
       proof_file_name: proof.file.name,
       language,

@@ -66,6 +66,13 @@ export interface ManualPaymentSubmitInput {
    * automatically. Omitted on payment-entry (ledger-wide payment).
    */
   sales_invoice?: string;
+  /**
+   * Sales Order the customer paid an advance on (pop-up opened from a
+   * "To Deliver and Bill" order, which has no invoice yet). The ERP writes the
+   * Payment Entry's `references` row with `reference_doctype = "Sales Order"`,
+   * linking the receipt to the order exactly like the desk's payment screen.
+   */
+  sales_order?: string;
   note?: string;
   // bKash / Rocket / Nagad
   sender_mobile?: string;

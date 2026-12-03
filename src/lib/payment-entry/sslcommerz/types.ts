@@ -12,12 +12,16 @@ export interface SslcommerzInitiateInput {
   amount: number;
   language: string;
   /**
-   * Sales Invoice the customer clicked পেমেন্ট করুন on. The ERP links the
-   * Payment Entry it later writes to this invoice, so ERPNext reconciles and
-   * updates the invoice's own status / outstanding. Omitted on payment-entry,
-   * where the customer pays against their whole ledger.
+   * Sales Invoice the customer clicked পেমেন্ট করুন on, when paying from an
+   * invoice row.
    */
   sales_invoice?: string;
+  /**
+   * Sales Order the pop-up was opened from ("To Deliver and Bill"): the ERP
+   * records the receipt as an advance against the order itself
+   * (references → Sales Order), not against any invoice.
+   */
+  sales_order?: string;
 }
 
 /** The backend acknowledgement after a session is opened. */

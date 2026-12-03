@@ -59,6 +59,14 @@ export const PAYMENT_ENTRY_PATH = `${STAFF_DASHBOARD_PATH}/payment-entry`;
 export const JOURNAL_ENTRY_PATH = `${STAFF_DASHBOARD_PATH}/journal-entry`;
 
 /**
+ * Staff Sales Order creator (`/userDashboard/sales-order`). Sits directly below
+ * Journal Entry in the rail; the form creates and posts a Sales Order in the
+ * ERP (`/desk/accounts/sales-order`) with customers from the Customer doctype
+ * and items from the enabled Item list.
+ */
+export const SALES_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/sales-order`;
+
+/**
  * Staff-only sub-route that renders the CRM lead board (`/userDashboard/leads`),
  * the portal mirror of Desk's `/crm/leads/view/list`.
  */
@@ -87,6 +95,15 @@ export const PAYMENT_SUCCESS_PATH = `${PAYMENT_HISTORY_PATH}/success`;
  * than an in-place panel swap.
  */
 export const SERVICE_BUILD_PATH = `${CLIENT_DASHBOARD_PATH}/service-build`;
+
+/**
+ * Customer-facing sub-route that renders the account's own Sales Order history
+ * (`/clientDashboard/sales-order`). It sits directly below Service Build in the
+ * client rail and renders inside the same dashboard shell. The server resolves
+ * the Customer from the session and scopes every query to it — the URL carries
+ * no customer identity.
+ */
+export const CLIENT_SALES_ORDER_PATH = `${CLIENT_DASHBOARD_PATH}/sales-order`;
 
 /**
  * Public, login-free support centre. Unlike the dashboard routes these live at
