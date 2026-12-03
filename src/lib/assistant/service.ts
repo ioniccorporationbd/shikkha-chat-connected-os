@@ -47,11 +47,19 @@ export function assistantMockMode(): boolean {
 }
 
 /** Public status for the panel (no key material). */
-export function assistantConfig(): { configured: boolean; mockMode: boolean; model: string } {
+export function assistantConfig(): {
+  configured: boolean;
+  mockMode: boolean;
+  model: string;
+  endpoint: string;
+} {
   const baseUrl = envBaseUrl();
   const model = envModelId(baseUrl);
-  if (assistantMockMode()) return { configured: true, mockMode: true, model: "mock (records only)" };
-  return { configured: envKey().length > 0, mockMode: false, model };
+  const endpoint = baseUrl ? baseUrl.replace(/^https?:\/\//, "") : "api.openai.com";
+  if (assistantMockMode()) {
+    return { configured: true, mockMode: true, model: "mock (records only)", endpoint };
+  }
+  return { configured: envKey().length > 0, mockMode: false, model, endpoint };
 }
 
 /** The chat model, or `null` when no provider key is configured. */
@@ -99,7 +107,14 @@ export function assistantInstructions(): string {
  * It exercises the exact same data layer the real tools use, so a local/CI run
  * proves the endpoint, the session scoping and the streaming UI end-to-end.
  */
-export async function mockAssistantAnswer(sid: string, question: string): Promise<string> {
+/** Alias kept for the AI_MOCK=1 demo path. */
+export const mockAssistantAnswer = (sid: string, question: string) => buildRecordsAnswer(sid, question);
+
+export async function buildRecordsAnswer(
+  sid: string,
+  question: string,
+  options: { note?: string } = {}
+): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
   const [tickets, payments, proposals] = await Promise.all([
     fetchMyTickets(sid, 5),
@@ -144,7 +159,10 @@ export async function mockAssistantAnswer(sid: string, question: string): Promis
     } else if (mismatch(proposals)) {
       lines.push("", "প্রস্তাবনা: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
     }
-    lines.push("", "(ডেমো মোড: এই উত্তরটি মডেল ছাড়াই আপনার রেকর্ড থেকে তৈরি।)");
+    // The demo marker only belongs to the AI_MOCK path; a live run that fell
+    // back to records shows the explanatory note instead.
+    if (options.note) lines.push("", options.note);
+    else lines.push("", "(ডেমো মোড: এই উত্তরটি মডেল ছাড়াই আপনার রেকর্ড থেকে তৈরি।)");
     return lines.join("\n");
   }
 
@@ -174,6 +192,7 @@ export async function mockAssistantAnswer(sid: string, question: string): Promis
       lines.push(`- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
     }
   }
-  lines.push("", "(Demo mode: this answer was built from your records without a model.)");
+  if (options.note) lines.push("", options.note);
+  else lines.push("", "(Demo mode: this answer was built from your records without a model.)");
   return lines.join("\n");
 }

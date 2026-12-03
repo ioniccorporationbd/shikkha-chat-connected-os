@@ -20,7 +20,7 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
 
-type AssistantStatus = { configured: boolean; mockMode: boolean; model: string } | null;
+type AssistantStatus = { configured: boolean; mockMode: boolean; model: string; endpoint?: string } | null;
 
 function textOf(message: UIMessage): string {
   return (message.parts ?? [])
@@ -104,17 +104,23 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       try {
         const response = await fetch("/api/assistant/chat", { cache: "no-store" });
         if (!response.ok) throw new Error(`status ${response.status}`);
-        const payload = (await response.json()) as { configured?: boolean; mockMode?: boolean; model?: string };
+        const payload = (await response.json()) as {
+          configured?: boolean;
+          mockMode?: boolean;
+          model?: string;
+          endpoint?: string;
+        };
         if (!cancelled) {
           setStatus({
             configured: Boolean(payload.configured),
             mockMode: Boolean(payload.mockMode),
             model: String(payload.model || ""),
+            endpoint: String(payload.endpoint || ""),
           });
         }
       } catch (probeError) {
         if (!cancelled) {
-          setStatus({ configured: false, mockMode: false, model: "" });
+          setStatus({ configured: false, mockMode: false, model: "", endpoint: "" });
           setStatusError(probeError instanceof Error ? probeError.message : "status check failed");
         }
       }
@@ -188,6 +194,12 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         <p className="mt-1.5 max-w-3xl text-[12px] text-[color-mix(in_srgb,var(--color-primary)_58%,transparent)]">
           {copy.subtitle}
         </p>
+        {status && !status.mockMode && status.model ? (
+          <p className="mt-1 text-[10.5px] text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)]">
+            {copy.modelLabel}: <span className="font-medium">{status.model}</span>
+            {status.endpoint ? <span> · {status.endpoint}</span> : null}
+          </p>
+        ) : null}
       </div>
 
       {disabled ? (

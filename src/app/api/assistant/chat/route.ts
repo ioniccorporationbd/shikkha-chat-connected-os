@@ -21,7 +21,6 @@ import {
   createUIMessageStreamResponse,
   isStepCount,
   streamText,
-  toUIMessageStream,
   type UIMessage,
 } from "ai";
 
@@ -31,6 +30,7 @@ import {
   assistantInstructions,
   assistantMockMode,
   assistantModel,
+  buildRecordsAnswer,
   mockAssistantAnswer,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
@@ -129,25 +129,88 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = streamText({
-    model,
-    instructions: assistantInstructions(),
-    messages: await convertToModelMessages(messages),
-    tools: createAssistantTools(sid),
-    stopWhen: isStepCount(6),
-    maxOutputTokens: 900,
-    onError: ({ error }) => {
-      // Server-side trail only; the UI shows its own calm error state.
+  const question = lastUserText(messages);
+  const history = await convertToModelMessages(messages);
+
+  // Stream manually (instead of proxying `toUIMessageStream`) so a provider
+  // failure can never leave the customer with an empty bubble: if the model
+  // errors before writing any text (bad key, wrong base URL, quota, outage),
+  // the same deterministic records answer used by AI_MOCK=1 is streamed
+  // instead, with a short note explaining why.
+  const stream = createUIMessageStream({
+    onError: (error) => {
       console.error("[assistant] stream failed:", error instanceof Error ? error.message : error);
+      return "The assistant could not reach the AI model.";
+    },
+    execute: async ({ writer }) => {
+      const blockId = `answer-${Date.now()}`;
+      let started = false;
+      let wroteText = false;
+
+      const textStart = () => {
+        if (started) return;
+        writer.write({ type: "text-start", id: blockId });
+        started = true;
+      };
+
+      try {
+        const result = streamText({
+          model,
+          instructions: assistantInstructions(),
+          messages: history,
+          tools: createAssistantTools(sid),
+          stopWhen: isStepCount(6),
+          maxOutputTokens: 900,
+        });
+
+        for await (const part of result.fullStream) {
+          if (part.type === "error") throw part.error;
+          if (part.type !== "text-delta" || !part.text) continue;
+          textStart();
+          writer.write({ type: "text-delta", id: blockId, delta: part.text });
+          wroteText = true;
+        }
+
+        if (started) writer.write({ type: "text-end", id: blockId });
+      } catch (error) {
+        console.error(
+          "[assistant] model stream failed, falling back to records:",
+          error instanceof Error ? error.message : error
+        );
+
+        if (wroteText) {
+          // A partial answer already reached the customer; close it cleanly and
+          // append one short note in its own block rather than discarding it.
+          writer.write({ type: "text-end", id: blockId });
+          const noteId = `${blockId}-note`;
+          writer.write({ type: "text-start", id: noteId });
+          writer.write({
+            type: "text-delta",
+            id: noteId,
+            delta: /[\u0980-\u09FF]/.test(question)
+              ? "\n\n(উত্তরটি সম্পূর্ণ হয়নি — AI মডেলের সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করুন।)"
+              : "\n\n(This answer was cut short — the AI model connection dropped. Please try again.)",
+          });
+          writer.write({ type: "text-end", id: noteId });
+          return;
+        }
+
+        const note = /[\u0980-\u09FF]/.test(question)
+          ? "নোট: AI মডেলের সাথে সংযোগ করা যায়নি, তাই আপনার নিজের রেকর্ড থেকে সরাসরি উত্তর দেওয়া হলো।"
+          : "Note: the AI model could not be reached, so this answer came directly from your own records.";
+        const answer = await buildRecordsAnswer(sid, question, { note }).catch(() => "");
+        const fallback = answer || note;
+
+        textStart();
+        for (const delta of fallback.match(/[\s\S]{1,60}/g) ?? [fallback]) {
+          writer.write({ type: "text-delta", id: blockId, delta });
+        }
+        writer.write({ type: "text-end", id: blockId });
+      }
     },
   });
 
-  return createUIMessageStreamResponse({
-    stream: toUIMessageStream({
-      stream: result.stream,
-      onError: () => "The assistant could not answer right now.",
-    }),
-  });
+  return createUIMessageStreamResponse({ stream });
 }
 
 export async function GET() {

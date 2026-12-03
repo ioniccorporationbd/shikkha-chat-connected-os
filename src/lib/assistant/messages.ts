@@ -20,6 +20,7 @@ export interface ClientAssistantCopy {
   assistant: string;
   clear: string;
   disclaimer: string;
+  modelLabel: string;
   errorTitle: string;
   errorBody: string;
   notConfiguredTitle: string;
@@ -46,6 +47,7 @@ const BN: ClientAssistantCopy = {
   assistant: "এআই অ্যাসিস্ট্যান্ট",
   clear: "নতুন চ্যাট",
   disclaimer: "উত্তরগুলো আপনার একাউন্টের রেকর্ড থেকে তৈরি হয়। জরুরি বিষয়ে সহায়তা প্যানেল ব্যবহার করুন।",
+  modelLabel: "মডেল",
   errorTitle: "উত্তর আনা যায়নি",
   errorBody: "আবার চেষ্টা করুন। সমস্যা থাকলে সহায়তা প্যানেলে টিকেট খুলুন।",
   notConfiguredTitle: "এআই অ্যাসিস্ট্যান্ট এখনো চালু হয়নি",
@@ -72,6 +74,7 @@ const EN: ClientAssistantCopy = {
   assistant: "AI Assistant",
   clear: "New chat",
   disclaimer: "Answers are generated from your account records. For urgent issues, open a ticket in the help desk.",
+  modelLabel: "Model",
   errorTitle: "Could not get an answer",
   errorBody: "Please try again. If it keeps failing, open a ticket in the help desk.",
   notConfiguredTitle: "The AI assistant is not available yet",
