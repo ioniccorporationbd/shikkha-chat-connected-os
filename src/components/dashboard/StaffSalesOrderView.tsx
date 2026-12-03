@@ -74,7 +74,7 @@ export default function StaffSalesOrderView({ onBack }: { onBack?: () => void })
   const [submitting, setSubmitting] = useState(false);
   // Same create/close pattern as `/userDashboard/journal-entry`: the right
   // side opens on the history list and the form only appears after pressing
-  // the "নতুন সেলস অর্ডার" button.
+  // the "নতুন প্রস্তাবনা" button.
   const [formOpen, setFormOpen] = useState(false);
   const [historyToken, setHistoryToken] = useState(0);
 
@@ -651,9 +651,9 @@ interface Copy {
 const EN: Copy = {
   back: "Back",
   close: "Close",
-  newOrder: "New sales order",
+  newOrder: "New proposal",
   loading: "Loading…",
-  loadError: "Could not load the sales order form. Please try again.",
+  loadError: "Could not load the proposal form. Please try again.",
   retry: "Retry",
   detailsHeading: "Order details",
   itemsHeading: "Items",
@@ -679,13 +679,13 @@ const EN: Copy = {
   colAction: "Action",
   totalQty: "Total qty",
   totalAmount: "Grand total",
-  submit: "Create & post sales order",
+  submit: "Create & post proposal",
   reset: "Reset",
   submitting: "Posting…",
-  success: "Sales order {name} posted ({status}) — total {total}.",
+  success: "Proposal {name} posted ({status}) — total {total}.",
   draftOnly:
-    "Sales order {name} was saved as a DRAFT but could not be posted: {reason}. Check the Submit permission on Sales Order for this login.",
-  submitError: "Could not create the sales order.",
+    "Proposal {name} was saved as a DRAFT but could not be posted: {reason}. Check the Submit permission on Sales Order for this login.",
+  submitError: "Could not create the proposal.",
   errCompany: "Choose a company.",
   errCustomer: "Choose a customer.",
   errOrderDate: "Choose the order date.",
@@ -701,9 +701,9 @@ const EN: Copy = {
 const BN: Copy = {
   back: "ফিরে যান",
   close: "বন্ধ করুন",
-  newOrder: "নতুন সেলস অর্ডার",
+  newOrder: "নতুন প্রস্তাবনা",
   loading: "লোড হচ্ছে…",
-  loadError: "সেলস অর্ডার ফর্ম লোড করা যায়নি। আবার চেষ্টা করুন।",
+  loadError: "প্রস্তাবনা ফর্ম লোড করা যায়নি। আবার চেষ্টা করুন।",
   retry: "আবার চেষ্টা",
   detailsHeading: "অর্ডারের বিবরণ",
   itemsHeading: "আইটেমসমূহ",
@@ -729,13 +729,13 @@ const BN: Copy = {
   colAction: "অ্যাকশন",
   totalQty: "মোট পরিমাণ",
   totalAmount: "সর্বমোট",
-  submit: "সেলস অর্ডার তৈরি ও পোস্ট করুন",
+  submit: "প্রস্তাবনা তৈরি ও পোস্ট করুন",
   reset: "রিসেট",
   submitting: "পোস্ট হচ্ছে…",
-  success: "সেলস অর্ডার {name} পোস্ট হয়েছে ({status}) — মোট {total}।",
+  success: "প্রস্তাবনা {name} পোস্ট হয়েছে ({status}) — মোট {total}।",
   draftOnly:
-    "সেলস অর্ডার {name} খসড়া হিসেবে সেভ হয়েছে কিন্তু পোস্ট করা যায়নি: {reason}। এই লগিনের Sales Order সাবমিট পারমিশন যাচাই করুন।",
-  submitError: "সেলস অর্ডার তৈরি করা যায়নি।",
+    "প্রস্তাবনা {name} খসড়া হিসেবে সেভ হয়েছে কিন্তু পোস্ট করা যায়নি: {reason}। এই লগিনের Sales Order সাবমিট পারমিশন যাচাই করুন।",
+  submitError: "প্রস্তাবনা তৈরি করা যায়নি।",
   errCompany: "একটি কোম্পানি নির্বাচন করুন।",
   errCustomer: "একটি কাস্টমার নির্বাচন করুন।",
   errOrderDate: "অর্ডারের তারিখ নির্বাচন করুন।",

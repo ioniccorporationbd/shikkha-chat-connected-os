@@ -2,7 +2,7 @@ import type { ListFilterCopy, ListPaginationCopy } from "@/lib/dashboard/list-co
 import { journalListCopyFor } from "@/lib/journal-entry/list-copy";
 
 /**
- * Copy for the right-side Sales Order history panel on
+ * Copy for the right-side Proposal history panel on
  * `/userDashboard/sales-order`.
  *
  * The panel mirrors the Journal Entry list (filter toolbar → table →
@@ -78,20 +78,20 @@ export interface SalesOrderListCopy extends ListFilterCopy, ListPaginationCopy {
 }
 
 const BN: Omit<SalesOrderListCopy, keyof ListFilterCopy | keyof ListPaginationCopy> = {
-  heading: "সেলস অর্ডার তালিকা",
-  subtitle: "আপনার তৈরি করা সেলস অর্ডারগুলো এখানে দেখা যাবে — বিস্তারিত দেখুন বা নতুন অর্ডার তৈরি করুন।",
-  loading: "সেলস অর্ডার লোড হচ্ছে…",
-  loadFailed: "সেলস অর্ডার তালিকা লোড করা যায়নি।",
+  heading: "প্রস্তাবনা তালিকা",
+  subtitle: "আপনার তৈরি করা প্রস্তাবনাগুলো এখানে দেখা যাবে — বিস্তারিত দেখুন বা নতুন প্রস্তাবনা তৈরি করুন।",
+  loading: "প্রস্তাবনা লোড হচ্ছে…",
+  loadFailed: "প্রস্তাবনা তালিকা লোড করা যায়নি।",
   retry: "আবার চেষ্টা করুন",
-  emptyTitle: "এখনো কোনো সেলস অর্ডার নেই",
-  emptyHint: "উপরের “নতুন সেলস অর্ডার” বাটনে চাপ দিয়ে প্রথম অর্ডারটি তৈরি করুন।",
-  listHeading: "সেলস অর্ডার তালিকা",
+  emptyTitle: "এখনো কোনো প্রস্তাবনা নেই",
+  emptyHint: "উপরের “নতুন প্রস্তাবনা” বাটনে চাপ দিয়ে প্রথম অর্ডারটি তৈরি করুন।",
+  listHeading: "প্রস্তাবনা তালিকা",
   noMatchTitle: "কোনো অর্ডার মেলেনি",
   noMatchHint: "ফিল্টার বদলে আবার চেষ্টা করুন অথবা ফিল্টার মুছে দিন।",
   clearFilters: "ফিল্টার মুছুন",
   viewDetails: "বিস্তারিত দেখুন",
   close: "বন্ধ করুন",
-  detailsHeading: "সেলস অর্ডার বিবরণ",
+  detailsHeading: "প্রস্তাবনা বিবরণ",
   filterInvalidAmount: "সঠিক পরিমাণ লিখুন (০ বা তার বেশি)।",
   filterInvalidAmountRange: "সর্বনিম্ন পরিমাণ সর্বোচ্চের চেয়ে বড় হতে পারে না।",
   filterInvalidDateRange: "শুরুর তারিখ শেষের তারিখের পরে হতে পারে না।",
@@ -118,7 +118,7 @@ const BN: Omit<SalesOrderListCopy, keyof ListFilterCopy | keyof ListPaginationCo
     "on hold": "স্থগিত",
   },
 
-  summaryHeading: "সেলস অর্ডার সারসংক্ষেপ",
+  summaryHeading: "প্রস্তাবনা সারসংক্ষেপ",
   summaryHint: "সর্বশেষ হিসাব",
   summaryTotalRecords: "মোট অর্ডার",
   summaryTotalAmount: "মোট পরিমাণ",
@@ -156,20 +156,20 @@ const BN: Omit<SalesOrderListCopy, keyof ListFilterCopy | keyof ListPaginationCo
 };
 
 const EN: Omit<SalesOrderListCopy, keyof ListFilterCopy | keyof ListPaginationCopy> = {
-  heading: "Sales order list",
-  subtitle: "Every sales order you created — open the details or create a new order.",
-  loading: "Loading sales orders…",
-  loadFailed: "Could not load the sales order list.",
+  heading: "Proposal list",
+  subtitle: "Every proposal you created — open the details or create a new one.",
+  loading: "Loading proposals…",
+  loadFailed: "Could not load the proposal list.",
   retry: "Try again",
-  emptyTitle: "No sales orders yet",
-  emptyHint: "Use the “New sales order” button above to create your first order.",
-  listHeading: "Sales order list",
+  emptyTitle: "No proposals yet",
+  emptyHint: "Use the “New proposal” button above to create your first order.",
+  listHeading: "Proposal list",
   noMatchTitle: "No orders match",
   noMatchHint: "Adjust the filters or clear them and try again.",
   clearFilters: "Clear filters",
   viewDetails: "View details",
   close: "Close",
-  detailsHeading: "Sales order details",
+  detailsHeading: "Proposal details",
   filterInvalidAmount: "Enter a valid amount (0 or more).",
   filterInvalidAmountRange: "The minimum amount cannot exceed the maximum.",
   filterInvalidDateRange: "The start date cannot be after the end date.",
@@ -196,7 +196,7 @@ const EN: Omit<SalesOrderListCopy, keyof ListFilterCopy | keyof ListPaginationCo
     "on hold": "On hold",
   },
 
-  summaryHeading: "Sales order summary",
+  summaryHeading: "Proposal summary",
   summaryHint: "Running totals",
   summaryTotalRecords: "Total orders",
   summaryTotalAmount: "Total amount",

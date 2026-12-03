@@ -140,15 +140,15 @@ try {
   console.log("logged in →", page.url());
 
   // --- open the Sales Order route from the left rail ---------------------
-  const navItem = page.getByRole("button", { name: /sales order|সেলস অর্ডার/i }).first();
+  const navItem = page.getByRole("button", { name: /proposal|প্রস্তাবনা/i }).first();
   await navItem.waitFor({ state: "visible", timeout: 60_000 });
   await navItem.click();
   await page.waitForURL(/userDashboard\/sales-order/, { timeout: 90_000 });
   // The right side opens on the history panel (same as journal-entry) …
-  await page.getByText(/sales order|সেলস অর্ডার/i).first().waitFor({ timeout: 90_000 });
+  await page.getByText(/proposal|প্রস্তাবনা/i).first().waitFor({ timeout: 90_000 });
   // … and the form only appears after pressing the create button.
   const openForm = page
-    .getByRole("button", { name: /new sales order|নতুন সেলস অর্ডার/i })
+    .getByRole("button", { name: /new proposal|নতুন প্রস্তাবনা/i })
     .first();
   await openForm.waitFor({ state: "visible", timeout: 60_000 });
   await openForm.click();

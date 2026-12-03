@@ -556,6 +556,8 @@ export default function DashboardShell({
       ? copy.nav.serviceBuild
       : onClientSalesOrderView
       ? copy.nav.salesOrder
+      : onSalesOrderView
+      ? copy.nav.salesOrderStaff
       : onLeadsView
       ? copy.nav.leads
       : onExpenseClaimNewView
@@ -888,6 +890,8 @@ export default function DashboardShell({
     if (showSalesOrder) {
       const SalesOrderIcon = NAV_ICONS.salesorder;
       const active = onSalesOrderView;
+      // The desk calls this document a Proposal; the customer panel keeps
+      // its own "সেলস অর্ডার" label (copy.nav.salesOrder).
 
       items.push(
         <button
@@ -902,7 +906,7 @@ export default function DashboardShell({
         >
           <span className={navLabelClass(active)}>
             <SalesOrderIcon className="shrink-0 text-[16px]" />
-            <span className="truncate">{copy.nav.salesOrder}</span>
+            <span className="truncate">{copy.nav.salesOrderStaff}</span>
           </span>
         </button>
       );
