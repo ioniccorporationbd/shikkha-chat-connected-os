@@ -16,8 +16,8 @@ import type { DashboardPayload } from "@/lib/auth/types";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Sales Orders · Shikkha Chat",
-  description: "View the sales orders recorded against your account.",
+  title: "Proposals · Shikkha Chat",
+  description: "View the proposals recorded against your account.",
 };
 
 /**

@@ -174,7 +174,7 @@ try {
       .map((el) => (el.innerText || "").trim())
       .filter(Boolean);
     const sb = labels.findIndex((t) => /service build|সার্ভিস বিল্ড/i.test(t));
-    const so = labels.findIndex((t) => /^sales order$/i.test(t) || /সেলস অর্ডার/.test(t));
+    const so = labels.findIndex((t) => /^proposal$/i.test(t) || /প্রস্তাবনা/.test(t));
     return { sb, so };
   });
   assert(order.so !== -1, "rail contains a Sales Order link");
@@ -184,7 +184,7 @@ try {
   // --- 2) Click it: a real navigation to /clientDashboard/sales-order -------
   await page
     .locator("button")
-    .filter({ hasText: /সেলস অর্ডার|sales order/i })
+    .filter({ hasText: /প্রস্তাবনা|proposal/i })
     .first()
     .click();
   await page.waitForURL(/\/clientDashboard\/sales-order/, { timeout: 120_000 });
@@ -192,7 +192,7 @@ try {
 
   // --- 3) Heading + summary above the table ---------------------------------
   await page.waitForFunction(
-    () => [...document.querySelectorAll("h1")].some((h) => /সেলস অর্ডার|sales orders/i.test(h.innerText)),
+    () => [...document.querySelectorAll("h1")].some((h) => /প্রস্তাবনা|proposals/i.test(h.innerText)),
     undefined,
     { timeout: 120_000 }
   );
@@ -205,7 +205,7 @@ try {
 
   const summaryAbove = await page.evaluate(() => {
     const summary = [...document.querySelectorAll("h2")].find((h) =>
-      /সেলস অর্ডার সারসংক্ষেপ|sales order summary/i.test(h.innerText)
+      /প্রস্তাবনা সারসংক্ষেপ|proposal summary/i.test(h.innerText)
     );
     const table = document.querySelector("table");
     if (!summary || !table) return false;
@@ -276,7 +276,7 @@ try {
 
   const summaryCard = await page.evaluate(() => {
     const heading = [...document.querySelectorAll("h2")].find((node) =>
-      node.textContent?.includes("সেলস অর্ডার সারসংক্ষেপ")
+      node.textContent?.includes("প্রস্তাবনা সারসংক্ষেপ")
     );
     return heading?.closest("[class*='rounded-3xl']")?.innerText ?? "";
   });

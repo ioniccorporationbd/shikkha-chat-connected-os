@@ -890,8 +890,8 @@ export default function DashboardShell({
     if (showSalesOrder) {
       const SalesOrderIcon = NAV_ICONS.salesorder;
       const active = onSalesOrderView;
-      // The desk calls this document a Proposal; the customer panel keeps
-      // its own "সেলস অর্ডার" label (copy.nav.salesOrder).
+      // Both panels call this document a Proposal now; the staff desk reads
+      // copy.nav.salesOrderStaff, the customer panel copy.nav.salesOrder.
 
       items.push(
         <button

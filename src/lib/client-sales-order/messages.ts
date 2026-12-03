@@ -1,5 +1,5 @@
 /**
- * Bilingual copy for the customer Sales Order panel.
+ * Bilingual copy for the customer Proposal panel.
  *
  * Structural keys (`filter*`, `totalRecordsLabel`, …) satisfy the shared
  * `ListFilterBar` / `ListPagination` contracts (`ListFilterCopy` /
@@ -133,10 +133,10 @@ export interface ClientSalesOrderCopy {
 }
 
 const BN: ClientSalesOrderCopy = {
-  heading: "সেলস অর্ডার",
-  subtitle: "আপনার অ্যাকাউন্টের সব সেলস অর্ডার এক জায়গায় দেখুন।",
-  loading: "সেলস অর্ডার লোড হচ্ছে…",
-  loadFailed: "সেলস অর্ডার লোড করা যায়নি।",
+  heading: "প্রস্তাবনা",
+  subtitle: "আপনার অ্যাকাউন্টের সব প্রস্তাবনা এক জায়গায় দেখুন।",
+  loading: "প্রস্তাবনা লোড হচ্ছে…",
+  loadFailed: "প্রস্তাবনা লোড করা যায়নি।",
   retry: "আবার চেষ্টা করুন",
   back: "ফিরে যান",
   signInAgain: "আবার সাইন ইন করুন",
@@ -149,7 +149,7 @@ const BN: ClientSalesOrderCopy = {
   noCustomerHint:
     "আপনার অ্যাকাউন্টের সাথে কোনো Customer রেকর্ড সংযুক্ত নেই। সহায়তার জন্য অনুগ্রহ করে যোগাযোগ করুন।",
 
-  summaryHeading: "সেলস অর্ডার সারসংক্ষেপ",
+  summaryHeading: "প্রস্তাবনা সারসংক্ষেপ",
   summaryHint: "ফিল্টার অনুযায়ী",
   summaryTotal: "মোট অর্ডার",
   summaryAmount: "মোট পরিমাণ",
@@ -164,8 +164,8 @@ const BN: ClientSalesOrderCopy = {
   statusBreakdownEmpty: "এখনো কোনো অর্ডার নেই।",
 
   listHeading: "অর্ডার তালিকা",
-  emptyTitle: "এখনো কোনো সেলস অর্ডার নেই",
-  emptyHint: "আপনার অ্যাকাউন্টে এখনো কোনো সেলস অর্ডার তৈরি হয়নি।",
+  emptyTitle: "এখনো কোনো প্রস্তাবনা নেই",
+  emptyHint: "আপনার অ্যাকাউন্টে এখনো কোনো প্রস্তাবনা তৈরি হয়নি।",
   noMatchTitle: "কোনো অর্ডার মিলছে না",
   noMatchHint: "ফিল্টার বদলে আবার চেষ্টা করুন অথবা সব ফিল্টার মুছে দিন।",
   clearFilters: "ফিল্টার মুছুন",
@@ -181,7 +181,7 @@ const BN: ClientSalesOrderCopy = {
 
   detailsHeading: "অর্ডার বিস্তারিত",
   detailsLoading: "বিস্তারিত লোড হচ্ছে…",
-  dSubtitle: "সেলস অর্ডার",
+  dSubtitle: "প্রস্তাবনা",
   dSecInfo: "অর্ডার তথ্য",
   dSecAmount: "পরিমাণ",
   dSecReference: "রেফারেন্স",
@@ -262,9 +262,9 @@ const BN: ClientSalesOrderCopy = {
 };
 
 const EN: ClientSalesOrderCopy = {
-  heading: "Sales Orders",
-  subtitle: "Every sales order recorded against your account, in one place.",
-  loading: "Loading sales orders…",
+  heading: "Proposals",
+  subtitle: "Every proposal recorded against your account, in one place.",
+  loading: "Loading proposals…",
   loadFailed: "Sales orders could not be loaded.",
   retry: "Try again",
   back: "Back",
@@ -278,7 +278,7 @@ const EN: ClientSalesOrderCopy = {
   noCustomerHint:
     "No Customer record is linked to your account. Please contact support for help.",
 
-  summaryHeading: "Sales Order Summary",
+  summaryHeading: "Proposal Summary",
   summaryHint: "Matches filters",
   summaryTotal: "Total Orders",
   summaryAmount: "Total Amount",
@@ -291,8 +291,8 @@ const EN: ClientSalesOrderCopy = {
   statusBreakdownEmpty: "No orders yet.",
 
   listHeading: "Order List",
-  emptyTitle: "No sales orders yet",
-  emptyHint: "No sales order has been recorded against your account yet.",
+  emptyTitle: "No proposals yet",
+  emptyHint: "No proposal has been recorded against your account yet.",
   noMatchTitle: "No orders match",
   noMatchHint: "Adjust the filters and try again, or clear all filters.",
   clearFilters: "Clear filters",
@@ -308,7 +308,7 @@ const EN: ClientSalesOrderCopy = {
 
   detailsHeading: "Order Details",
   detailsLoading: "Loading details…",
-  dSubtitle: "Sales Order",
+  dSubtitle: "Proposal",
   dSecInfo: "Order Info",
   dSecAmount: "Amounts",
   dSecReference: "Reference",
