@@ -112,33 +112,52 @@ export async function GET(request: Request) {
 
   // স্ট্যাটাস says "delivered and paid" once a SUBMITTED Payment Entry whose
   // references row points at the order (reference_doctype "Sales Order") has
-  // covered it in full — mirror of the client panel's overlay. Best-effort:
-  // an older site that cannot list the child table keeps ERPNext statuses.
+  // covered it in full — mirror of the client panel's overlay.
+  //
+  // The authoritative source is the site's own whitelisted aggregator: a staff
+  // user need not hold read permission on the `Payment Entry Reference` child
+  // table, so asking frappe.client.get_list for it can 403 and silently leave
+  // every order looking unpaid. The whitelist computes the same amounts with
+  // ignore_permissions and echoes only per-order totals. The child-table list
+  // stays as a fallback for sites that do not run the updated backend yet.
   if (orders.length) {
-    const refRes = await coreList(
-      sid,
-      ["reference_name", "allocated_amount", "parent", "docstatus"],
-      "",
-      [
-        ["parenttype", "=", "Payment Entry"],
-        ["reference_doctype", "=", "Sales Order"],
-        ["reference_name", "in", orders.map((row) => row.name)],
-        ["docstatus", "=", 1],
-      ],
-      "Payment Entry Reference"
+    const names = orders.map((row) => row.name);
+    const paid = new Map<string, number>();
+
+    const mapRes = await callFrappe<{ paid?: Record<string, number> }>(
+      "shikkha_os.api.v1.sales_order.paid_status_map",
+      { sid, httpMethod: "POST", body: { names } }
     );
-    if (refRes.ok && Array.isArray(refRes.data)) {
-      const paid = new Map<string, number>();
-      for (const ref of refRes.data as Row[]) {
-        const name = str(ref.reference_name);
-        if (!name) continue;
-        paid.set(name, (paid.get(name) || 0) + num(ref.allocated_amount));
+    if (mapRes.ok && mapRes.data && typeof mapRes.data.paid === "object" && mapRes.data.paid) {
+      for (const [name, amount] of Object.entries(mapRes.data.paid)) {
+        paid.set(str(name), num(amount));
       }
-      for (const row of orders) {
-        const settled = paid.get(row.name) || 0;
-        if (row.docstatus === 1 && row.amount > 0 && settled + 0.005 >= row.amount) {
-          row.status = "delivered and paid";
+    } else {
+      const refRes = await coreList(
+        sid,
+        ["reference_name", "allocated_amount", "parent", "docstatus"],
+        "",
+        [
+          ["parenttype", "=", "Payment Entry"],
+          ["reference_doctype", "=", "Sales Order"],
+          ["reference_name", "in", names],
+          ["docstatus", "=", 1],
+        ],
+        "Payment Entry Reference"
+      );
+      if (refRes.ok && Array.isArray(refRes.data)) {
+        for (const ref of refRes.data as Row[]) {
+          const name = str(ref.reference_name);
+          if (!name) continue;
+          paid.set(name, (paid.get(name) || 0) + num(ref.allocated_amount));
         }
+      }
+    }
+
+    for (const row of orders) {
+      const settled = paid.get(row.name) || 0;
+      if (row.docstatus === 1 && row.amount > 0 && settled + 0.005 >= row.amount) {
+        row.status = "delivered and paid";
       }
     }
   }

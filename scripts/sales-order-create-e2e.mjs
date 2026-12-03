@@ -244,6 +244,9 @@ try {
   );
   assert(pageErrors.length === 0, `no page errors (${pageErrors.join(" | ") || "none"})`);
 
+  await paidRow.scrollIntoViewIfNeeded().catch(() => {});
+  await page.screenshot({ path: "/tmp/so-staff-status.png" });
+
   console.log("\nAll Sales Order E2E checks passed.");
 } catch (error) {
   console.error("\nE2E FAILED:", error.message);
@@ -257,4 +260,8 @@ try {
       /* already gone */
     }
   }
+
+  // `next dev` spawns grandchildren that keep the event loop alive; leave now
+  // that the summary is printed instead of hanging until the caller times out.
+  process.exit(process.exitCode ?? 0);
 }

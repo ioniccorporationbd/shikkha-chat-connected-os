@@ -6012,6 +6012,7 @@ const server = createServer(async (request, response) => {
         "shikkha_os.api.v1.sales_invoice.report_error",
         "shikkha_os.api.v1.sales_order.list_mine",
         "shikkha_os.api.v1.sales_order.details",
+        "shikkha_os.api.v1.sales_order.paid_status_map",
         "shikkha_os.api.v1.sales_order.report_error",
         "shikkha_os.api.v1.registration.send_otp",
         "shikkha_os.api.v1.registration.verify_otp",
@@ -9490,6 +9491,37 @@ const server = createServer(async (request, response) => {
   }
 
   // --- customer sales orders (mirrors shikkha_os.api.v1.sales_order.*) ------ //
+  if (method === "shikkha_os.api.v1.sales_order.paid_status_map") {
+    // Staff list overlay: per-order amounts already received from SUBMITTED
+    // Payment Entries referencing the order (mirror of the backend whitelist).
+    const body = await readBody(request);
+    const raw = body && body.names !== undefined ? body.names : (body && body.data ? body.data.names : undefined);
+    let names = raw;
+    if (typeof names === "string") {
+      try {
+        names = JSON.parse(names);
+      } catch {
+        names = [names];
+      }
+    }
+    if (!Array.isArray(names)) names = [];
+    const wanted = new Set(names.map((n) => String(n || "").trim()).filter(Boolean));
+    const paid = {};
+    if (wanted.size) {
+      for (const entry of paymentEntries) {
+        if (Number(entry.docstatus) !== 1) continue;
+        for (const ref of entry.references || []) {
+          if ((ref.reference_doctype || "") !== "Sales Order") continue;
+          const name = String(ref.reference_name || "");
+          if (!wanted.has(name)) continue;
+          paid[name] = Math.round(((paid[name] || 0) + Number(ref.allocated_amount || 0)) * 100) / 100;
+        }
+      }
+    }
+    ok(response, { paid });
+    return;
+  }
+
   if (method === "shikkha_os.api.v1.sales_order.list_mine") {
     const email = userFor(request);
     if (!email) {
