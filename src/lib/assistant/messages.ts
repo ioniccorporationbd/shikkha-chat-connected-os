@@ -1,0 +1,87 @@
+/**
+ * Copy for the customer "AI Assistant" panel (`/clientDashboard/assistant`).
+ *
+ * The panel is bilingual, like the rest of the client dashboard: the shell's
+ * language switch picks BN or EN here. Nothing in this file is sent to the
+ * model — the assistant's own instructions live server-side.
+ */
+export interface ClientAssistantCopy {
+  pageTitle: string;
+  heading: string;
+  subtitle: string;
+  emptyTitle: string;
+  emptyBody: string;
+  suggestions: string[];
+  placeholder: string;
+  send: string;
+  stop: string;
+  thinking: string;
+  you: string;
+  assistant: string;
+  clear: string;
+  disclaimer: string;
+  modelLabel: string;
+  errorTitle: string;
+  errorBody: string;
+  notConfiguredTitle: string;
+  notConfiguredBody: string;
+  sessionExpired: string;
+}
+
+const BN: ClientAssistantCopy = {
+  pageTitle: "এআই অ্যাসিস্ট্যান্ট",
+  heading: "এআই অ্যাসিস্ট্যান্ট",
+  subtitle: "আপনার টিকেট, পেমেন্ট ও প্রস্তাবনা নিয়ে যেকোনো প্রশ্ন করুন — উত্তর আসবে আপনার নিজের তথ্য থেকেই।",
+  emptyTitle: "কী জানতে চান?",
+  emptyBody: "নিচে লিখে পাঠান, অথবা একটি প্রস্তাবিত প্রশ্নে ক্লিক করুন।",
+  suggestions: [
+    "আমার টিকেটগুলোর সর্বশেষ অবস্থা কী?",
+    "আমার শেষ পেমেন্ট কত টাকা, কোন তারিখে?",
+    "আমার প্রস্তাবনাগুলোর স্ট্যাটাস কী?",
+  ],
+  placeholder: "আপনার প্রশ্ন লিখুন…",
+  send: "পাঠান",
+  stop: "থামান",
+  thinking: "উত্তর তৈরি হচ্ছে…",
+  you: "আপনি",
+  assistant: "এআই অ্যাসিস্ট্যান্ট",
+  clear: "নতুন চ্যাট",
+  disclaimer: "উত্তরগুলো আপনার একাউন্টের রেকর্ড থেকে তৈরি হয়। জরুরি বিষয়ে সহায়তা প্যানেল ব্যবহার করুন।",
+  modelLabel: "মডেল",
+  errorTitle: "উত্তর আনা যায়নি",
+  errorBody: "আবার চেষ্টা করুন। সমস্যা থাকলে সহায়তা প্যানেলে টিকেট খুলুন।",
+  notConfiguredTitle: "এআই অ্যাসিস্ট্যান্ট এখনো চালু হয়নি",
+  notConfiguredBody: "সার্ভারে AI মডেল কনফিগার করা হলে এই চ্যাট কাজ করবে।",
+  sessionExpired: "সেশন শেষ হয়েছে — আবার লগইন করুন।",
+};
+
+const EN: ClientAssistantCopy = {
+  pageTitle: "AI Assistant",
+  heading: "AI Assistant",
+  subtitle: "Ask anything about your tickets, payments and proposals — answers come from your own records.",
+  emptyTitle: "What would you like to know?",
+  emptyBody: "Type a question below, or pick one of the suggestions.",
+  suggestions: [
+    "What is the latest status of my tickets?",
+    "What was my last payment, and when?",
+    "What is the status of my proposals?",
+  ],
+  placeholder: "Type your question…",
+  send: "Send",
+  stop: "Stop",
+  thinking: "Thinking…",
+  you: "You",
+  assistant: "AI Assistant",
+  clear: "New chat",
+  disclaimer: "Answers are generated from your account records. For urgent issues, open a ticket in the help desk.",
+  modelLabel: "Model",
+  errorTitle: "Could not get an answer",
+  errorBody: "Please try again. If it keeps failing, open a ticket in the help desk.",
+  notConfiguredTitle: "The AI assistant is not available yet",
+  notConfiguredBody: "Once an AI model is configured on the server, this chat will start working.",
+  sessionExpired: "Your session expired — please sign in again.",
+};
+
+export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
+  return language === "en" ? EN : BN;
+}
