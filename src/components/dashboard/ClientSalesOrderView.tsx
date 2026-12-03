@@ -611,26 +611,23 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
     });
   }, [orders, statusFilter, applied]);
 
-  // সাবমিটেড অর্ডার / সাবমিটেড পরিমাণ must never render blank: the summary
-  // numbers come straight from the API, but an older/knowledge-mismatched
-  // backend can omit them — derive the same figures from the rows we already
-  // hold (docstatus 1 = submitted) and keep whichever is larger.
+  // সাবমিটেড অর্ডার / সাবমিটেড পরিমাণ are driven by the অর্ডার তালিকা table
+  // itself: they count exactly the rows whose স্ট্যাটাস shows
+  // "ডেলিভারি ও পেমেন্ট সম্পন্ন" (delivered and paid — a submitted Payment
+  // Entry referenced to the order paid it in full). Deriving from the same
+  // rows guarantees the tiles and the table can never disagree.
   const submittedTotals = useMemo(() => {
     let count = 0;
     let amount = 0;
     for (const row of orders) {
-      if (Number(row.docstatus) === 1) {
+      const key = String(row.display_status || row.status || "").trim().toLowerCase();
+      if (key === "delivered and paid") {
         count += 1;
         amount += Number(row.amount) || 0;
       }
     }
-    const summaryCount = Number(data?.summary?.submitted_count ?? 0);
-    const summaryAmount = Number(data?.summary?.submitted_amount ?? 0);
-    return {
-      count: Math.max(Number.isFinite(summaryCount) ? summaryCount : 0, count),
-      amount: Math.max(Number.isFinite(summaryAmount) ? summaryAmount : 0, amount),
-    };
-  }, [data, orders]);
+    return { count, amount };
+  }, [orders]);
 
   const totals = useMemo(() => {
     const totalRecords = data?.summary?.total ?? orders.length;

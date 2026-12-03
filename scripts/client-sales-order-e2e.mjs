@@ -269,9 +269,9 @@ try {
     return json?.summary ? json : (json?.data ?? json);
   });
   assert(
-    Number(summaryPayload?.summary?.submitted_count) === 3 &&
-      Number(summaryPayload?.summary?.submitted_amount) === 25300,
-    "summary API: 3 submitted orders / ৳25,300"
+    Number(summaryPayload?.summary?.submitted_count) === 1 &&
+      Number(summaryPayload?.summary?.submitted_amount) === 4200,
+    "summary API: 1 delivered-and-paid order / ৳4,200"
   );
 
   const summaryCard = await page.evaluate(() => {
@@ -282,16 +282,16 @@ try {
   });
   const submittedCountTile = summaryCard.match(/সাবমিটেড অর্ডার\s*(\d+)/);
   assert(
-    Boolean(submittedCountTile) && Number(submittedCountTile[1]) === 3,
-    "সাবমিটেড অর্ডার tile shows 3 (not blank/0)"
+    Boolean(submittedCountTile) && Number(submittedCountTile[1]) === 1,
+    "সাবমিটেড অর্ডার tile counts the delivered-and-paid rows (1)"
   );
   const submittedAmountTile = summaryCard.match(/সাবমিটেড পরিমাণ\s*([০-৯\d][০-৯\d,.]*)/);
   const bnToLatin = (text) =>
     String(text || "").replace(/[০-৯]/g, (digit) => "০১২৩৪৫৬৭৮৯".indexOf(digit));
   const submittedAmountValue = Number(bnToLatin(submittedAmountTile?.[1]).replace(/[^\d.]/g, ""));
   assert(
-    submittedAmountValue === 25300,
-    `সাবমিটেড পরিমাণ tile shows ৳25,300 (got "${submittedAmountTile?.[1] ?? "nothing"}")`
+    submittedAmountValue === 4200,
+    `সাবমিটেড পরিমাণ tile sums the delivered-and-paid rows, ৳4,200 (got "${submittedAmountTile?.[1] ?? "nothing"}")`
   );
 
   // --- 4) Status filter narrows the table -----------------------------------

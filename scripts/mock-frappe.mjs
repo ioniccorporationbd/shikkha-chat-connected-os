@@ -2355,7 +2355,9 @@ function salesOrderSummary(rows, currency) {
         monthAmount += amount;
       }
     }
-    if (Number(row.docstatus || 0) === 1) {
+    // Mirror the backend: "submitted" = the স্ট্যাটাস column reads
+    // "delivered and paid" (fully paid by a SUBMITTED order-referenced PE).
+    if (String(row.display_status || "").trim().toLowerCase() === "delivered and paid") {
       submittedCount += 1;
       submittedAmount += amount;
     }
