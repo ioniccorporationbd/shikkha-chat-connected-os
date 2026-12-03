@@ -24,6 +24,8 @@ export interface MobileWalletFormProps {
   initialAmount?: number;
   /** Sales Invoice this payment is for — becomes the Payment Entry's reference row. */
   salesInvoice?: string;
+  /** Sales Order this advance is for — becomes the Payment Entry's reference row. */
+  salesOrder?: string;
   onSubmit: (input: ManualPaymentSubmitInput) => void;
 }
 
@@ -44,6 +46,7 @@ export default function MobileWalletForm({
   submitting,
   initialAmount,
   salesInvoice,
+  salesOrder,
   onSubmit,
 }: MobileWalletFormProps) {
   const today = todayISO();
@@ -86,6 +89,7 @@ export default function MobileWalletForm({
       transaction_id: trx.trim(),
       note: note.trim() || undefined,
       sales_invoice: salesInvoice || undefined,
+      sales_order: salesOrder || undefined,
       language,
     });
   };

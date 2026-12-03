@@ -1961,11 +1961,16 @@ function invoiceDisplayStatus(row) {
 
 /** Money already recorded against an invoice by Draft Payment Entries. */
 function invoicePendingClaim(invoiceName) {
+  return doctypePendingClaim("Sales Invoice", invoiceName);
+}
+
+/** Sum of Draft Payment Entry allocations already claimed for one document. */
+function doctypePendingClaim(doctype, name) {
   let total = 0;
   for (const pe of paymentEntries) {
     if (Number(pe.docstatus) !== 0) continue;
     for (const ref of pe.references || []) {
-      if (ref.reference_doctype === "Sales Invoice" && ref.reference_name === invoiceName) {
+      if (ref.reference_doctype === doctype && ref.reference_name === name) {
         total += Number(ref.allocated_amount) || 0;
       }
     }
@@ -9011,77 +9016,138 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    // Link the receipt to the invoice the dashboard's পেমেন্ট করুন came from
-    // (mirrors the real endpoint: Payment Entry `references` rows). The clicked
-    // invoice goes first; leftovers spill FIFO into the customer's other open
-    // invoices so the Payment Entry is fully allocated like ERPNext expects.
+    // Link the receipt to the document the customer paid from (mirrors the real
+    // endpoint: Payment Entry `references` rows). A "To Deliver and Bill" Sales
+    // Order pop-up pays an advance against the order itself
+    // (reference_doctype = "Sales Order", like the desk's "Get Outstanding
+    // Orders"); an invoice row goes first and leftovers spill FIFO into the
+    // customer's other open invoices so the Payment Entry is fully allocated
+    // like ERPNext expects.
+    const preferredOrder = String(body.sales_order || "").trim();
     const preferredInvoice = String(body.sales_invoice || "").trim();
-    const openInvoices = salesInvoices
-      .filter(
-        (row) =>
-          row.customer === customer.name &&
-          Number(row.docstatus) === 1 &&
-          Number(row.outstanding_amount) > 0
-      )
-      .sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)) || String(a.name).localeCompare(String(b.name)));
-    let allocatable = openInvoices;
-    if (preferredInvoice) {
-      const match = openInvoices.find((row) => row.name === preferredInvoice);
-      if (!match) {
-        failure(
-          response,
-          417,
-          "ValidationError",
-          t(
-            "নির্বাচিত ইনভয়েসে আর কোনো বকেয়া নেই বা সেটি আপনার নয়। ইনভয়েস তালিকা রিফ্রেশ করে আবার চেষ্টা করুন।",
-            "The selected invoice has no outstanding amount left or is not yours. Refresh the invoice list and try again."
-          ),
-          "Payment"
-        );
-        return;
-      }
-      if (
-        Math.round((Number(match.outstanding_amount) - invoicePendingClaim(match.name)) * 100) / 100 <=
-        0
-      ) {
-        failure(
-          response,
-          417,
-          "ValidationError",
-          t(
-            "এই ইনভয়েসের পেমেন্ট ইতিমধ্যে জমা হয়েছে এবং যাচাইয়ের অপেক্ষায় আছে। অনুমোদনের পর বকেয়া স্বয়ংক্রিয়ভাবে হালনাগাদ হবে।",
-            "A payment for this invoice has already been recorded and is awaiting verification. The outstanding amount updates once it is approved."
-          ),
-          "Payment"
-        );
-        return;
-      }
-      allocatable = [match, ...openInvoices.filter((row) => row.name !== preferredInvoice)];
-    }
-    let remaining = Math.round(amount * 100) / 100;
     const references = [];
-    for (const inv of allocatable) {
-      if (remaining <= 0) break;
-      // A Draft Payment Entry already keeps its share of the invoice; never
-      // allocate the same money twice (mirrors the real endpoint).
-      const available = Math.max(
-        Math.round(((Number(inv.outstanding_amount) || 0) - invoicePendingClaim(inv.name)) * 100) / 100,
+    if (preferredOrder) {
+      const order = salesOrders.find(
+        (row) =>
+          row.name === preferredOrder &&
+          Number(row.docstatus) === 1 &&
+          row.customer === customer.name
+      );
+      if (!order) {
+        failure(
+          response,
+          403,
+          "PermissionError",
+          t(
+            "অর্ডারটি পাওয়া যায়নি, বাতিল হয়েছে, অথবা এটি আপনার নয়। অর্ডার তালিকা রিফ্রেশ করে আবার চেষ্টা করুন।",
+            "The order could not be found, was cancelled, or is not yours. Refresh the order list and try again."
+          ),
+          "Payment"
+        );
+        return;
+      }
+      const orderTotal = Number(order.rounded_total || order.grand_total) || 0;
+      const booked = Number(order.advance_paid) || 0;
+      const pendingClaim = doctypePendingClaim("Sales Order", order.name);
+      const outstanding = Math.max(
+        Math.round((orderTotal - booked - pendingClaim) * 100) / 100,
         0
       );
-      const take = Math.min(remaining, available);
-      if (take <= 0) continue;
+      if (outstanding <= 0) {
+        failure(
+          response,
+          417,
+          "ValidationError",
+          pendingClaim > 0
+            ? t(
+                "এই অর্ডারের পেমেন্ট ইতিমধ্যে জমা হয়েছে এবং যাচাইয়ের অপেক্ষায় আছে। অনুমোদনের পর বকেয়া স্বয়ংক্রিয়ভাবে হালনাগাদ হবে।",
+                "A payment for this order has already been recorded and is awaiting verification. The outstanding amount updates once it is approved."
+              )
+            : t(
+                "এই অর্ডারের সম্পূর্ণ পেমেন্ট ইতিমধ্যে হয়ে গেছে।",
+                "This order has already been paid in full."
+              ),
+          "Payment"
+        );
+        return;
+      }
       references.push({
-        reference_doctype: "Sales Invoice",
-        reference_name: inv.name,
-        total_amount: Number(inv.grand_total) || 0,
-        outstanding_amount: Number(inv.outstanding_amount) || 0,
-        allocated_amount: Math.round(take * 100) / 100,
-        due_date: inv.due_date || "",
+        reference_doctype: "Sales Order",
+        reference_name: order.name,
+        total_amount: orderTotal,
+        outstanding_amount: outstanding,
+        allocated_amount: Math.round(Math.min(amount, outstanding) * 100) / 100,
+        exchange_rate: 1,
+        account: "Debtors - MSL",
       });
-      remaining = Math.round((remaining - take) * 100) / 100;
-    }
-    if (references.length) {
-      remarksBits.push(`Invoices: ${references.map((r) => r.reference_name).join(", ")}`);
+      remarksBits.push(`Sales Order: ${order.name}`);
+    } else {
+      const openInvoices = salesInvoices
+        .filter(
+          (row) =>
+            row.customer === customer.name &&
+            Number(row.docstatus) === 1 &&
+            Number(row.outstanding_amount) > 0
+        )
+        .sort((a, b) => String(a.posting_date).localeCompare(String(b.posting_date)) || String(a.name).localeCompare(String(b.name)));
+      let allocatable = openInvoices;
+      if (preferredInvoice) {
+        const match = openInvoices.find((row) => row.name === preferredInvoice);
+        if (!match) {
+          failure(
+            response,
+            417,
+            "ValidationError",
+            t(
+              "নির্বাচিত ইনভয়েসে আর কোনো বকেয়া নেই বা সেটি আপনার নয়। ইনভয়েস তালিকা রিফ্রেশ করে আবার চেষ্টা করুন।",
+              "The selected invoice has no outstanding amount left or is not yours. Refresh the invoice list and try again."
+            ),
+            "Payment"
+          );
+          return;
+        }
+        if (
+          Math.round((Number(match.outstanding_amount) - invoicePendingClaim(match.name)) * 100) / 100 <=
+          0
+        ) {
+          failure(
+            response,
+            417,
+            "ValidationError",
+            t(
+              "এই ইনভয়েসের পেমেন্ট ইতিমধ্যে জমা হয়েছে এবং যাচাইয়ের অপেক্ষায় আছে। অনুমোদনের পর বকেয়া স্বয়ংক্রিয়ভাবে হালনাগাদ হবে।",
+              "A payment for this invoice has already been recorded and is awaiting verification. The outstanding amount updates once it is approved."
+            ),
+            "Payment"
+          );
+          return;
+        }
+        allocatable = [match, ...openInvoices.filter((row) => row.name !== preferredInvoice)];
+      }
+      let remaining = Math.round(amount * 100) / 100;
+      for (const inv of allocatable) {
+        if (remaining <= 0) break;
+        // A Draft Payment Entry already keeps its share of the invoice; never
+        // allocate the same money twice (mirrors the real endpoint).
+        const available = Math.max(
+          Math.round(((Number(inv.outstanding_amount) || 0) - invoicePendingClaim(inv.name)) * 100) / 100,
+          0
+        );
+        const take = Math.min(remaining, available);
+        if (take <= 0) continue;
+        references.push({
+          reference_doctype: "Sales Invoice",
+          reference_name: inv.name,
+          total_amount: Number(inv.grand_total) || 0,
+          outstanding_amount: Number(inv.outstanding_amount) || 0,
+          allocated_amount: Math.round(take * 100) / 100,
+          due_date: inv.due_date || "",
+        });
+        remaining = Math.round((remaining - take) * 100) / 100;
+      }
+      if (references.length) {
+        remarksBits.push(`Invoices: ${references.map((r) => r.reference_name).join(", ")}`);
+      }
     }
 
     manualPaymentSeq += 1;
@@ -9135,10 +9201,14 @@ const server = createServer(async (request, response) => {
       journal_entry_error: reference.toUpperCase().startsWith("JEERR")
         ? "ValidationError: simulated journal entry failure"
         : null,
-      invoices: references.map((r) => ({
-        sales_invoice: r.reference_name,
-        allocated_amount: r.allocated_amount,
-      })),
+      invoices: references
+        .filter((r) => r.reference_doctype === "Sales Invoice")
+        .map((r) => ({
+          sales_invoice: r.reference_name,
+          allocated_amount: r.allocated_amount,
+        })),
+      sales_order: preferredOrder || null,
+      references,
     });
     return;
   }

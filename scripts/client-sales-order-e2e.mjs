@@ -324,6 +324,10 @@ try {
     "popup shows পেমেন্ট করুন for a To Deliver and Bill order"
   );
   await page.screenshot({ path: "/tmp/client-sales-order-popup-payment.png" });
+  // The detail sheet prints the order id — remember which order the pop-up paid
+  // so the success page's references row can be matched against it.
+  const openedOrder = (popupText.match(/SAL-ORD-\d{4}-\d{5}/) || [])[0] || "";
+  assert(openedOrder !== "", `details popup shows the order id (${openedOrder})`);
 
   // Pay Now → payment modal → Manual → bKash → submit. The mock writes a real
   // Draft Payment Entry, and the page redirects to the payment-success route.
@@ -365,6 +369,25 @@ try {
     /সফল|success/i.test(successText),
     "bKash payment from the popup lands on the payment-success page"
   );
+  // The Payment Entry's references table must point at the Sales Order
+  // (reference_doctype = "Sales Order"), not at any invoice. The success page
+  // fetches the entry after landing, so wait for the row to appear.
+  await page.waitForFunction(
+    (order) =>
+      /sales order/i.test(document.body.innerText) &&
+      document.body.innerText.includes(order),
+    openedOrder,
+    { timeout: 30_000 }
+  );
+  const successText2 = await page.evaluate(() => document.body.innerText);
+  assert(
+    /sales order/i.test(successText2) && successText2.includes(openedOrder),
+    `payment entry references Type "Sales Order" → ${openedOrder}`
+  );
+  assert(
+    !/sales invoice/i.test(successText2),
+    "sales-order payment allocates to no Sales Invoice"
+  );
   await page.screenshot({ path: "/tmp/client-sales-order-pay-success.png", fullPage: true });
 
   // --- 6) No unexpected runtime errors --------------------------------------
@@ -388,6 +411,9 @@ try {
         .slice(0, 25)
     );
     console.log("   visible buttons:", JSON.stringify(btns));
+    const text = await page.evaluate(() => document.body.innerText || "");
+    console.log("   page text:", JSON.stringify(text.replace(/\s+/g, " ").slice(0, 900)));
+    console.log("   url:", page.url());
   } catch {
     /* best effort */
   }

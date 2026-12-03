@@ -43,6 +43,13 @@ interface MakePaymentModalProps {
    */
   salesInvoice?: string;
   /**
+   * Sales Order this payment is an advance against ("To Deliver and Bill").
+   * When set, the ERP writes the Payment Entry's reference row with
+   * `reference_doctype = "Sales Order"` — the same link the desk's payment
+   * screen makes — instead of allocating to invoices.
+   */
+  salesOrder?: string;
+  /**
    * Called after the backend confirms the request, with the REAL created
    * Payment Entry name (e.g. "ACC-PAY-2026-00001"). The page redirects to the
    * dashboard-themed Payment Success page; there is no in-modal success screen.
@@ -73,6 +80,7 @@ export default function MakePaymentModal({
   currency,
   initialAmount,
   salesInvoice,
+  salesOrder,
   onCreated,
   onClose,
   inline = false,
@@ -135,7 +143,12 @@ export default function MakePaymentModal({
   const handleSslSubmit = async (amount: number) => {
     setSslSubmitting(true);
     try {
-      const session = await initiateSslcommerz({ amount, language, sales_invoice: salesInvoice });
+      const session = await initiateSslcommerz({
+        amount,
+        language,
+        sales_invoice: salesInvoice,
+        sales_order: salesOrder,
+      });
       // Hand the browser over to the SSLCommerz hosted page. The ERP opened the
       // session server-side; nothing sensitive is in this URL but the gateway.
       window.location.assign(session.gateway_page_url);
@@ -231,6 +244,7 @@ export default function MakePaymentModal({
               submitting={submitting}
               initialAmount={initialAmount}
               salesInvoice={salesInvoice}
+              salesOrder={salesOrder}
               onSubmit={handleSubmit}
             />
           </>
@@ -245,6 +259,7 @@ export default function MakePaymentModal({
               submitting={submitting}
               initialAmount={initialAmount}
               salesInvoice={salesInvoice}
+              salesOrder={salesOrder}
               onSubmit={handleSubmit}
             />
           </>
@@ -259,6 +274,7 @@ export default function MakePaymentModal({
               submitting={submitting}
               initialAmount={initialAmount}
               salesInvoice={salesInvoice}
+              salesOrder={salesOrder}
               onSubmit={handleSubmit}
             />
           </>
@@ -273,6 +289,7 @@ export default function MakePaymentModal({
               submitting={submitting}
               initialAmount={initialAmount}
               salesInvoice={salesInvoice}
+              salesOrder={salesOrder}
               onSubmit={handleSubmit}
             />
           </>

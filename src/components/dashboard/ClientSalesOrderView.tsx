@@ -1076,6 +1076,7 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
           language={language}
           currency={detail.currency || currency}
           initialAmount={Number(detail.rounded_total || detail.amount || 0)}
+          salesOrder={detail.name}
           onCreated={(paymentEntryId) => {
             setPayOpen(false);
             router.push(`${PAYMENT_SUCCESS_PATH}?payment=${encodeURIComponent(paymentEntryId)}`);
