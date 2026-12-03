@@ -1,0 +1,115 @@
+/**
+ * Tools the customer AI Assistant may call.
+ *
+ * Each tool reads the caller's OWN records through the session `sid` (see
+ * `data.ts`) and returns a SMALL, plain JSON result — the model never receives
+ * account numbers, GL names, emails or file URLs, only the facts it needs to
+ * answer the question. Tools are read-only; there is no tool that can create,
+ * submit or cancel anything.
+ */
+import "server-only";
+
+import { tool } from "ai";
+import { z } from "zod";
+
+import {
+  fetchMyPayments,
+  fetchMyProposals,
+  fetchMyTickets,
+  fetchTicketThread,
+  formatMoney,
+} from "@/lib/assistant/data";
+
+export function createAssistantTools(sid: string) {
+  return {
+    getMyTickets: tool({
+      description:
+        "List the help-desk tickets opened by this customer (ticket id, subject, status, priority, last message). Use it whenever the question is about support tickets, complaints or issue status.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
+      }),
+      execute: async ({ limit }) => {
+        const result = await fetchMyTickets(sid, limit ?? 8);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          tickets: result.data.map((ticket) => ({
+            ticket: ticket.ticket,
+            subject: ticket.subject,
+            status: ticket.statusLabel || ticket.status,
+            priority: ticket.priority,
+            lastMessage: ticket.lastMessage,
+            lastMessageAt: ticket.lastMessageAt,
+          })),
+        };
+      },
+    }),
+
+    getTicketThread: tool({
+      description:
+        "Read one ticket's conversation: the last messages with who wrote them. Use it when the customer asks what was said on a specific ticket after getMyTickets gave the ticket id.",
+      inputSchema: z.object({
+        ticketId: z.string().min(1).describe("The ticket id exactly as returned by getMyTickets."),
+      }),
+      execute: async ({ ticketId }) => {
+        const result = await fetchTicketThread(sid, ticketId);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          ticket: result.data.ticket,
+          messages: result.data.messages,
+        };
+      },
+    }),
+
+    getMyPayments: tool({
+      description:
+        "List this customer's own payment entries (id, date, amount, currency, status, mode of payment). Use it for questions about payments, how much was paid, and when.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(30).optional().describe("How many payments to return (default 10)."),
+      }),
+      execute: async ({ limit }) => {
+        const result = await fetchMyPayments(sid, limit ?? 10);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const total = result.data
+          .filter((row) => row.docstatus === 1)
+          .reduce((sum, row) => sum + row.amount, 0);
+        return {
+          count: result.data.length,
+          submitted_total: formatMoney(total, result.data[0]?.currency || "BDT"),
+          payments: result.data.map((row) => ({
+            id: row.id,
+            date: row.date,
+            amount: formatMoney(row.amount, row.currency),
+            status: row.status,
+            draft: row.docstatus === 0,
+            mode: row.mode,
+          })),
+        };
+      },
+    }),
+
+    getMyProposals: tool({
+      description:
+        "List this customer's proposals (in the ERP the document is called Sales Order): id, date, amount, status. Use it for questions about orders, quotes, proposals, delivery or billing status.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(30).optional().describe("How many proposals to return (default 10)."),
+      }),
+      execute: async ({ limit }) => {
+        const result = await fetchMyProposals(sid, limit ?? 10);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          proposals: result.data.map((row) => ({
+            id: row.id,
+            date: row.date,
+            amount: formatMoney(row.amount, row.currency),
+            status: row.status,
+            draft: row.docstatus === 0,
+          })),
+        };
+      },
+    }),
+  };
+}
+
+export type AssistantTools = ReturnType<typeof createAssistantTools>;

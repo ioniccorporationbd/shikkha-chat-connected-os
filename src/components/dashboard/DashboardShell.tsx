@@ -40,6 +40,7 @@ import PanelCard from "@/components/dashboard/PanelCard";
 import PaymentEntryView from "@/components/dashboard/PaymentEntryView";
 import PaymentSuccessView from "@/components/dashboard/payment/PaymentSuccessView";
 import ServiceBuildView from "@/components/dashboard/ServiceBuildView";
+import ClientAssistantView from "@/components/dashboard/ClientAssistantView";
 import ClientSalesOrderView from "@/components/dashboard/ClientSalesOrderView";
 import StaffPaymentEntryView from "@/components/dashboard/StaffPaymentEntryView";
 import StaffJournalEntryView from "@/components/dashboard/StaffJournalEntryView";
@@ -54,7 +55,7 @@ import { postJson } from "@/lib/api/http";
 import { reportClientError } from "@/lib/log/report-error";
 import { authCopyFor } from "@/lib/auth/messages";
 import { useDashboardQuery } from "@/lib/auth/queries";
-import { CLIENT_DASHBOARD_PATH, LOGIN_PATH, PAYMENT_HISTORY_PATH, PAYMENT_SUCCESS_PATH, SERVICE_BUILD_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
+import { CLIENT_ASSISTANT_PATH, CLIENT_DASHBOARD_PATH, LOGIN_PATH, PAYMENT_HISTORY_PATH, PAYMENT_SUCCESS_PATH, SERVICE_BUILD_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
 import { useAuthStore } from "@/lib/auth/store";
 import type { DashboardLink, DashboardPayload } from "@/lib/auth/types";
 import { dashboardCopyFor, localizeStat } from "@/lib/dashboard/messages";
@@ -427,6 +428,9 @@ export default function DashboardShell({
   // The client panel's own sub-route: the account's Sales Order history,
   // directly below Service Build in the rail.
   const onClientSalesOrderView = isClient && pathname.startsWith(salesOrderPath);
+  // The client panel's AI Assistant: a chat panel mounted at
+  // `/clientDashboard/assistant`, directly below the Proposal link in the rail.
+  const onAssistantView = isClient && pathname.startsWith(CLIENT_ASSISTANT_PATH);
   // The help desk is a dashboard-internal module on BOTH panels — the same
   // shared component, mounted under each panel's own help-desk route.
   const helpDeskPath = `${basePath}/${HELP_DESK_SEGMENT}`;
@@ -554,6 +558,8 @@ export default function DashboardShell({
     ? copy.nav.paymentHistory
     : onServiceBuildView
       ? copy.nav.serviceBuild
+      : onAssistantView
+      ? copy.nav.aiAssistant
       : onClientSalesOrderView
       ? copy.nav.salesOrder
       : onSalesOrderView
@@ -676,6 +682,9 @@ export default function DashboardShell({
   // The Sales Order link sits directly below Service Build and is scoped the
   // same way: client panel, customer accounts only.
   const showClientSalesOrder = isClient && (isWebsiteUser || roles.includes("Customer"));
+  // The AI Assistant link sits directly below the client Proposal link and is
+  // scoped the same way: client panel, customer accounts only.
+  const showAssistant = isClient && (isWebsiteUser || roles.includes("Customer"));
   const hiddenRoles = Math.max(0, roles.length - MAX_ROLES);
   const visibleRoles = rolesOpen ? roles : roles.slice(0, MAX_ROLES);
 
@@ -724,7 +733,7 @@ export default function DashboardShell({
   const renderNav = () => {
     const items = navKeys.map((key) => {
       const Icon = NAV_ICONS[key];
-      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onHelpDeskView;
+      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onAssistantView && !onHelpDeskView;
 
       return (
         <button
@@ -981,6 +990,32 @@ export default function DashboardShell({
       );
     }
 
+    // "AI Assistant" — a chat panel that answers questions about the
+    // customer's own tickets, payments and proposals. Directly below the
+    // Proposal link; client scope, customer accounts only.
+    if (showAssistant) {
+      const AssistantIcon = NAV_ICONS.assistant;
+      const active = onAssistantView;
+
+      items.push(
+        <button
+          key="client-assistant"
+          type="button"
+          onClick={() => {
+            router.push(CLIENT_ASSISTANT_PATH);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <AssistantIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.aiAssistant}</span>
+          </span>
+        </button>
+      );
+    }
+
     // --- Support -----------------------------------------------------------
     // The Help Desk is a dashboard-internal module on BOTH panels and for every
     // signed-in role (system user, employee, customer). It is real navigation —
@@ -1218,6 +1253,8 @@ export default function DashboardShell({
               <PaymentEntryView onBack={() => router.push(basePath)} />
             ) : onServiceBuildView ? (
               <ServiceBuildView onBack={() => router.push(basePath)} />
+            ) : onAssistantView ? (
+              <ClientAssistantView onBack={() => router.push(basePath)} />
             ) : onClientSalesOrderView ? (
               <ClientSalesOrderView onBack={() => router.push(basePath)} />
             ) : onCreateView ? (

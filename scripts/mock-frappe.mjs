@@ -7568,10 +7568,18 @@ const server = createServer(async (request, response) => {
     }
 
     if (action === "get_conversation") {
-      const name = String(url.searchParams.get("name") ?? "").trim();
-      const limit = Math.max(Number(url.searchParams.get("limit") ?? "0") || 0, 0);
-      const cursor = String(url.searchParams.get("cursor") ?? "").trim();
-      const since = String(url.searchParams.get("since") ?? "").trim();
+      // Real Frappe accepts whitelisted kwargs from the POST body as well as the
+      // query string, so the assistant tools (and any server-side caller) can
+      // POST {name, limit}. Fall back to the query string for the browser path.
+      const postBody = request.method === "POST" ? await readBody(request) : null;
+      const postData =
+        postBody && typeof postBody.data === "object" && postBody.data ? postBody.data : postBody ?? {};
+      const param = (key) =>
+        String(url.searchParams.get(key) ?? postData?.[key] ?? "").trim();
+      const name = param("name");
+      const limit = Math.max(Number(param("limit") || 0) || 0, 0);
+      const cursor = param("cursor");
+      const since = param("since");
       const payload = hdConversation(name, support, { limit, cursor, since });
       if (!payload) {
         failure(response, 404, "DoesNotExistError", "The ticket could not be found.", "Not Found");

@@ -1,0 +1,179 @@
+/**
+ * Server-side configuration for the customer AI Assistant (Vercel AI SDK).
+ *
+ * The panel speaks the AI SDK UI message protocol; this module decides which
+ * model streams the answer, or — in a keys-free local/CI run — a deterministic
+ * answer built from the caller's own records (`AI_MOCK=1`).
+ *
+ * Environment variables (all server-only, never exposed to the browser):
+ *   AI_API_KEY / OPENAI_API_KEY / DEEPSEEK_API_KEY  provider key (any one)
+ *   AI_BASE_URL   optional OpenAI-compatible base URL (e.g. DeepSeek, Groq)
+ *   AI_MODEL      optional model id (default: gpt-4o-mini, deepseek-chat)
+ *   AI_MOCK=1     dev only: answer from records without calling any model
+ */
+import "server-only";
+
+import { createOpenAI } from "@ai-sdk/openai";
+import type { LanguageModel } from "ai";
+
+import {
+  fetchMyPayments,
+  fetchMyProposals,
+  fetchMyTickets,
+  formatMoney,
+  type AssistantDataResult,
+} from "@/lib/assistant/data";
+
+function envKey(): string {
+  return (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
+}
+
+function envBaseUrl(): string {
+  const explicit = (process.env.AI_BASE_URL || "").trim();
+  if (explicit) return explicit;
+  const hasOpenAi = (process.env.OPENAI_API_KEY || process.env.AI_API_KEY || "").trim().length > 0;
+  if (!hasOpenAi && (process.env.DEEPSEEK_API_KEY || "").trim()) return "https://api.deepseek.com/v1";
+  return "";
+}
+
+function envModelId(baseUrl: string): string {
+  const explicit = (process.env.AI_MODEL || "").trim();
+  if (explicit) return explicit;
+  return baseUrl.includes("deepseek") ? "deepseek-chat" : "gpt-4o-mini";
+}
+
+export function assistantMockMode(): boolean {
+  return process.env.AI_MOCK === "1";
+}
+
+/** Public status for the panel (no key material). */
+export function assistantConfig(): { configured: boolean; mockMode: boolean; model: string } {
+  const baseUrl = envBaseUrl();
+  const model = envModelId(baseUrl);
+  if (assistantMockMode()) return { configured: true, mockMode: true, model: "mock (records only)" };
+  return { configured: envKey().length > 0, mockMode: false, model };
+}
+
+/** The chat model, or `null` when no provider key is configured. */
+export function assistantModel(): LanguageModel | null {
+  const apiKey = envKey();
+  if (!apiKey) return null;
+  const baseUrl = envBaseUrl();
+  const provider = createOpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
+  return provider(envModelId(baseUrl));
+}
+
+/**
+ * The assistant's standing orders.
+ *
+ * Kept short deliberately: scope (this customer's own data only), tone
+ * (polite, concrete, bilingual), and the hard rules (never invent records,
+ * never discuss other accounts, never promise refunds/actions).
+ */
+export function assistantInstructions(): string {
+  return [
+    "You are the AI assistant inside the IONIC ERP customer portal (Shikkha Chat).",
+    "You help the signed-in customer understand their OWN support tickets, payments and proposals.",
+    "",
+    "Rules:",
+    "- Answer ONLY from the tool results. The customer's records are the only source of truth.",
+    "  If a tool returns no rows or an error, say plainly that you could not find that record —",
+    "  never invent ids, amounts, dates or statuses.",
+    "- Never discuss other customers, internal accounting, employee data, or credentials.",
+    "- In this ERP a 'Proposal' is stored as a Sales Order: treat the two words as the same document.",
+    "  Use the customer's word ('proposal') in your answer.",
+    "- Statuses and amounts come from the tools; quote them exactly (e.g. id, ৳12,500.00 BDT, dates as given).",
+    "- You cannot create, submit, pay, cancel or change anything. If the customer wants an action,",
+    "  point them to the relevant panel (Help Desk for tickets, Payments for paying, Proposals for orders).",
+    "",
+    "Style:",
+    "- Reply in the language of the customer's last message (Bangla in Bangla script, otherwise English).",
+    "- Be brief and concrete: a short summary, then the relevant ids/dates/amounts as compact bullet lines.",
+    "- Keep answers under ~150 words unless the customer asks for a full list.",
+  ].join("\n");
+}
+
+/**
+ * Deterministic fallback answer used when `AI_MOCK=1` (no model key needed).
+ *
+ * It exercises the exact same data layer the real tools use, so a local/CI run
+ * proves the endpoint, the session scoping and the streaming UI end-to-end.
+ */
+export async function mockAssistantAnswer(sid: string, question: string): Promise<string> {
+  const bangla = /[\u0980-\u09FF]/.test(question);
+  const [tickets, payments, proposals] = await Promise.all([
+    fetchMyTickets(sid, 5),
+    fetchMyPayments(sid, 5),
+    fetchMyProposals(sid, 5),
+  ]);
+
+  const lines: string[] = [];
+  const mismatch = (result: AssistantDataResult<unknown>) =>
+    !result.ok && result.reason === "not_linked";
+
+  if (bangla) {
+    lines.push("আপনার একাউন্টের তথ্য থেকে সংক্ষিপ্ত উত্তর:");
+    if (tickets.ok) {
+      lines.push("", `টিকেট (${tickets.data.length})`);
+      if (!tickets.data.length) lines.push("- এখনো কোনো টিকেট নেই।");
+      for (const ticket of tickets.data) {
+        lines.push(`- ${ticket.ticket} — ${ticket.subject} — স্ট্যাটাস: ${ticket.statusLabel || ticket.status}`);
+      }
+    } else if (mismatch(tickets)) {
+      lines.push("", "টিকেট: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    }
+    if (payments.ok) {
+      const submitted = payments.data.filter((row) => row.docstatus === 1);
+      const total = submitted.reduce((sum, row) => sum + row.amount, 0);
+      lines.push("", `পেমেন্ট (${payments.data.length}) — জমাকৃত মোট ${formatMoney(total, submitted[0]?.currency || "BDT")}`);
+      if (!payments.data.length) lines.push("- এখনো কোনো পেমেন্ট নেই।");
+      for (const row of payments.data) {
+        lines.push(
+          `- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}${row.docstatus === 0 ? " (ড্রাফট)" : ""}`
+        );
+      }
+    } else if (mismatch(payments)) {
+      lines.push("", "পেমেন্ট: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    }
+    if (proposals.ok) {
+      lines.push("", `প্রস্তাবনা (${proposals.data.length})`);
+      if (!proposals.data.length) lines.push("- এখনো কোনো প্রস্তাবনা নেই।");
+      for (const row of proposals.data) {
+        lines.push(`- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
+      }
+    } else if (mismatch(proposals)) {
+      lines.push("", "প্রস্তাবনা: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    }
+    lines.push("", "(ডেমো মোড: এই উত্তরটি মডেল ছাড়াই আপনার রেকর্ড থেকে তৈরি।)");
+    return lines.join("\n");
+  }
+
+  lines.push("Here is a short summary from your account records:");
+  if (tickets.ok) {
+    lines.push("", `Tickets (${tickets.data.length})`);
+    if (!tickets.data.length) lines.push("- No tickets yet.");
+    for (const ticket of tickets.data) {
+      lines.push(`- ${ticket.ticket} — ${ticket.subject} — status: ${ticket.statusLabel || ticket.status}`);
+    }
+  }
+  if (payments.ok) {
+    const submitted = payments.data.filter((row) => row.docstatus === 1);
+    const total = submitted.reduce((sum, row) => sum + row.amount, 0);
+    lines.push("", `Payments (${payments.data.length}) — submitted total ${formatMoney(total, submitted[0]?.currency || "BDT")}`);
+    if (!payments.data.length) lines.push("- No payments yet.");
+    for (const row of payments.data) {
+      lines.push(
+        `- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}${row.docstatus === 0 ? " (draft)" : ""}`
+      );
+    }
+  }
+  if (proposals.ok) {
+    lines.push("", `Proposals (${proposals.data.length})`);
+    if (!proposals.data.length) lines.push("- No proposals yet.");
+    for (const row of proposals.data) {
+      lines.push(`- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
+    }
+  }
+  lines.push("", "(Demo mode: this answer was built from your records without a model.)");
+  return lines.join("\n");
+}

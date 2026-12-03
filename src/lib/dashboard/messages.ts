@@ -23,6 +23,8 @@ export interface DashboardCopy {
     paymentHistory: string;
     /** Customer-facing Service Build (Sales Invoice) link (client scope only). */
     serviceBuild: string;
+    /** Customer-facing AI Assistant link (client scope only). */
+    aiAssistant: string;
     /** Public support-centre link. Shown on BOTH panels for every role. */
     helpDesk: string;
     analytics: string;
@@ -172,6 +174,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       salesOrderStaff: "প্রস্তাবনা",
       paymentHistory: "পেমেন্ট এন্ট্রি",
       serviceBuild: "সার্ভিস বিল্ড",
+      aiAssistant: "এআই অ্যাসিস্ট্যান্ট",
       helpDesk: "হেল্প ডেস্ক",
       analytics: "অ্যানালিটিক্স",
       reports: "রিপোর্ট",
@@ -345,6 +348,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       salesOrderStaff: "Proposal",
       paymentHistory: "Payment Entry",
       serviceBuild: "Service Build",
+      aiAssistant: "AI Assistant",
       helpDesk: "Help Desk",
       analytics: "Analytics",
       reports: "Reports",
