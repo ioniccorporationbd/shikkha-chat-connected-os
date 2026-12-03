@@ -611,6 +611,27 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
     });
   }, [orders, statusFilter, applied]);
 
+  // সাবমিটেড অর্ডার / সাবমিটেড পরিমাণ must never render blank: the summary
+  // numbers come straight from the API, but an older/knowledge-mismatched
+  // backend can omit them — derive the same figures from the rows we already
+  // hold (docstatus 1 = submitted) and keep whichever is larger.
+  const submittedTotals = useMemo(() => {
+    let count = 0;
+    let amount = 0;
+    for (const row of orders) {
+      if (Number(row.docstatus) === 1) {
+        count += 1;
+        amount += Number(row.amount) || 0;
+      }
+    }
+    const summaryCount = Number(data?.summary?.submitted_count ?? 0);
+    const summaryAmount = Number(data?.summary?.submitted_amount ?? 0);
+    return {
+      count: Math.max(Number.isFinite(summaryCount) ? summaryCount : 0, count),
+      amount: Math.max(Number.isFinite(summaryAmount) ? summaryAmount : 0, amount),
+    };
+  }, [data, orders]);
+
   const totals = useMemo(() => {
     const totalRecords = data?.summary?.total ?? orders.length;
     const filteredAmount = filtered.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
@@ -791,12 +812,12 @@ export default function ClientSalesOrderView({ onBack }: { onBack?: () => void }
                   />
                   <Stat
                     label={copy.summarySubmitted}
-                    value={String(data.summary?.submitted_count ?? 0)}
+                    value={String(submittedTotals.count)}
                     tone="green"
                   />
                   <Stat
                     label={copy.summarySubmittedAmount}
-                    value={formatAmount(Number(data.summary?.submitted_amount ?? 0), currency, language)}
+                    value={formatAmount(submittedTotals.amount, currency, language)}
                     tone="green"
                   />
                   <Stat label={copy.summaryMonth} value={String(data.summary?.this_month_count ?? 0)} tone="blue" />

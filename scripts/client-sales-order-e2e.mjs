@@ -260,8 +260,42 @@ try {
 
   await page.screenshot({ path: "/tmp/client-sales-order.png", fullPage: true });
 
+  // --- 3c) সেলস অর্ডার সারসংক্ষেপ tiles carry real numbers ------------------
+  const summaryPayload = await page.evaluate(async () => {
+    const res = await fetch("/api/client-sales-order?language=bn");
+    if (!res.ok) return null;
+    const json = await res.json();
+    // The route may wrap the payload ({ data: {...} }) or return it directly.
+    return json?.summary ? json : (json?.data ?? json);
+  });
+  assert(
+    Number(summaryPayload?.summary?.submitted_count) === 3 &&
+      Number(summaryPayload?.summary?.submitted_amount) === 25300,
+    "summary API: 3 submitted orders / ৳25,300"
+  );
+
+  const summaryCard = await page.evaluate(() => {
+    const heading = [...document.querySelectorAll("h2")].find((node) =>
+      node.textContent?.includes("সেলস অর্ডার সারসংক্ষেপ")
+    );
+    return heading?.closest("[class*='rounded-3xl']")?.innerText ?? "";
+  });
+  const submittedCountTile = summaryCard.match(/সাবমিটেড অর্ডার\s*(\d+)/);
+  assert(
+    Boolean(submittedCountTile) && Number(submittedCountTile[1]) === 3,
+    "সাবমিটেড অর্ডার tile shows 3 (not blank/0)"
+  );
+  const submittedAmountTile = summaryCard.match(/সাবমিটেড পরিমাণ\s*([০-৯\d][০-৯\d,.]*)/);
+  const bnToLatin = (text) =>
+    String(text || "").replace(/[০-৯]/g, (digit) => "০১২৩৪৫৬৭৮৯".indexOf(digit));
+  const submittedAmountValue = Number(bnToLatin(submittedAmountTile?.[1]).replace(/[^\d.]/g, ""));
+  assert(
+    submittedAmountValue === 25300,
+    `সাবমিটেড পরিমাণ tile shows ৳25,300 (got "${submittedAmountTile?.[1] ?? "nothing"}")`
+  );
+
   // --- 4) Status filter narrows the table -----------------------------------
-  // The status control is a custom combobox (DashboardSelect), not a native
+  // The status filter control is a custom combobox (DashboardSelect), not a native
   // <select>: open it and pick the first real option (index 1, after "All").
   const statusCombo = page.locator('[role=combobox]').first();
   await statusCombo.click();
