@@ -29,9 +29,10 @@ import {
   assistantConfig,
   assistantInstructions,
   assistantMockMode,
-  assistantModel,
+  assistantModelChain,
   buildRecordsAnswer,
   mockAssistantAnswer,
+  providerErrorReason,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
@@ -121,8 +122,8 @@ export async function POST(request: Request) {
     return createUIMessageStreamResponse({ stream });
   }
 
-  const model = assistantModel();
-  if (!model) {
+  const chain = assistantModelChain();
+  if (!chain.length) {
     return Response.json(
       { error: "not_configured", message: "The AI assistant has no model configured." },
       { status: 503 }
@@ -153,24 +154,43 @@ export async function POST(request: Request) {
         started = true;
       };
 
-      try {
-        const result = streamText({
-          model,
-          instructions: assistantInstructions(),
-          messages: history,
-          tools: createAssistantTools(sid),
-          stopWhen: isStepCount(6),
-          maxOutputTokens: 900,
-        });
+      let lastError: unknown = null;
 
-        for await (const part of result.fullStream) {
-          if (part.type === "error") throw part.error;
-          if (part.type !== "text-delta" || !part.text) continue;
-          textStart();
-          writer.write({ type: "text-delta", id: blockId, delta: part.text });
-          wroteText = true;
+      try {
+        // Try the configured model first, then a known-good default: a typo'd
+        // or unavailable model id must not cost the customer their answer.
+        for (const candidate of chain) {
+          try {
+            const result = streamText({
+              model: candidate.model,
+              instructions: assistantInstructions(),
+              messages: history,
+              tools: createAssistantTools(sid),
+              stopWhen: isStepCount(6),
+              maxOutputTokens: 900,
+            });
+
+            for await (const part of result.fullStream) {
+              if (part.type === "error") throw part.error;
+              if (part.type !== "text-delta" || !part.text) continue;
+              textStart();
+              writer.write({ type: "text-delta", id: blockId, delta: part.text });
+              wroteText = true;
+            }
+
+            lastError = null;
+            break;
+          } catch (error) {
+            lastError = error;
+            if (wroteText) throw error;
+            console.error(
+              `[assistant] model "${candidate.id}" failed:`,
+              error instanceof Error ? error.message : error
+            );
+          }
         }
 
+        if (lastError) throw lastError;
         if (started) writer.write({ type: "text-end", id: blockId });
       } catch (error) {
         console.error(
@@ -195,9 +215,10 @@ export async function POST(request: Request) {
           return;
         }
 
+        const reason = providerErrorReason(error);
         const note = /[\u0980-\u09FF]/.test(question)
-          ? "নোট: AI মডেলের সাথে সংযোগ করা যায়নি, তাই আপনার নিজের রেকর্ড থেকে সরাসরি উত্তর দেওয়া হলো।"
-          : "Note: the AI model could not be reached, so this answer came directly from your own records.";
+          ? `নোট: AI মডেলের সাথে সংযোগ করা যায়নি${reason ? ` (${reason})` : ""}, তাই আপনার নিজের রেকর্ড থেকে সরাসরি উত্তর দেওয়া হলো।`
+          : `Note: the AI model could not be reached${reason ? ` (${reason})` : ""}, so this answer came directly from your own records.`;
         const answer = await buildRecordsAnswer(sid, question, { note }).catch(() => "");
         const fallback = answer || note;
 

@@ -62,13 +62,53 @@ export function assistantConfig(): {
   return { configured: envKey().length > 0, mockMode: false, model, endpoint };
 }
 
-/** The chat model, or `null` when no provider key is configured. */
-export function assistantModel(): LanguageModel | null {
+const DEFAULT_MODEL_ID = "gpt-4o-mini";
+
+/**
+ * Models to try, in order: the configured `AI_MODEL` first, then a known-good
+ * default for the endpoint. A typo'd / unavailable model id (`AI_MODEL=GPT-6`)
+ * therefore still answers instead of failing the whole request.
+ */
+export function assistantModelChain(): { id: string; model: LanguageModel }[] {
   const apiKey = envKey();
-  if (!apiKey) return null;
+  if (!apiKey) return [];
   const baseUrl = envBaseUrl();
   const provider = createOpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
-  return provider(envModelId(baseUrl));
+  const configured = envModelId(baseUrl);
+  const chain = [{ id: configured, model: provider(configured) }];
+  const fallbackId = baseUrl.includes("deepseek") ? "deepseek-chat" : DEFAULT_MODEL_ID;
+  if (configured !== fallbackId) chain.push({ id: fallbackId, model: provider(fallbackId) });
+  return chain;
+}
+
+/** The chat model, or `null` when no provider key is configured. */
+export function assistantModel(): LanguageModel | null {
+  return assistantModelChain()[0]?.model ?? null;
+}
+
+/**
+ * Short, key-free digest of a provider failure for the customer-facing note
+ * (status code + provider message), e.g. `401 · Incorrect API key provided`.
+ */
+export function providerErrorReason(error: unknown): string {
+  const shape = (error ?? {}) as { statusCode?: unknown; responseBody?: unknown; message?: unknown };
+  const status = typeof shape.statusCode === "number" ? shape.statusCode : null;
+  let detail = "";
+  if (typeof shape.responseBody === "string") {
+    try {
+      const parsed = JSON.parse(shape.responseBody) as { error?: { message?: unknown; code?: unknown } };
+      detail = String(parsed.error?.message || parsed.error?.code || "");
+    } catch {
+      detail = shape.responseBody;
+    }
+  }
+  if (!detail && typeof shape.message === "string") detail = shape.message;
+  detail = detail
+    .replace(/\b(at|sk|sk-or-v1|sk-ant)-[A-Za-z0-9_-]{6,}/g, "$1-***")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return [status ? String(status) : "", detail].filter(Boolean).join(" · ");
 }
 
 /**

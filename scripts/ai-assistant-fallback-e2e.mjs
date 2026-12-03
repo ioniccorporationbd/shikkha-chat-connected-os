@@ -153,8 +153,11 @@ try {
       FRAPPE_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
       NEXT_PUBLIC_FRAPPE_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
       // Deliberately broken provider config: no AI_MOCK, bogus key, default base URL.
-      AI_API_KEY: "sk-invalid-key-for-e2e",
-      AI_BASE_URL: "http://127.0.0.1:9/v1",
+      // Overridable so the same suite can be run with the exact env of a
+      // reported failure (E2E_AI_KEY / E2E_AI_BASE_URL / E2E_AI_MODEL).
+      AI_API_KEY: process.env.E2E_AI_KEY || "sk-invalid-key-for-e2e",
+      AI_BASE_URL: process.env.E2E_AI_BASE_URL || "http://127.0.0.1:9/v1",
+      ...(process.env.E2E_AI_MODEL ? { AI_MODEL: process.env.E2E_AI_MODEL } : {}),
     },
     LOG
   );
@@ -251,6 +254,12 @@ try {
 
   const transcript = await page.evaluate(() => document.body.innerText);
   assert(/সংযোগ করা যায়নি|could not be reached/i.test(transcript), "fallback note explains the model was unreachable");
+  if (process.env.E2E_EXPECT_REASON) {
+    assert(
+      new RegExp(process.env.E2E_EXPECT_REASON, "i").test(transcript),
+      `fallback note carries the provider reason (${process.env.E2E_EXPECT_REASON})`
+    );
+  }
   assert(/টিকেট|tickets/i.test(transcript), "fallback answer still covers tickets");
   assert(/HD-2026-|SC-/.test(transcript), "fallback answer quotes a real ticket id from this customer");
   assert(/ACC-PAY-/.test(transcript), "fallback answer quotes a real payment entry id");
