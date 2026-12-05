@@ -117,6 +117,18 @@ export const CLIENT_SALES_ORDER_PATH = `${CLIENT_DASHBOARD_PATH}/sales-order`;
 export const CLIENT_ASSISTANT_PATH = `${CLIENT_DASHBOARD_PATH}/assistant`;
 
 /**
+ * Staff-facing AI Assistant (`/userDashboard/assistant`).
+ *
+ * It sits directly below the staff "Proposal" link in the rail and renders
+ * inside the same dashboard shell. Every answer is produced server-side from
+ * the signed-in employee's OWN records (leads, customers, attendance, expense
+ * claims, payment entries, journal entries, proposals) through the session
+ * `sid` — the browser never sends a user identity, and the chat endpoint
+ * refuses to run without a live session.
+ */
+export const STAFF_ASSISTANT_PATH = `${STAFF_DASHBOARD_PATH}/assistant`;
+
+/**
  * Public, login-free support centre. Unlike the dashboard routes these live at
  * the site root (not under a dashboard shell) and are reachable by guests,
  * customers, employees and system users alike — `proxy.ts` deliberately does

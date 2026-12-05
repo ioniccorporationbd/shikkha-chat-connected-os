@@ -1,0 +1,446 @@
+/**
+ * Read-only data access for the STAFF AI Assistant (`/userDashboard/assistant`).
+ *
+ * Same contract as `data.ts` on the customer side: every reader takes the
+ * caller's own `sid`, calls the same whitelisted / core methods the User
+ * dashboard pages already use, and returns a compact `AssistantDataResult<T>`
+ * so one failed section never blocks the rest of the answer.
+ *
+ * Scoping:
+ *  - leads / customers / attendance / expense claims → the site's own
+ *    whitelisted methods, which scope to the session user (employee link).
+ *  - payments / journal entries / proposals → `frappe.client.get_list` with
+ *    `owner == <signed-in user>`, exactly like the staff history panels, so
+ *    the rows are the documents THIS employee created and may Read.
+ *
+ * Nothing here accepts a user identity from the browser.
+ */
+import "server-only";
+
+import { callFrappe } from "@/lib/api/frappe";
+import { type AssistantDataResult, formatMoney } from "@/lib/assistant/data";
+
+export type StaffRow = Record<string, unknown>;
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
+}
+
+function num(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function clip(value: string, max: number): string {
+  const text = value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function failureMessage(message: string): string {
+  return message || "The ERP did not answer this request.";
+}
+
+export interface StaffOverview {
+  name: string;
+  email: string;
+  roles: string[];
+  stats: { label: string; value: string }[];
+  lastActivity: string;
+}
+
+export interface StaffLead {
+  id: string;
+  name: string;
+  organization: string;
+  status: string;
+  source: string;
+  mobile: string;
+  email: string;
+  created: string;
+}
+
+export interface StaffCustomer {
+  id: string;
+  name: string;
+  mobile: string;
+  email: string;
+  created: string;
+}
+
+export interface StaffAttendance {
+  linked: boolean;
+  employeeName: string;
+  state: string;
+  checkedIn: boolean;
+  lastIn: string;
+  lastOut: string;
+}
+
+export interface StaffClaim {
+  id: string;
+  date: string;
+  status: string;
+  currency: string;
+  amount: number;
+  docstatus: number;
+  remark: string;
+}
+
+export interface StaffPayment {
+  id: string;
+  date: string;
+  amount: number;
+  currency: string;
+  status: string;
+  mode: string;
+  party: string;
+  docstatus: number;
+}
+
+export interface StaffJournalEntry {
+  id: string;
+  date: string;
+  voucherType: string;
+  title: string;
+  amount: number;
+  docstatus: number;
+}
+
+export interface StaffProposal {
+  id: string;
+  date: string;
+  amount: number;
+  currency: string;
+  status: string;
+  customer: string;
+  docstatus: number;
+}
+
+/** `frappe.auth.get_logged_user` — the owner the staff history panels filter by. */
+async function loggedUser(sid: string): Promise<AssistantDataResult<string>> {
+  const result = await callFrappe<unknown>("frappe.auth.get_logged_user", { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const user = typeof result.data === "string" ? result.data : "";
+  if (!user || user === "Guest") {
+    return { ok: false, reason: "not_signed_in", message: "Please sign in." };
+  }
+  return { ok: true, data: user };
+}
+
+/** `frappe.client.get_list` with the same param encoding the dashboard proxies use. */
+async function coreList(
+  sid: string,
+  doctype: string,
+  fields: string[],
+  filters: unknown[],
+  orderBy: string,
+  limit: number
+): Promise<AssistantDataResult<StaffRow[]>> {
+  const params = new URLSearchParams();
+  params.set("doctype", doctype);
+  params.set("fields", JSON.stringify(fields));
+  if (filters.length) params.set("filters", JSON.stringify(filters));
+  if (orderBy) params.set("order_by", orderBy);
+  params.set("limit_page_length", String(Math.max(1, limit)));
+
+  const result = await callFrappe<unknown>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? (result.data as StaffRow[]) : [];
+  return { ok: true, data: rows };
+}
+
+/**
+ * The signed-in employee's overview — the same `dashboard.overview` payload the
+ * `/userDashboard` page renders. Unlike the client reader this KEEPS the
+ * site-scope stats: desk users are allowed to see them, and they are the
+ * "user information" the staff dashboard itself shows.
+ */
+export async function fetchStaffOverview(sid: string): Promise<AssistantDataResult<StaffOverview>> {
+  const result = await callFrappe<{ user?: StaffRow; stats?: StaffRow[]; activity?: StaffRow[] }>(
+    "shikkha_os.api.v1.dashboard.overview",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const user = (result.data?.user ?? {}) as StaffRow;
+  const stats = (Array.isArray(result.data?.stats) ? result.data.stats : [])
+    .slice(0, 8)
+    .map((row) => ({ label: clip(str(row.label), 48), value: clip(str(row.value), 48) }))
+    .filter((row) => row.label);
+  const roles = Array.isArray(user.roles) ? user.roles.map((role) => str(role)).filter(Boolean) : [];
+  const activity = Array.isArray(result.data?.activity) ? result.data.activity : [];
+  const lastLogin = activity.find((row) => str(row.event) === "login_success");
+
+  return {
+    ok: true,
+    data: {
+      name: clip(str(user.full_name) || str(user.name) || "User", 80),
+      email: clip(str(user.email) || str(user.name), 120),
+      roles,
+      stats,
+      lastActivity: str(lastLogin?.creation),
+    },
+  };
+}
+
+/** Leads (`/userDashboard/leads` — `leads.list_leads`, permission-scoped). */
+export async function fetchMyStaffLeads(sid: string, limit = 8): Promise<AssistantDataResult<StaffLead[]>> {
+  const pageSize = Math.min(Math.max(limit, 1), 20);
+  const result = await callFrappe<{ leads?: StaffRow[]; has_more?: boolean }>(
+    `shikkha_os.api.v1.leads.list_leads?limit=${pageSize}`,
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data?.leads) ? result.data.leads : [];
+  const leads = rows.slice(0, limit).map((row): StaffLead => {
+    return {
+      id: str(row.name),
+      name: clip(str(row.lead_name), 80),
+      organization: clip(str(row.organization), 80),
+      status: str(row.status),
+      source: str(row.source),
+      mobile: str(row.mobile),
+      email: str(row.email),
+      created: str(row.created),
+    };
+  });
+  return { ok: true, data: leads };
+}
+
+/** Customers this user created (`/userDashboard/create-customer` — `customer.list_mine`). */
+export async function fetchMyStaffCustomers(sid: string, limit = 8): Promise<AssistantDataResult<StaffCustomer[]>> {
+  const result = await callFrappe<{ customers?: StaffRow[] }>(
+    "shikkha_os.api.v1.customer.list_mine",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data?.customers) ? result.data.customers : [];
+  const customers = rows.slice(0, limit).map((row): StaffCustomer => {
+    return {
+      id: str(row.name),
+      name: clip(str(row.customer_name) || str(row.name), 80),
+      mobile: str(row.mobile_no),
+      email: str(row.email_id),
+      created: str(row.creation),
+    };
+  });
+  return { ok: true, data: customers };
+}
+
+/** Check-in / check-out state (`/userDashboard/check-in-out` — `checkin.status`). */
+export async function fetchMyAttendance(sid: string): Promise<AssistantDataResult<StaffAttendance>> {
+  const result = await callFrappe<StaffRow>("shikkha_os.api.v1.checkin.status", { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403) return { ok: false, reason: "not_linked", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const data = (result.data ?? {}) as StaffRow;
+  if (data.linked === false) {
+    return { ok: false, reason: "not_linked", message: "No Employee is linked to this account." };
+  }
+
+  const employee = (data.employee ?? {}) as StaffRow;
+  const lastIn = (data.last_in ?? null) as StaffRow | null;
+  const lastOut = (data.last_out ?? null) as StaffRow | null;
+
+  return {
+    ok: true,
+    data: {
+      linked: true,
+      employeeName: clip(str(employee.employee_name) || str(employee.name), 80),
+      state: str(data.state),
+      checkedIn: Boolean(data.checked_in),
+      lastIn: str(lastIn?.time),
+      lastOut: str(lastOut?.time),
+    },
+  };
+}
+
+/** Expense claims (`/userDashboard/expense-claim` — `expense_claim.list_mine`). */
+export async function fetchMyStaffClaims(sid: string, limit = 8): Promise<AssistantDataResult<StaffClaim[]>> {
+  const result = await callFrappe<{ linked?: boolean; claims?: StaffRow[] }>(
+    "shikkha_os.api.v1.expense_claim.list_mine",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  if (result.data?.linked === false) {
+    return { ok: false, reason: "not_linked", message: "No Employee is linked to this account." };
+  }
+
+  const rows = Array.isArray(result.data?.claims) ? result.data.claims : [];
+  const claims = rows.slice(0, limit).map((row): StaffClaim => {
+    return {
+      id: str(row.name),
+      date: str(row.posting_date),
+      status: str(row.display_status) || str(row.status),
+      currency: str(row.currency) || "BDT",
+      amount: num(row.grand_total) || num(row.total_claimed_amount),
+      docstatus: num(row.docstatus),
+      remark: clip(str(row.remark), 160),
+    };
+  });
+  return { ok: true, data: claims };
+}
+
+/** Payment Entries created by this user (`/userDashboard/payment-entry`). */
+export async function fetchMyStaffPayments(sid: string, limit = 8): Promise<AssistantDataResult<StaffPayment[]>> {
+  const user = await loggedUser(sid);
+  if (!user.ok) return user;
+
+  const fields = [
+    "name",
+    "posting_date",
+    "party_type",
+    "party_name",
+    "paid_amount",
+    "received_amount",
+    "paid_from_account_currency",
+    "mode_of_payment",
+    "status",
+    "docstatus",
+    "creation",
+  ];
+  const rows = await coreList(
+    sid,
+    "Payment Entry",
+    fields,
+    [["owner", "=", user.data]],
+    "posting_date desc, creation desc",
+    limit
+  );
+  if (!rows.ok) return rows;
+
+  const payments = rows.data
+    .filter((row) => num(row.docstatus) !== 2)
+    .slice(0, limit)
+    .map((row): StaffPayment => {
+      return {
+        id: str(row.name),
+        date: str(row.posting_date),
+        amount: num(row.paid_amount) || num(row.received_amount),
+        currency: str(row.paid_from_account_currency) || "BDT",
+        status: str(row.status),
+        mode: str(row.mode_of_payment),
+        party: clip(str(row.party_name), 80),
+        docstatus: num(row.docstatus),
+      };
+    });
+  return { ok: true, data: payments };
+}
+
+/** Journal Entries created by this user (`/userDashboard/journal-entry`). */
+export async function fetchMyStaffJournalEntries(
+  sid: string,
+  limit = 8
+): Promise<AssistantDataResult<StaffJournalEntry[]>> {
+  const user = await loggedUser(sid);
+  if (!user.ok) return user;
+
+  const fields = [
+    "name",
+    "posting_date",
+    "voucher_type",
+    "title",
+    "total_debit",
+    "total_credit",
+    "docstatus",
+    "creation",
+  ];
+  const rows = await coreList(
+    sid,
+    "Journal Entry",
+    fields,
+    [["owner", "=", user.data]],
+    "posting_date desc, creation desc",
+    limit
+  );
+  if (!rows.ok) return rows;
+
+  const entries = rows.data
+    .filter((row) => num(row.docstatus) !== 2)
+    .slice(0, limit)
+    .map((row): StaffJournalEntry => {
+      return {
+        id: str(row.name),
+        date: str(row.posting_date),
+        voucherType: str(row.voucher_type),
+        title: clip(str(row.title), 120),
+        amount: num(row.total_debit) || num(row.total_credit),
+        docstatus: num(row.docstatus),
+      };
+    });
+  return { ok: true, data: entries };
+}
+
+/** Sales Orders (Proposal) created by this user (`/userDashboard/sales-order`). */
+export async function fetchMyStaffProposals(sid: string, limit = 8): Promise<AssistantDataResult<StaffProposal[]>> {
+  const user = await loggedUser(sid);
+  if (!user.ok) return user;
+
+  const fields = [
+    "name",
+    "customer",
+    "customer_name",
+    "transaction_date",
+    "grand_total",
+    "currency",
+    "status",
+    "docstatus",
+    "creation",
+  ];
+  const rows = await coreList(
+    sid,
+    "Sales Order",
+    fields,
+    [["owner", "=", user.data]],
+    "transaction_date desc, creation desc",
+    limit
+  );
+  if (!rows.ok) return rows;
+
+  const proposals = rows.data
+    .filter((row) => num(row.docstatus) !== 2)
+    .slice(0, limit)
+    .map((row): StaffProposal => {
+      return {
+        id: str(row.name),
+        date: str(row.transaction_date),
+        amount: num(row.grand_total),
+        currency: str(row.currency) || "BDT",
+        status: str(row.status),
+        customer: clip(str(row.customer_name) || str(row.customer), 80),
+        docstatus: num(row.docstatus),
+      };
+    });
+  return { ok: true, data: proposals };
+}
+
+export { formatMoney };
