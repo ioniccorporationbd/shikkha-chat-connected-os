@@ -55,6 +55,39 @@ const serverMessages = (message, title = "") =>
 const MOCK_SALES_ORDERS = new Map();
 let MOCK_SALES_ORDER_SEQ = 0;
 
+// The staff AI Assistant reads proposals with `owner == <user>` filters (like
+// the history panels). These two rows answer ONLY that owner-filtered read, so
+// the plain history table starts empty and the sales-order E2E flow is
+// unaffected.
+const STAFF_ASSISTANT_PROPOSAL_SEED = [
+  {
+    name: "SAL-ORD-2026-00003",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    transaction_date: "2026-11-26",
+    delivery_date: "2026-12-02",
+    grand_total: 3000,
+    currency: "BDT",
+    status: "Draft",
+    docstatus: 0,
+    company: "MSL",
+    creation: "2026-11-26 10:15:00",
+  },
+  {
+    name: "SAL-ORD-2026-00002",
+    customer: "CUST-0001",
+    customer_name: "Nusrat Jahan",
+    transaction_date: "2026-11-20",
+    delivery_date: "2026-11-27",
+    grand_total: 4200,
+    currency: "BDT",
+    status: "Delivered and Paid",
+    docstatus: 1,
+    company: "MSL",
+    creation: "2026-11-20 12:40:00",
+  },
+];
+
 function failure(response, status, excType, message, title) {
   const body = JSON.stringify({
     exc_type: excType,
@@ -6150,7 +6183,13 @@ const server = createServer(async (request, response) => {
     if (dt === "Sales Order") {
       // Right-side history table on /userDashboard/sales-order — every order
       // the E2E run created through the mock insert/submit handlers.
-      const rows = [...MOCK_SALES_ORDERS.values()].map((doc) => ({
+      const ownerFiltered = (url.searchParams.get("filters") || "").includes('"owner"');
+      const docs = [...MOCK_SALES_ORDERS.values()];
+      if (ownerFiltered) {
+        const known = new Set(docs.map((doc) => doc.name));
+        for (const seed of STAFF_ASSISTANT_PROPOSAL_SEED) if (!known.has(seed.name)) docs.push(seed);
+      }
+      const rows = docs.map((doc) => ({
         name: doc.name,
         customer: doc.customer || "",
         customer_name: doc.customer_name || doc.customer || "",
@@ -6164,6 +6203,38 @@ const server = createServer(async (request, response) => {
         creation: doc.creation || `${doc.transaction_date || ""} 10:00:00`,
       }));
       ok(response, rows);
+      return;
+    }
+    if (dt === "Journal Entry") {
+      // Only the owner-filtered read (the staff AI Assistant) gets rows; the
+      // journal-entry panel's own unfiltered read keeps its previous empty
+      // behaviour so existing E2E expectations are untouched.
+      if (!(url.searchParams.get("filters") || "").includes('"owner"')) {
+        ok(response, []);
+        return;
+      }
+      ok(response, [
+        {
+          name: "ACC-JV-2026-00031",
+          posting_date: "2026-11-27",
+          voucher_type: "Journal Entry",
+          title: "Office supplies adjustment",
+          total_debit: 2500,
+          total_credit: 2500,
+          docstatus: 1,
+          creation: "2026-11-27 11:20:00",
+        },
+        {
+          name: "ACC-JV-2026-00032",
+          posting_date: "2026-11-28",
+          voucher_type: "Journal Entry",
+          title: "Advance adjustment",
+          total_debit: 1200,
+          total_credit: 1200,
+          docstatus: 0,
+          creation: "2026-11-28 09:05:00",
+        },
+      ]);
       return;
     }
 

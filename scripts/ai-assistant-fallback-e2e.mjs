@@ -268,6 +268,22 @@ try {
     () => [...document.querySelectorAll("article, li, div")].filter((el) => el.className && String(el.className).includes("whitespace-pre-wrap")).length
   );
   assert(bubbles >= 1, "assistant bubble rendered (no empty answer)");
+  assert(/সারসংক্ষেপ|Overview/i.test(transcript), "fallback answer opens with the account overview section");
+
+  // The fallback is an incident: the panel must log it (browser console) and
+  // forward it to the ERP Error Log via /api/log/client-error → client_log.report.
+  const logged = await fetch(`http://127.0.0.1:${MOCK_PORT}/__mock/client-log`).then((res) => res.json());
+  const fallbackEntry = (logged.entries || []).find((entry) =>
+    String(entry.scope || "").startsWith("client-assistant:fallback")
+  );
+  assert(Boolean(fallbackEntry), "fallback answer was reported to the ERP Error Log");
+  if (fallbackEntry) {
+    assert(
+      /সংযোগ|connect|could not/i.test(String(fallbackEntry.message || "")) ||
+        String(fallbackEntry.detail || "").length > 0,
+      "error-log entry carries the fallback reason"
+    );
+  }
 
   await page.screenshot({ path: SHOT, fullPage: false });
   console.log(`  ✓ screenshot → ${SHOT}`);
@@ -308,7 +324,7 @@ try {
   assert(pageErrors.length === 0, `no page errors (${pageErrors.join(" | ") || "none"})`);
 
   const relevantErrors = consoleErrors.filter(
-    (text) => !/favicon|Failed to load resource.*404/i.test(text)
+    (text) => !/favicon|Failed to load resource.*404/i.test(text) && !/client-assistant:fallback/i.test(text)
   );
   assert(relevantErrors.length === 0, `no console errors (${relevantErrors.join(" | ") || "none"})`);
 

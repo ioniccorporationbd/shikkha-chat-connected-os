@@ -200,6 +200,51 @@ export async function fetchMyPayments(sid: string, limit = 20): Promise<Assistan
   return { ok: true, data: payments };
 }
 
+export interface AssistantOverview {
+  name: string;
+  roles: string[];
+  stats: { label: string; value: string }[];
+  lastActivity: string;
+}
+
+/**
+ * The signed-in customer's own overview — the same `dashboard.overview` payload
+ * the `/clientDashboard` and `/clientDashboard/service-build` pages render.
+ * Personal figures only (the ERP scopes site-wide stats to desk users).
+ */
+export async function fetchMyOverview(sid: string): Promise<AssistantDataResult<AssistantOverview>> {
+  const result = await callFrappe<{ user?: Row; stats?: Row[]; activity?: Row[] }>(
+    "shikkha_os.api.v1.dashboard.overview",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const user = (result.data?.user ?? {}) as Row;
+  const stats = (Array.isArray(result.data?.stats) ? result.data.stats : [])
+    .filter((row) => str(row.scope) !== "site")
+    .slice(0, 6)
+    .map((row) => ({ label: clip(str(row.label), 40), value: clip(str(row.value), 40) }))
+    .filter((row) => row.label);
+
+  const roles = Array.isArray(user.roles) ? user.roles.map((role) => str(role)).filter(Boolean) : [];
+  const activity = Array.isArray(result.data?.activity) ? result.data.activity : [];
+  const lastLogin = activity.find((row) => str(row.event) === "login_success");
+
+  return {
+    ok: true,
+    data: {
+      name: clip(str(user.full_name) || str(user.name) || "Customer", 80),
+      roles,
+      stats,
+      lastActivity: str(lastLogin?.creation),
+    },
+  };
+}
+
 export async function fetchMyProposals(sid: string, limit = 20): Promise<AssistantDataResult<AssistantProposal[]>> {
   // `list_mine` is GET-only on the ERP (require_method("GET")).
   const result = await callFrappe<{ linked?: boolean; orders?: Row[] }>(
