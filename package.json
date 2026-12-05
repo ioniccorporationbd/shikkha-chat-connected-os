@@ -12,6 +12,7 @@
     "check:erp": "node scripts/check-erp.mjs"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.133",
     "@ai-sdk/openai": "^4.0.128",
     "@ai-sdk/react": "^4.0.193",
     "@tanstack/react-query": "^5.103.0",

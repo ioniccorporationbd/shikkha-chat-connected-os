@@ -20,7 +20,13 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
 
-type AssistantStatus = { configured: boolean; mockMode: boolean; model: string; endpoint?: string } | null;
+type AssistantStatus = {
+  configured: boolean;
+  mockMode: boolean;
+  model: string;
+  endpoint?: string;
+  provider?: string;
+} | null;
 
 function textOf(message: UIMessage): string {
   return (message.parts ?? [])
@@ -116,7 +122,14 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       reportClientError({
         scope: "client-assistant:fallback",
         message: `Assistant answered from records — ${reason || "model unavailable"}`,
-        detail: { marker, reason, messageId: message.id, model: status?.model ?? "", endpoint: status?.endpoint ?? "" },
+        detail: {
+          marker,
+          reason,
+          messageId: message.id,
+          model: status?.model ?? "",
+          endpoint: status?.endpoint ?? "",
+          provider: status?.provider ?? "",
+        },
       });
     }
   }, [messages, status]);
@@ -133,6 +146,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           mockMode?: boolean;
           model?: string;
           endpoint?: string;
+          provider?: string;
         };
         if (!cancelled) {
           setStatus({
@@ -140,6 +154,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             mockMode: Boolean(payload.mockMode),
             model: String(payload.model || ""),
             endpoint: String(payload.endpoint || ""),
+            provider: String(payload.provider || ""),
           });
         }
       } catch (probeError) {
@@ -221,6 +236,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         {status && !status.mockMode && status.model ? (
           <p className="mt-1 text-[10.5px] text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)]">
             {copy.modelLabel}: <span className="font-medium">{status.model}</span>
+            {status.provider && !status.mockMode ? <span> · {status.provider}</span> : null}
             {status.endpoint ? <span> · {status.endpoint}</span> : null}
           </p>
         ) : null}
