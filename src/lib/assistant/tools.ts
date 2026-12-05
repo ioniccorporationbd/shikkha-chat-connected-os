@@ -13,6 +13,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import {
+  fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyTickets,
@@ -22,6 +23,22 @@ import {
 
 export function createAssistantTools(sid: string) {
   return {
+    getMyOverview: tool({
+      description:
+        "The customer's own account overview (the /clientDashboard + service-build payload): profile name, roles, personal figures (sign-ins, sessions) and the latest successful sign-in. Use it for general 'my account / overview / service build' questions.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await fetchMyOverview(sid);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          name: result.data.name,
+          roles: result.data.roles,
+          stats: result.data.stats,
+          last_sign_in: result.data.lastActivity || undefined,
+        };
+      },
+    }),
+
     getMyTickets: tool({
       description:
         "List the help-desk tickets opened by this customer (ticket id, subject, status, priority, last message). Use it whenever the question is about support tickets, complaints or issue status.",

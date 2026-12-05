@@ -17,6 +17,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 
 import {
+  fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyTickets,
@@ -192,7 +193,8 @@ export async function buildRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [tickets, payments, proposals] = await Promise.all([
+  const [overview, tickets, payments, proposals] = await Promise.all([
+    fetchMyOverview(sid),
     fetchMyTickets(sid, 5),
     fetchMyPayments(sid, 5),
     fetchMyProposals(sid, 5),
@@ -204,6 +206,14 @@ export async function buildRecordsAnswer(
 
   if (bangla) {
     lines.push("আপনার একাউন্টের তথ্য থেকে সংক্ষিপ্ত উত্তর:");
+    if (overview.ok) {
+      lines.push("", `সারসংক্ষেপ — ${overview.data.name}`);
+      for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);
+      if (overview.data.roles.length) lines.push(`- ভূমিকা: ${overview.data.roles.join(", ")}`);
+      if (overview.data.lastActivity) lines.push(`- সর্বশেষ সফল লগইন: ${overview.data.lastActivity}`);
+    } else {
+      lines.push("", `সারসংক্ষেপ: এখনই তথ্য আনা যায়নি (${clipReason(overview.message)})।`);
+    }
     if (tickets.ok) {
       lines.push("", `টিকেট (${tickets.data.length})`);
       if (!tickets.data.length) lines.push("- এখনো কোনো টিকেট নেই।");
@@ -249,6 +259,14 @@ export async function buildRecordsAnswer(
   }
 
   lines.push("Here is a short summary from your account records:");
+  if (overview.ok) {
+    lines.push("", `Overview — ${overview.data.name}`);
+    for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);
+    if (overview.data.roles.length) lines.push(`- Roles: ${overview.data.roles.join(", ")}`);
+    if (overview.data.lastActivity) lines.push(`- Last successful sign-in: ${overview.data.lastActivity}`);
+  } else {
+    lines.push("", `Overview: could not be loaded just now (${clipReason(overview.message)}).`);
+  }
   if (tickets.ok) {
     lines.push("", `Tickets (${tickets.data.length})`);
     if (!tickets.data.length) lines.push("- No tickets yet.");
