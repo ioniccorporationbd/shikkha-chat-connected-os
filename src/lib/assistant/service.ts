@@ -21,6 +21,7 @@ import {
   fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
+  fetchMyServiceBuild,
   fetchMyTickets,
   formatMoney,
   type AssistantDataResult,
@@ -220,6 +221,9 @@ export function assistantInstructions(): string {
     "- Never discuss other customers, internal accounting, employee data, or credentials.",
     "- In this ERP a 'Proposal' is stored as a Sales Order: treat the two words as the same document.",
     "  Use the customer's word ('proposal') in your answer.",
+    "- The customer's 'Service Build' panel lists their Sales Invoices (bills) with status and outstanding",
+    "  amount. For ANY question about service build, invoices, bills or amounts due, use getMyServiceBuild",
+    "  (and getServiceBuildInvoice for one invoice's line items) — never guess an invoice id or amount.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, ৳12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the customer wants an action,",
     "  point them to the relevant panel (Help Desk for tickets, Payments for paying, Proposals for orders).",
@@ -253,11 +257,12 @@ export async function buildRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, tickets, payments, proposals] = await Promise.all([
+  const [overview, tickets, payments, proposals, serviceBuild] = await Promise.all([
     fetchMyOverview(sid),
     fetchMyTickets(sid, 5),
     fetchMyPayments(sid, 5),
     fetchMyProposals(sid, 5),
+    fetchMyServiceBuild(sid, 5),
   ]);
 
   const lines: string[] = [];
@@ -311,6 +316,23 @@ export async function buildRecordsAnswer(
     } else {
       lines.push("", `প্রস্তাবনা: এখনই তথ্য আনা যায়নি (${clipReason(proposals.message)})।`);
     }
+    if (serviceBuild.ok) {
+      const s = serviceBuild.data.summary;
+      lines.push(
+        "",
+        `সার্ভিস বিল / ইনভয়েস (${serviceBuild.data.invoices.length}) — মোট ${formatMoney(s.totalAmount, s.currency)}, বাকি ${formatMoney(s.totalOutstanding, s.currency)}`
+      );
+      if (!serviceBuild.data.invoices.length) lines.push("- এখনো কোনো ইনভয়েস নেই।");
+      for (const inv of serviceBuild.data.invoices) {
+        lines.push(
+          `- ${inv.id} — ${inv.date} — ${formatMoney(inv.amount, inv.currency)} — ${inv.status}${inv.outstanding ? ` — বাকি ${formatMoney(inv.outstanding, inv.currency)}` : ""}${inv.docstatus === 0 ? " (ড্রাফট)" : ""}`
+        );
+      }
+    } else if (mismatch(serviceBuild)) {
+      lines.push("", "সার্ভিস বিল: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    } else {
+      lines.push("", `সার্ভিস বিল: এখনই তথ্য আনা যায়নি (${clipReason(serviceBuild.message)})।`);
+    }
     // The demo marker only belongs to the AI_MOCK path; a live run that fell
     // back to records shows the explanatory note instead.
     if (options.note) lines.push("", options.note);
@@ -363,6 +385,23 @@ export async function buildRecordsAnswer(
     lines.push("", "Proposals: no Customer profile is linked to this account.");
   } else {
     lines.push("", `Proposals: could not be loaded just now (${clipReason(proposals.message)}).`);
+  }
+  if (serviceBuild.ok) {
+    const s = serviceBuild.data.summary;
+    lines.push(
+      "",
+      `Service Build invoices (${serviceBuild.data.invoices.length}) — billed ${formatMoney(s.totalAmount, s.currency)}, outstanding ${formatMoney(s.totalOutstanding, s.currency)}`
+    );
+    if (!serviceBuild.data.invoices.length) lines.push("- No invoices yet.");
+    for (const inv of serviceBuild.data.invoices) {
+      lines.push(
+        `- ${inv.id} — ${inv.date} — ${formatMoney(inv.amount, inv.currency)} — ${inv.status}${inv.outstanding ? ` — outstanding ${formatMoney(inv.outstanding, inv.currency)}` : ""}${inv.docstatus === 0 ? " (draft)" : ""}`
+      );
+    }
+  } else if (mismatch(serviceBuild)) {
+    lines.push("", "Service Build: no Customer profile is linked to this account.");
+  } else {
+    lines.push("", `Service Build: could not be loaded just now (${clipReason(serviceBuild.message)}).`);
   }
   if (options.note) lines.push("", options.note);
   else lines.push("", "(Demo mode: this answer was built from your records without a model.)");

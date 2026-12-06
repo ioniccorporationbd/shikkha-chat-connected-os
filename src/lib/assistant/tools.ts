@@ -16,7 +16,9 @@ import {
   fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
+  fetchMyServiceBuild,
   fetchMyTickets,
+  fetchServiceBuildInvoice,
   fetchTicketThread,
   formatMoney,
 } from "@/lib/assistant/data";
@@ -122,6 +124,73 @@ export function createAssistantTools(sid: string) {
             amount: formatMoney(row.amount, row.currency),
             status: row.status,
             draft: row.docstatus === 0,
+          })),
+        };
+      },
+    }),
+    getMyServiceBuild: tool({
+      description:
+        "List this customer's Service Build invoices — exactly what the /clientDashboard/service-build panel shows (ERP Sales Invoices): id, date, due date, status, amount, outstanding, project, reference, plus a summary (count, total billed, total outstanding, this month). Use it for ANY question about invoices, bills, service build, amounts due, or an invoice's payment status.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(30).optional().describe("How many invoices to return (default 10)."),
+      }),
+      execute: async ({ limit }) => {
+        const result = await fetchMyServiceBuild(sid, limit ?? 10);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const { summary } = result.data;
+        return {
+          customer: result.data.customer || undefined,
+          count: result.data.invoices.length,
+          summary: {
+            total_invoices: summary.total,
+            total_billed: formatMoney(summary.totalAmount, summary.currency),
+            total_outstanding: formatMoney(summary.totalOutstanding, summary.currency),
+            this_month_count: summary.thisMonthCount,
+            this_month_billed: formatMoney(summary.thisMonthAmount, summary.currency),
+            latest_invoice_date: summary.latestInvoiceDate || undefined,
+          },
+          invoices: result.data.invoices.map((inv) => ({
+            id: inv.id,
+            date: inv.date,
+            due_date: inv.dueDate || undefined,
+            status: inv.status,
+            amount: formatMoney(inv.amount, inv.currency),
+            outstanding: inv.outstanding ? formatMoney(inv.outstanding, inv.currency) : undefined,
+            project: inv.project || undefined,
+            reference: inv.reference || undefined,
+            is_return: inv.isReturn || undefined,
+            draft: inv.docstatus === 0,
+          })),
+        };
+      },
+    }),
+
+    getServiceBuildInvoice: tool({
+      description:
+        "Read ONE Service Build invoice (Sales Invoice) by id, including the billed line items. Use it after getMyServiceBuild returns an invoice id and the customer asks what was billed, the line items, or the exact amount on that invoice.",
+      inputSchema: z.object({
+        invoiceId: z.string().min(1).describe("The invoice id exactly as returned by getMyServiceBuild."),
+      }),
+      execute: async ({ invoiceId }) => {
+        const result = await fetchServiceBuildInvoice(sid, invoiceId);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const inv = result.data;
+        return {
+          id: inv.id,
+          date: inv.date,
+          due_date: inv.dueDate || undefined,
+          status: inv.status,
+          amount: formatMoney(inv.amount, inv.currency),
+          outstanding: inv.outstanding ? formatMoney(inv.outstanding, inv.currency) : undefined,
+          project: inv.project || undefined,
+          reference: inv.reference || undefined,
+          remark: inv.remark || undefined,
+          items: inv.items.map((it) => ({
+            item: it.item,
+            description: it.description || undefined,
+            qty: it.qty,
+            rate: formatMoney(it.rate, inv.currency),
+            amount: formatMoney(it.amount, inv.currency),
           })),
         };
       },

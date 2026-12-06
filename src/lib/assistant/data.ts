@@ -50,6 +50,21 @@ export interface AssistantProposal {
   docstatus: number;
 }
 
+/** One row of the customer's Service Build (Sales Invoice) history. */
+export interface AssistantServiceInvoice {
+  id: string;
+  date: string;
+  dueDate: string;
+  status: string;
+  docstatus: number;
+  amount: number;
+  currency: string;
+  outstanding: number;
+  project: string;
+  reference: string;
+  isReturn: boolean;
+}
+
 type Row = Record<string, unknown>;
 
 function str(value: unknown): string {
@@ -277,4 +292,137 @@ export async function fetchMyProposals(sid: string, limit = 20): Promise<Assista
     });
 
   return { ok: true, data: proposals };
+}
+
+export interface AssistantServiceBuild {
+  customer: string;
+  invoices: AssistantServiceInvoice[];
+  summary: {
+    total: number;
+    totalAmount: number;
+    totalOutstanding: number;
+    thisMonthCount: number;
+    thisMonthAmount: number;
+    latestInvoiceDate: string;
+    currency: string;
+  };
+}
+
+function mapServiceInvoice(row: Row): AssistantServiceInvoice {
+  return {
+    id: str(row.name),
+    date: str(row.posting_date),
+    dueDate: str(row.due_date),
+    status: str(row.display_status) || str(row.status),
+    docstatus: num(row.docstatus),
+    amount: num(row.amount) || num(row.grand_total),
+    currency: str(row.currency) || "BDT",
+    outstanding: num(row.effective_outstanding) || num(row.outstanding_amount),
+    project: clip(str(row.project), 60),
+    reference: clip(str(row.po_no), 60),
+    isReturn: Number(row.is_return) === 1,
+  };
+}
+
+/**
+ * The signed-in customer's own Service Build panel data — the SAME
+ * `sales_invoice.list_mine` payload the `/clientDashboard/service-build` page
+ * renders (list + summary). Ownership is enforced on the ERP via the `sid`; the
+ * browser never passes a customer id.
+ */
+export async function fetchMyServiceBuild(
+  sid: string,
+  limit = 10
+): Promise<AssistantDataResult<AssistantServiceBuild>> {
+  const result = await callFrappe<{
+    linked?: boolean;
+    customer?: Row;
+    invoices?: Row[];
+    summary?: Row;
+  }>("shikkha_os.api.v1.sales_invoice.list_mine?language=en", { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  if (result.data?.linked === false) {
+    return { ok: false, reason: "not_linked", message: "No Customer is linked to this account yet." };
+  }
+
+  const rows = Array.isArray(result.data?.invoices) ? result.data.invoices : [];
+  const invoices = rows
+    .filter((row) => Number(row.docstatus) !== 2)
+    .slice(0, limit)
+    .map(mapServiceInvoice);
+
+  const summaryRow = (result.data?.summary ?? {}) as Row;
+  const customerRow = (result.data?.customer ?? {}) as Row;
+
+  return {
+    ok: true,
+    data: {
+      customer: clip(str(customerRow.customer_name) || str(customerRow.name), 80),
+      invoices,
+      summary: {
+        total: num(summaryRow.total),
+        totalAmount: num(summaryRow.total_amount),
+        totalOutstanding: num(summaryRow.total_outstanding),
+        thisMonthCount: num(summaryRow.this_month_count),
+        thisMonthAmount: num(summaryRow.this_month_amount),
+        latestInvoiceDate: str(summaryRow.latest_invoice_date),
+        currency: str(summaryRow.currency) || "BDT",
+      },
+    },
+  };
+}
+
+/** One own Service Build invoice, with its billed line items. */
+export async function fetchServiceBuildInvoice(
+  sid: string,
+  invoiceName: string
+): Promise<
+  AssistantDataResult<
+    AssistantServiceInvoice & {
+      items: { item: string; description: string; qty: number; rate: number; amount: number }[];
+      remark: string;
+    }
+  >
+> {
+  const name = invoiceName.trim().slice(0, 140);
+  if (!name) return { ok: false, reason: "upstream", message: "An invoice id is required." };
+
+  const result = await callFrappe<Row>(
+    `shikkha_os.api.v1.sales_invoice.details?name=${encodeURIComponent(name)}&language=en`,
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.status === 404) {
+      return { ok: false, reason: "not_linked", message: "No invoice with that id, or it is not yours." };
+    }
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const payload = (result.data ?? {}) as Row;
+  const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 30).map((entry) => {
+    const item = entry as Row;
+    return {
+      item: clip(str(item.item_name) || str(item.item_code), 80),
+      description: clip(str(item.description), 140),
+      qty: num(item.qty),
+      rate: num(item.rate),
+      amount: num(item.amount),
+    };
+  });
+
+  return {
+    ok: true,
+    data: {
+      ...mapServiceInvoice(payload),
+      items,
+      remark: clip(str(payload.remark), 200),
+    },
+  };
 }
