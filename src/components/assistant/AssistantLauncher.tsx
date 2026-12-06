@@ -4,16 +4,17 @@
  * Floating "AI Assistant" launcher + WhatsApp-style chat box.
  *
  * Sits fixed at the bottom-right of the home page (`/`) and the client dashboard
- * (`/clientDashboard`) for a signed-in customer. Clicking the launcher opens a
- * WhatsApp-like chat window that talks to the SAME endpoint as the full
- * `/clientDashboard/assistant` panel (`POST /api/assistant/chat`, AI SDK UI
- * message stream, session-`sid` scoped on the server).
+ * (`/clientDashboard`). Clicking the launcher opens a WhatsApp-like chat window
+ * that talks to the SAME endpoint as the full `/clientDashboard/assistant` panel
+ * (`POST /api/assistant/chat`, AI SDK UI message stream, session-`sid` scoped on
+ * the server).
  *
  * It is self-gating and mount-once:
- *   - renders nothing unless the route is exactly `/` or `/clientDashboard`
+ *   - renders only when the route is exactly `/` or `/clientDashboard`
  *     (stays out of the help-desk conversation composer and every form), and
- *   - renders nothing unless the visitor is an authenticated *client* user
- *     (a staff/System User has its own panel at `/userDashboard/assistant`).
+ *   - renders for every visitor on those routes (auth is not required to *see*
+ *     the icon); the chat endpoint still enforces the session server-side, and a
+ *     guest/error response is surfaced to the console + ERP Error Log.
  *
  * No business logic lives here — the answer, its grounding and the model
  * fallback are all server-side. Any client-side failure is reported to the
@@ -27,8 +28,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { useAuthStore } from "@/lib/auth/store";
-import { CLIENT_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
+import { CLIENT_DASHBOARD_PATH } from "@/lib/auth/session";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor } from "@/lib/assistant/messages";
 
@@ -104,22 +104,15 @@ export default function AssistantLauncher() {
   const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
 
-  const status = useAuthStore((state) => state.status);
-  const user = useAuthStore((state) => state.user);
-
-  // /clientDashboard is proxy-guarded (src/proxy.ts redirects guests to /login),
-  // so if this component is rendering on that route at all, the visitor is already
-  // signed in. Render the launcher there UNCONDITIONALLY — do NOT depend on the
-  // client auth-store's `status` ever flipping to "authenticated", because that
-  // hydration timing is exactly what was silently hiding the button. On the public
-  // home page keep it to a signed-in client. Both stay exact-root only so we never
-  // float over the help-desk composer or a form.
+  // Show the fixed "AI assistant" launcher on the public home page (/) and on the
+  // client dashboard. Both are exact-root only, so we never float over the
+  // help-desk composer or a form. Auth is NOT required to *see* the icon; the chat
+  // endpoint still enforces the session server-side, and any error is surfaced to
+  // the console + ERP Error Log.
   const onClientDash =
     pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
-  const onHome =
-    pathname === "/" && status === "authenticated" &&
-    Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
-  const shouldRender = onClientDash || onHome;
+  const onHome = pathname === "/";
+  const shouldRender = onHome || onClientDash;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
