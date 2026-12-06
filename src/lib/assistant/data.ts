@@ -95,7 +95,7 @@ export function formatMoney(amount: number, currency: string): string {
 
 export type AssistantDataResult<T> =
   | { ok: true; data: T }
-  | { ok: false; reason: "not_signed_in" | "upstream" | "not_linked"; message: string };
+  | { ok: false; reason: "not_signed_in" | "upstream" | "not_linked" | "not_found" | "validation"; message: string };
 
 function failureMessage(message: string): string {
   return message || "The ERP did not answer this request.";

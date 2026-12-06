@@ -23,6 +23,7 @@ import {
   fetchMyStaffProposals,
   fetchMyStaffTasks,
   fetchStaffCustomers,
+  fetchStaffLeadDetail,
   fetchStaffOverview,
   formatMoney,
 } from "@/lib/assistant/staff-data";
@@ -66,13 +67,18 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyLeads: tool({
       description:
-        "List leads (the /userDashboard/leads ▸ Leads board): lead id, name, organization, status, source, newest first. Two views match the page tabs: mine=false/omit = 'All Leads', mine=true = 'My Leads' (leads owned by the signed-in employee). Use it for any question about leads or prospects.",
+        "List leads (the /userDashboard/leads ▸ Leads board, which mirrors CRM's /crm/leads/view/list): for each lead returns id, name, organization, status, source, mobile, email, owner and created date. Two views match the page tabs: mine=false/omit = 'All Leads', mine=true = 'My Leads' (leads owned by the signed-in employee). Pass search to match a name/organization/mobile, or status to filter (e.g. 'Qualified', 'Lead', 'Converted'). Use it for any question about leads, prospects, their contact info or lead counts.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(20).optional().describe("How many leads to return (default 8)."),
         mine: z.boolean().optional().describe("true = My Leads (owned by me); false/omit = All Leads."),
+        search: z.string().trim().optional().describe("Match a customer name, organization, mobile or email."),
+        status: z.string().trim().optional().describe("Filter by lead status, e.g. 'Qualified', 'Lead', 'Converted'."),
       }),
-      execute: async ({ limit, mine }) => {
-        const result = await fetchMyStaffLeads(sid, limit ?? 8, Boolean(mine));
+      execute: async ({ limit, mine, search, status }) => {
+        const result = await fetchMyStaffLeads(sid, limit ?? 8, Boolean(mine), {
+          search: search ?? "",
+          status: status ?? "",
+        });
         if (!result.ok) return { error: result.reason, message: result.message };
         return {
           scope: mine ? "my_leads" : "all_leads",
@@ -83,8 +89,37 @@ export function createStaffAssistantTools(sid: string) {
             organization: lead.organization,
             status: lead.status,
             source: lead.source,
+            mobile: lead.mobile || undefined,
+            email: lead.email || undefined,
+            owner: lead.owner || undefined,
             created: lead.created,
           })),
+        };
+      },
+    }),
+
+    getLeadDetail: tool({
+      description:
+        "Full detail of ONE lead (the /userDashboard/leads/<lead-id> view — the lead's Data tab, opened by 'View details' on the leads board). Pass the lead id (e.g. 'CRM-LEAD-2026-00021') or its exact name. Returns the lead's name, organization, status, source, owner, email, mobile and every Data-tab field (label/value), quoted exactly. Use it when the user asks about a specific lead's details, contact, owner or fields — not for the whole list.",
+      inputSchema: z.object({
+        lead: z.string().trim().min(1).describe("The lead id (e.g. CRM-LEAD-2026-00021) or its exact name."),
+        language: z.enum(["bn", "en"]).optional().describe("Field-label language (default bn)."),
+      }),
+      execute: async ({ lead, language }) => {
+        const result = await fetchStaffLeadDetail(sid, lead, language ?? "bn");
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          id: result.data.id,
+          name: result.data.name,
+          organization: result.data.organization || undefined,
+          status: result.data.status,
+          source: result.data.source || undefined,
+          owner: result.data.owner || undefined,
+          email: result.data.email || undefined,
+          mobile: result.data.mobile || undefined,
+          created: result.data.created,
+          modified: result.data.modified,
+          fields: result.data.fields,
         };
       },
     }),

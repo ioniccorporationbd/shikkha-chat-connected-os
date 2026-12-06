@@ -46,7 +46,11 @@ export function staffAssistantInstructions(): string {
     "  Use the employee's word ('proposal') in your answer.",
     "- The /userDashboard/leads page has FIVE views: All Leads, My Leads (leads you own), Assigned Tasks",
     "  (tasks assigned to you), Completed Tasks (status Done/Closed) and All Tasks. For lead questions use",
-    "  getMyLeads (mine=false → All Leads, mine=true → My Leads). For task questions use getLeadTasks",
+    "  getMyLeads (mine=false → All Leads, mine=true → My Leads; pass search for a name/organization/mobile and",
+    "  status to filter). It mirrors CRM's /crm/leads/view/list and returns each lead's id, name, organization,",
+    "  status, source, mobile, email and owner — quote those exactly. When the employee asks about ONE specific",
+    "  lead's details (its Data tab, by id like CRM-LEAD-2026-00021 or by name), call getLeadDetail and quote its",
+    "  fields exactly. For task questions use getLeadTasks",
     "  (mine=true → Assigned, completed_only=true → Completed, neither → All Tasks) and quote its summary",
     "  (total, today, this week, completed this week, overdue) plus the task ids/status/due dates exactly.",
     "- When the employee asks for THEIR OWN mobile number, phone number, email or contact details, call",
@@ -162,8 +166,15 @@ export async function buildStaffRecordsAnswer(
       if (!rows.length) out.push("- এখনো কোনো লিড নেই।");
       for (const row of rows) {
         out.push(
-          `- ${row.id} — ${row.name || row.organization || "Lead"} — স্ট্যাটাস: ${row.status}${row.source ? ` — সোর্স: ${row.source}` : ""}`
+          `- ${row.id} — ${row.name || row.organization || "Lead"} — স্ট্যাটাস: ${row.status}`
         );
+        const bits: string[] = [];
+        if (row.organization) bits.push(`প্রতিষ্ঠান: ${row.organization}`);
+        if (row.mobile) bits.push(`মোবাইল: ${row.mobile}`);
+        if (row.email) bits.push(`ইমেইল: ${row.email}`);
+        if (row.source) bits.push(`সোর্স: ${row.source}`);
+        if (row.owner) bits.push(`ওনার: ${row.owner}`);
+        if (bits.length) out.push(`  ${bits.join(" · ")}`);
       }
       return out;
     });
@@ -171,7 +182,15 @@ export async function buildStaffRecordsAnswer(
     section("আমার লিড", myLeads, (rows) => {
       const out = [`আমার লিড (${rows.length})`];
       if (!rows.length) out.push("- আপনার নামে কোনো লিড নেই।");
-      for (const row of rows) out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+      for (const row of rows) {
+        out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+        const bits: string[] = [];
+        if (row.organization) bits.push(`প্রতিষ্ঠান: ${row.organization}`);
+        if (row.mobile) bits.push(`মোবাইল: ${row.mobile}`);
+        if (row.email) bits.push(`ইমেইল: ${row.email}`);
+        if (row.source) bits.push(`সোর্স: ${row.source}`);
+        if (bits.length) out.push(`  ${bits.join(" · ")}`);
+      }
       return out;
     });
 
@@ -299,9 +318,14 @@ export async function buildStaffRecordsAnswer(
     const out = [`Leads (${rows.length})`];
     if (!rows.length) out.push("- No leads yet.");
     for (const row of rows) {
-      out.push(
-        `- ${row.id} — ${row.name || row.organization || "Lead"} — status: ${row.status}${row.source ? ` — source: ${row.source}` : ""}`
-      );
+      out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — status: ${row.status}`);
+      const bits: string[] = [];
+      if (row.organization) bits.push(`Organization: ${row.organization}`);
+      if (row.mobile) bits.push(`Mobile: ${row.mobile}`);
+      if (row.email) bits.push(`Email: ${row.email}`);
+      if (row.source) bits.push(`Source: ${row.source}`);
+      if (row.owner) bits.push(`Owner: ${row.owner}`);
+      if (bits.length) out.push(`  ${bits.join(" · ")}`);
     }
     return out;
   });
@@ -309,7 +333,15 @@ export async function buildStaffRecordsAnswer(
   section("My leads", myLeads, (rows) => {
     const out = [`My leads (${rows.length})`];
     if (!rows.length) out.push("- No leads are owned by you.");
-    for (const row of rows) out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+    for (const row of rows) {
+      out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+      const bits: string[] = [];
+      if (row.organization) bits.push(`Organization: ${row.organization}`);
+      if (row.mobile) bits.push(`Mobile: ${row.mobile}`);
+      if (row.email) bits.push(`Email: ${row.email}`);
+      if (row.source) bits.push(`Source: ${row.source}`);
+      if (bits.length) out.push(`  ${bits.join(" · ")}`);
+    }
     return out;
   });
 

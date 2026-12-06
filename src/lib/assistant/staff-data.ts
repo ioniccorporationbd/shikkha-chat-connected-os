@@ -56,7 +56,23 @@ export interface StaffLead {
   source: string;
   mobile: string;
   email: string;
+  owner: string;
   created: string;
+}
+
+export interface StaffLeadDetail {
+  id: string;
+  name: string;
+  organization: string;
+  email: string;
+  mobile: string;
+  status: string;
+  source: string;
+  owner: string;
+  created: string;
+  modified: string;
+  /** The lead's Data-tab field pairs (label/value), exactly as the desk detail page shows. */
+  fields: { label: string; value: string }[];
 }
 
 export interface StaffCustomer {
@@ -241,11 +257,18 @@ export async function fetchMyStaffContact(sid: string): Promise<AssistantDataRes
 export async function fetchMyStaffLeads(
   sid: string,
   limit = 8,
-  mine = false
+  mine = false,
+  opts: { search?: string; status?: string } = {}
 ): Promise<AssistantDataResult<StaffLead[]>> {
   const pageSize = Math.min(Math.max(limit, 1), 20);
+  const query = new URLSearchParams({ limit: String(pageSize) });
+  if (mine) query.set("mine", "1");
+  const search = (opts.search ?? "").trim();
+  const status = (opts.status ?? "").trim();
+  if (search) query.set("search", search);
+  if (status) query.set("status", status);
   const result = await callFrappe<{ leads?: StaffRow[]; has_more?: boolean }>(
-    `shikkha_os.api.v1.leads.list_leads?limit=${pageSize}${mine ? "&mine=1" : ""}`,
+    `shikkha_os.api.v1.leads.list_leads?${query.toString()}`,
     { sid }
   );
 
@@ -264,10 +287,68 @@ export async function fetchMyStaffLeads(
       source: str(row.source),
       mobile: str(row.mobile),
       email: str(row.email),
+      owner: clip(str(row.owner), 80),
       created: str(row.created),
     };
   });
   return { ok: true, data: leads };
+}
+
+/**
+ * One lead's full detail (`/userDashboard/leads/<name>` — `leads.lead_detail`):
+ * the lead's own fields plus its Data-tab label/value pairs, exactly as the desk
+ * lead view renders them. `frappe.has_permission` decides visibility (a lead the
+ * caller may not read comes back as `not_found`), so nothing is ever widened.
+ */
+export async function fetchStaffLeadDetail(
+  sid: string,
+  name: string,
+  language = "bn"
+): Promise<AssistantDataResult<StaffLeadDetail>> {
+  const leadName = (name ?? "").trim();
+  if (!leadName) return { ok: false, reason: "validation", message: "A lead name is required." };
+
+  const query = new URLSearchParams({ name: leadName, language });
+  const result = await callFrappe<{
+    lead?: StaffRow & { owner_name?: string; image?: string };
+    fields?: unknown;
+  }>(`shikkha_os.api.v1.leads.lead_detail?${query.toString()}`, { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.status === 404) {
+      return { ok: false, reason: "not_found", message: failureMessage(result.message) };
+    }
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const lead = result.data?.lead;
+  if (!lead) return { ok: false, reason: "not_found", message: "The lead was not found." };
+
+  const rawFields = lead.fields;
+  const fields = Array.isArray(rawFields)
+    ? (rawFields as StaffRow[])
+        .map((f) => ({ label: str(f.label), value: str(f.value) }))
+        .filter((f) => f.label && f.value)
+        .slice(0, 30)
+    : [];
+
+  return {
+    ok: true,
+    data: {
+      id: str(lead.name),
+      name: clip(str(lead.lead_name), 80),
+      organization: clip(str(lead.organization), 80),
+      email: str(lead.email),
+      mobile: str(lead.mobile),
+      status: str(lead.status),
+      source: str(lead.source),
+      owner: clip(str(lead.owner_name) || str(lead.owner), 80),
+      created: str(lead.created),
+      modified: str(lead.modified),
+      fields,
+    },
+  };
 }
 
 export interface StaffTask {
