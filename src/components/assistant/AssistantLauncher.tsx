@@ -13,8 +13,10 @@
  *   - renders only when the route is exactly `/` or `/clientDashboard`
  *     (stays out of the help-desk conversation composer and every form), and
  *   - renders for every visitor on those routes (auth is not required to *see*
- *     the icon); the chat endpoint still enforces the session server-side, and a
- *     guest/error response is surfaced to the console + ERP Error Log.
+ *     the icon). A guest who asks a question is answered with a "please log in
+ *     first" message that shows the absolute login link + a clickable button;
+ *     a signed-in user's chat is proxied to the session-scoped endpoint, and any
+ *     client-side failure is surfaced to the console + ERP Error Log.
  *
  * No business logic lives here — the answer, its grounding and the model
  * fallback are all server-side. Any client-side failure is reported to the
@@ -29,11 +31,17 @@ import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth/session";
+import { useSessionQuery } from "@/lib/auth/queries";
+import { getJson } from "@/lib/api/http";
+import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor } from "@/lib/assistant/messages";
 
 /** One shared transport instance for the whole app (the API path is static). */
 const TRANSPORT = new DefaultChatTransport({ api: "/api/assistant/chat" });
+
+/** Sentinel id for the synthetic "please log in" assistant bubble. */
+const LOGIN_MESSAGE_ID = "login-required";
 
 /** WhatsApp Web palette — kept local so the widget never borrows the brand tokens. */
 const WA = {
@@ -103,6 +111,7 @@ export default function AssistantLauncher() {
   const { language } = useLanguage();
   const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
+  const session = useSessionQuery();
 
   // Show the fixed "AI assistant" launcher on the public home page (/) and across
   // the client dashboard panels: the dashboard itself, payment entry, service
@@ -246,10 +255,48 @@ export default function AssistantLauncher() {
     if (open) inputRef.current?.focus();
   }, [open]);
 
-  function submit(text: string) {
+  async function submit(text: string) {
     const trimmed = text.trim();
     if (!trimmed || busy) return;
     setDraft("");
+
+    // Prefer the cached session (shared with <AuthBootstrap/> via react-query);
+    // only touch the network if it has not resolved yet.
+    let isAuthed = session.data?.authenticated === true;
+    if (session.data === undefined) {
+      try {
+        const payload = await getJson<SessionPayload>("/api/auth/me");
+        isAuthed = payload.authenticated === true;
+      } catch {
+        isAuthed = false;
+      }
+    }
+
+    // Guest on the public page → answer with a "please log in first" message that
+    // shows the absolute login link + a clickable button, instead of calling the
+    // session-scoped chat endpoint (which would just 401).
+    if (!isAuthed) {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const loginUrl = `${origin}/login`;
+      const body =
+        language === "en"
+          ? `Please log in first, then you can chat with the AI assistant. Login link: ${loginUrl}`
+          : `প্রথমে আপনাকে লগইন করতে হবে, তারপর এআই অ্যাসিস্ট্যান্টের সাথে চ্যাট করতে পারবেন। লগইন লিঙ্ক: ${loginUrl}`;
+      const guestQuestion: UIMessage = {
+        id: `guest-${Date.now()}`,
+        role: "user",
+        parts: [{ type: "text", text: trimmed }],
+      };
+      const loginReply: UIMessage = {
+        id: LOGIN_MESSAGE_ID,
+        role: "assistant",
+        parts: [{ type: "text", text: body }],
+      };
+      setMessages((prev) => [...prev, guestQuestion, loginReply]);
+      inputRef.current?.focus();
+      return;
+    }
+
     void sendMessage({ text: trimmed });
     inputRef.current?.focus();
   }
@@ -408,6 +455,17 @@ export default function AssistantLauncher() {
                       }}
                     >
                       {text}
+                      {message.id === LOGIN_MESSAGE_ID && !isUser ? (
+                        <div className="mt-2">
+                          <a
+                            href="/login"
+                            className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold text-white shadow-sm"
+                            style={{ backgroundColor: WA.accent }}
+                          >
+                            {language === "en" ? "Log in →" : "লগইন করুন →"}
+                          </a>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 );
