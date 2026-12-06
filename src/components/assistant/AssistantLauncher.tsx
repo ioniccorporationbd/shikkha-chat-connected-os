@@ -31,15 +31,20 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
+import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
 import { useAuthStore } from "@/lib/auth/store";
 import { getJson } from "@/lib/api/http";
 import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
-import { clientAssistantCopyFor } from "@/lib/assistant/messages";
+import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 
-/** One shared transport instance for the whole app (the API path is static). */
-const TRANSPORT = new DefaultChatTransport({ api: "/api/assistant/chat" });
+/** Client-scoped chat endpoint: session-`sid` customer tools. */
+const CLIENT_CHAT_API = "/api/assistant/chat";
+/** Staff-scoped chat endpoint — the exact data source the /userDashboard/assistant
+ *  panel uses (leads, customers, attendance, expenses, payments, proposals). A
+ *  signed-in System User's floating assistant talks here so it returns the same
+ *  data as that panel. */
+const STAFF_CHAT_API = "/api/assistant/staff/chat";
 
 /** Sentinel id for the synthetic "please log in" assistant bubble. */
 const LOGIN_MESSAGE_ID = "login-required";
@@ -110,10 +115,45 @@ function WidgetCopy(language: string) {
 export default function AssistantLauncher() {
   const pathname = usePathname();
   const { language } = useLanguage();
-  const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
   const authStatus = useAuthStore((state) => state.status);
   const authUser = useAuthStore((state) => state.user);
+  // A signed-in System User's floating assistant must draw from the SAME data source
+  // as the staff panel at /userDashboard/assistant. `dashboardPathFor(null)` falls
+  // back to the staff route, so guests are explicitly excluded here — they keep the
+  // client endpoint (and the "please log in" gate).
+  const isStaffUser = authUser != null && dashboardPathFor(authUser) === STAFF_DASHBOARD_PATH;
+  // Copy follows the data source: staff suggestions (leads/customers/…) for staff,
+  // client suggestions (tickets/payments/…) for everyone else.
+  const copy = isStaffUser ? staffAssistantCopyFor(language) : clientAssistantCopyFor(language);
+
+  // The chat URL is chosen at send time: staff → the staff endpoint, everyone else →
+  // the client endpoint. A ref keeps ONE stable transport instance while the target
+  // URL follows the current identity (so switching identity mid-session needs no
+  // remount). `fetch` is wrapped to rewrite the base path to the live target while
+  // every other part of the request (body, headers, credentials) stays default.
+  const chatApiRef = useRef<string>(isStaffUser ? STAFF_CHAT_API : CLIENT_CHAT_API);
+  chatApiRef.current = isStaffUser ? STAFF_CHAT_API : CLIENT_CHAT_API;
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: CLIENT_CHAT_API,
+        fetch: (input, init) => {
+          const url =
+            typeof input === "string"
+              ? input
+              : input instanceof URL
+                ? input.toString()
+                : input.url;
+          const target = url.includes(CLIENT_CHAT_API)
+            ? url.replace(CLIENT_CHAT_API, chatApiRef.current)
+            : chatApiRef.current;
+          return fetch(target, init);
+        },
+      }),
+    []
+  );
+
   // Identity used to scope an in-memory conversation to ONE person. Two people who
   // sign in with the same browser (staff → sign out → another staff/client) share
   // this mounted component (it lives in the root layout), so the chat is wiped the
@@ -163,7 +203,7 @@ export default function AssistantLauncher() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
-    transport: TRANSPORT,
+    transport,
     onError: (chatError: Error) => {
       reportClientError({
         scope: "assistant-launcher",
@@ -230,7 +270,7 @@ export default function AssistantLauncher() {
     let cancelled = false;
     (async () => {
       try {
-        const response = await fetch("/api/assistant/chat", { cache: "no-store" });
+        const response = await fetch(chatApiRef.current, { cache: "no-store" });
         if (!response.ok) throw new Error(`status ${response.status}`);
         const payload = (await response.json()) as {
           configured?: boolean;
