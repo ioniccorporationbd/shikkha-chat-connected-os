@@ -31,7 +31,7 @@ import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH } from "@/lib/auth/session";
-import { useSessionQuery } from "@/lib/auth/queries";
+import { useAuthStore } from "@/lib/auth/store";
 import { getJson } from "@/lib/api/http";
 import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
@@ -111,7 +111,7 @@ export default function AssistantLauncher() {
   const { language } = useLanguage();
   const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
-  const session = useSessionQuery();
+  const authStatus = useAuthStore((state) => state.status);
 
   // Show the fixed "AI assistant" launcher on the public home page (/) and across
   // the client dashboard panels: the dashboard itself, payment entry, service
@@ -182,6 +182,16 @@ export default function AssistantLauncher() {
       });
     }
   }, [messages, config, pathname]);
+
+  // When the visitor signs in (the store flips to "authenticated" the instant
+  // <LoginForm/> succeeds — this component stays mounted across that SPA nav), wipe
+  // any "please log in" bubbles from their guest chat so a signed-in user never
+  // keeps seeing the log-in prompt. Only clears when a gate bubble is actually
+  // present, so an authenticated user's real conversation is never touched.
+  useEffect(() => {
+    if (authStatus !== "authenticated") return;
+    setMessages((prev) => (prev.some((m) => m.id === LOGIN_MESSAGE_ID) ? [] : prev));
+  }, [authStatus, setMessages]);
 
   // Ask the server whether it can actually answer (model configured / demo),
   // once, the first time the panel is opened.
@@ -260,10 +270,13 @@ export default function AssistantLauncher() {
     if (!trimmed || busy) return;
     setDraft("");
 
-    // Prefer the cached session (shared with <AuthBootstrap/> via react-query);
-    // only touch the network if it has not resolved yet.
-    let isAuthed = session.data?.authenticated === true;
-    if (session.data === undefined) {
+    // Auth source of truth that flips the instant a visitor signs in: the store is
+    // set synchronously by <LoginForm/> on success, whereas the react-query session
+    // cache stays stale for up to 60s. When the store isn't yet "authenticated"
+    // (a guest, or a logged-in user whose bootstrap hasn't resolved), confirm with a
+    // fresh /api/auth/me so a real user is never mis-gated.
+    let isAuthed = authStatus === "authenticated";
+    if (!isAuthed) {
       try {
         const payload = await getJson<SessionPayload>("/api/auth/me");
         isAuthed = payload.authenticated === true;
