@@ -19,7 +19,9 @@ import {
   fetchMyStaffLeads,
   fetchMyStaffPayments,
   fetchMyStaffProposals,
+  fetchMyStaffTasks,
   fetchStaffOverview,
+  COMPLETED_TASK_STATUSES,
 } from "@/lib/assistant/staff-data";
 
 /**
@@ -40,6 +42,11 @@ export function staffAssistantInstructions(): string {
     "- Never discuss other employees' records, other customers' accounts, credentials or internal payroll data.",
     "- In this ERP a 'Proposal' is stored as a Sales Order: treat the two words as the same document.",
     "  Use the employee's word ('proposal') in your answer.",
+    "- The /userDashboard/leads page has FIVE views: All Leads, My Leads (leads you own), Assigned Tasks",
+    "  (tasks assigned to you), Completed Tasks (status Done/Closed) and All Tasks. For lead questions use",
+    "  getMyLeads (mine=false → All Leads, mine=true → My Leads). For task questions use getLeadTasks",
+    "  (mine=true → Assigned, completed_only=true → Completed, neither → All Tasks) and quote its summary",
+    "  (total, today, this week, completed this week, overdue) plus the task ids/status/due dates exactly.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, 12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the employee wants an action,",
     "  point them to the relevant panel (Leads, Create Customer, Check In/Out, Expense Claim,",
@@ -68,16 +75,19 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, leads, customers, attendance, claims, payments, journals, proposals] = await Promise.all([
-    fetchStaffOverview(sid),
-    fetchMyStaffLeads(sid, 5),
-    fetchMyStaffCustomers(sid, 5),
-    fetchMyAttendance(sid),
-    fetchMyStaffClaims(sid, 5),
-    fetchMyStaffPayments(sid, 5),
-    fetchMyStaffJournalEntries(sid, 5),
-    fetchMyStaffProposals(sid, 5),
-  ]);
+  const [overview, leads, myLeads, taskBoard, customers, attendance, claims, payments, journals, proposals] =
+    await Promise.all([
+      fetchStaffOverview(sid),
+      fetchMyStaffLeads(sid, 5),
+      fetchMyStaffLeads(sid, 5, true),
+      fetchMyStaffTasks(sid, { limit: 8 }),
+      fetchMyStaffCustomers(sid, 5),
+      fetchMyAttendance(sid),
+      fetchMyStaffClaims(sid, 5),
+      fetchMyStaffPayments(sid, 5),
+      fetchMyStaffJournalEntries(sid, 5),
+      fetchMyStaffProposals(sid, 5),
+    ]);
 
   const lines: string[] = [];
   const notLinked = (result: AssistantDataResult<unknown>) => !result.ok && result.reason === "not_linked";
@@ -133,6 +143,32 @@ export async function buildStaffRecordsAnswer(
         out.push(
           `- ${row.id} — ${row.name || row.organization || "Lead"} — স্ট্যাটাস: ${row.status}${row.source ? ` — সোর্স: ${row.source}` : ""}`
         );
+      }
+      return out;
+    });
+
+    section("আমার লিড", myLeads, (rows) => {
+      const out = [`আমার লিড (${rows.length})`];
+      if (!rows.length) out.push("- আপনার নামে কোনো লিড নেই।");
+      for (const row of rows) out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+      return out;
+    });
+
+    section("লিড টাস্ক", taskBoard, (data) => {
+      const s = data.summary;
+      const out = [
+        `লিড টাস্ক — মোট ${s.all}, আজ ${s.today}, সপ্তাহে ${s.week}, সম্পন্ন(সপ্তাহ) ${s.completedWeek}, ওভারডিউ ${s.overdue}`,
+      ];
+      const done = data.tasks.filter((t) => COMPLETED_TASK_STATUSES.includes(t.status));
+      const active = data.tasks.filter((t) => !COMPLETED_TASK_STATUSES.includes(t.status));
+      if (!data.tasks.length) out.push("- এখনো কোনো টাস্ক নেই।");
+      if (done.length) {
+        out.push(`- সম্পন্ন (${done.length}):`);
+        for (const t of done) out.push(`  • ${t.id} — ${t.title}${t.dueDate ? ` — ডিউ ${t.dueDate}` : ""}`);
+      }
+      if (active.length) {
+        out.push(`- চলমান (${active.length}):`);
+        for (const t of active) out.push(`  • ${t.id} — ${t.title} — ${t.status}${t.dueDate ? ` — ডিউ ${t.dueDate}` : ""}`);
       }
       return out;
     });
@@ -224,6 +260,32 @@ export async function buildStaffRecordsAnswer(
       out.push(
         `- ${row.id} — ${row.name || row.organization || "Lead"} — status: ${row.status}${row.source ? ` — source: ${row.source}` : ""}`
       );
+    }
+    return out;
+  });
+
+  section("My leads", myLeads, (rows) => {
+    const out = [`My leads (${rows.length})`];
+    if (!rows.length) out.push("- No leads are owned by you.");
+    for (const row of rows) out.push(`- ${row.id} — ${row.name || row.organization || "Lead"} — ${row.status}`);
+    return out;
+  });
+
+  section("Lead tasks", taskBoard, (data) => {
+    const s = data.summary;
+    const out = [
+      `Lead tasks — total ${s.all}, today ${s.today}, this week ${s.week}, completed this week ${s.completedWeek}, overdue ${s.overdue}`,
+    ];
+    const done = data.tasks.filter((t) => COMPLETED_TASK_STATUSES.includes(t.status));
+    const active = data.tasks.filter((t) => !COMPLETED_TASK_STATUSES.includes(t.status));
+    if (!data.tasks.length) out.push("- No tasks yet.");
+    if (done.length) {
+      out.push(`- Completed (${done.length}):`);
+      for (const t of done) out.push(`  • ${t.id} — ${t.title}${t.dueDate ? ` — due ${t.dueDate}` : ""}`);
+    }
+    if (active.length) {
+      out.push(`- Open (${active.length}):`);
+      for (const t of active) out.push(`  • ${t.id} — ${t.title} — ${t.status}${t.dueDate ? ` — due ${t.dueDate}` : ""}`);
     }
     return out;
   });

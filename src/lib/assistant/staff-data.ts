@@ -193,11 +193,15 @@ export async function fetchStaffOverview(sid: string): Promise<AssistantDataResu
   };
 }
 
-/** Leads (`/userDashboard/leads` — `leads.list_leads`, permission-scoped). */
-export async function fetchMyStaffLeads(sid: string, limit = 8): Promise<AssistantDataResult<StaffLead[]>> {
+/** Leads (`/userDashboard/leads` — `leads.list_leads`, permission-scoped). `mine` = the My Leads tab. */
+export async function fetchMyStaffLeads(
+  sid: string,
+  limit = 8,
+  mine = false
+): Promise<AssistantDataResult<StaffLead[]>> {
   const pageSize = Math.min(Math.max(limit, 1), 20);
   const result = await callFrappe<{ leads?: StaffRow[]; has_more?: boolean }>(
-    `shikkha_os.api.v1.leads.list_leads?limit=${pageSize}`,
+    `shikkha_os.api.v1.leads.list_leads?limit=${pageSize}${mine ? "&mine=1" : ""}`,
     { sid }
   );
 
@@ -220,6 +224,84 @@ export async function fetchMyStaffLeads(sid: string, limit = 8): Promise<Assista
     };
   });
   return { ok: true, data: leads };
+}
+
+export interface StaffTask {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  type: string;
+  dueDate: string;
+  assignedTo: string;
+  assignedLabel: string;
+  lead: string;
+  created: string;
+}
+
+export interface StaffTasksSummary {
+  today: number;
+  week: number;
+  completedWeek: number;
+  overdue: number;
+  all: number;
+}
+
+export interface StaffTasks {
+  tasks: StaffTask[];
+  summary: StaffTasksSummary;
+}
+
+/** Task statuses that count as "completed" — matches the Completed Tasks tab. */
+export const COMPLETED_TASK_STATUSES = ["Done", "Closed"];
+
+/** The Leads ▸ Tasks board (`/userDashboard/leads` — `leads.list_tasks`, permission-scoped). */
+export async function fetchMyStaffTasks(
+  sid: string,
+  options: { mine?: boolean; limit?: number } = {}
+): Promise<AssistantDataResult<StaffTasks>> {
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+  const query = options.mine ? "?mine=1" : "";
+  const result = await callFrappe<{ tasks?: StaffRow[]; summary?: StaffRow }>(
+    `shikkha_os.api.v1.leads.list_tasks${query}`,
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data?.tasks) ? result.data.tasks : [];
+  const tasks = rows.slice(0, limit).map((row): StaffTask => {
+    return {
+      id: str(row.name),
+      title: clip(str(row.title), 100),
+      status: str(row.status),
+      priority: str(row.priority),
+      type: str(row.type),
+      dueDate: str(row.due_date),
+      assignedTo: str(row.assigned_to),
+      assignedLabel: clip(str(row.assigned_label), 60),
+      lead: str(row.lead),
+      created: str(row.created),
+    };
+  });
+
+  const s = (result.data?.summary ?? {}) as StaffRow;
+  return {
+    ok: true,
+    data: {
+      tasks,
+      summary: {
+        today: num(s.today),
+        week: num(s.week),
+        completedWeek: num(s.completed_week),
+        overdue: num(s.overdue),
+        all: num(s.all) || tasks.length,
+      },
+    },
+  };
 }
 
 /** Customers this user created (`/userDashboard/create-customer` — `customer.list_mine`). */

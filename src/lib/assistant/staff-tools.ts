@@ -20,6 +20,7 @@ import {
   fetchMyStaffLeads,
   fetchMyStaffPayments,
   fetchMyStaffProposals,
+  fetchMyStaffTasks,
   fetchStaffOverview,
   formatMoney,
 } from "@/lib/assistant/staff-data";
@@ -45,14 +46,16 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyLeads: tool({
       description:
-        "List leads (the /userDashboard/leads page): lead id, name, organization, status, source, last created first. Use it whenever the question is about leads or prospects.",
+        "List leads (the /userDashboard/leads ▸ Leads board): lead id, name, organization, status, source, newest first. Two views match the page tabs: mine=false/omit = 'All Leads', mine=true = 'My Leads' (leads owned by the signed-in employee). Use it for any question about leads or prospects.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(20).optional().describe("How many leads to return (default 8)."),
+        mine: z.boolean().optional().describe("true = My Leads (owned by me); false/omit = All Leads."),
       }),
-      execute: async ({ limit }) => {
-        const result = await fetchMyStaffLeads(sid, limit ?? 8);
+      execute: async ({ limit, mine }) => {
+        const result = await fetchMyStaffLeads(sid, limit ?? 8, Boolean(mine));
         if (!result.ok) return { error: result.reason, message: result.message };
         return {
+          scope: mine ? "my_leads" : "all_leads",
           count: result.data.length,
           leads: result.data.map((lead) => ({
             id: lead.id,
@@ -61,6 +64,46 @@ export function createStaffAssistantTools(sid: string) {
             status: lead.status,
             source: lead.source,
             created: lead.created,
+          })),
+        };
+      },
+    }),
+
+    getLeadTasks: tool({
+      description:
+        "List CRM tasks from the /userDashboard/leads ▸ Tasks board, with the board summary. The board has three task tabs: 'Assigned Tasks' (mine=true → tasks assigned to me), 'All Tasks' (mine=false/omit), and 'Completed Tasks' (completed_only=true → only Done/Closed tasks). The summary reports total, due today, due this week, completed this week and overdue counts. Use it for any question about tasks, to-dos, assigned work or completed work.",
+      inputSchema: z.object({
+        mine: z.boolean().optional().describe("true = Assigned Tasks (assigned to me); false/omit = All Tasks."),
+        completed_only: z.boolean().optional().describe("true = only completed (Done/Closed) tasks — the Completed Tasks tab."),
+        limit: z.number().int().min(1).max(50).optional().describe("How many task rows to return (default 20)."),
+      }),
+      execute: async ({ mine, completed_only, limit }) => {
+        const result = await fetchMyStaffTasks(sid, { mine: Boolean(mine), limit: limit ?? 20 });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const isDone = (status: string) => ["Done", "Closed"].includes(status);
+        const rows = (completed_only ? result.data.tasks.filter((t) => isDone(t.status)) : result.data.tasks).slice(
+          0,
+          limit ?? 20
+        );
+        return {
+          scope: completed_only ? "completed_tasks" : mine ? "assigned_tasks" : "all_tasks",
+          summary: {
+            all: result.data.summary.all,
+            due_today: result.data.summary.today,
+            due_this_week: result.data.summary.week,
+            completed_this_week: result.data.summary.completedWeek,
+            overdue: result.data.summary.overdue,
+          },
+          count: rows.length,
+          tasks: rows.map((task) => ({
+            id: task.id,
+            title: task.title,
+            status: task.status,
+            priority: task.priority || undefined,
+            type: task.type || undefined,
+            due_date: task.dueDate || undefined,
+            assigned_to: task.assignedLabel || task.assignedTo || undefined,
+            lead: task.lead || undefined,
           })),
         };
       },
