@@ -193,6 +193,50 @@ export async function fetchStaffOverview(sid: string): Promise<AssistantDataResu
   };
 }
 
+export interface StaffContact {
+  name: string;
+  email: string;
+  mobile: string;
+  phone: string;
+  designation: string;
+  department: string;
+}
+
+/**
+ * The signed-in user's own contact details — the same `profile.details`
+ * payload the profile page reads from the account's User record.
+ * `mobile` is User.mobile_no (the field the desk #user_details_tab shows);
+ * `phone` is the editable profile phone.
+ */
+export async function fetchMyStaffContact(sid: string): Promise<AssistantDataResult<StaffContact>> {
+  const result = await callFrappe<{
+    full_name?: string;
+    email?: string;
+    name?: string;
+    mobile_no?: string;
+    values?: StaffRow;
+  }>("shikkha_os.api.v1.profile.details", { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const d = result.data ?? {};
+  const values = (d.values ?? {}) as StaffRow;
+  return {
+    ok: true,
+    data: {
+      name: clip(str(d.full_name) || str(d.name) || "User", 80),
+      email: clip(str(d.email) || str(d.name), 120),
+      mobile: str(d.mobile_no),
+      phone: str(values.phone),
+      designation: clip(str(values.designation), 80),
+      department: clip(str(values.department), 80),
+    },
+  };
+}
+
 /** Leads (`/userDashboard/leads` — `leads.list_leads`, permission-scoped). `mine` = the My Leads tab. */
 export async function fetchMyStaffLeads(
   sid: string,

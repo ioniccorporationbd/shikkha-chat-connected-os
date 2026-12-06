@@ -14,6 +14,7 @@ import { type AssistantDataResult, formatMoney } from "@/lib/assistant/data";
 import {
   fetchMyAttendance,
   fetchMyStaffClaims,
+  fetchMyStaffContact,
   fetchMyStaffCustomers,
   fetchMyStaffJournalEntries,
   fetchMyStaffLeads,
@@ -47,6 +48,9 @@ export function staffAssistantInstructions(): string {
     "  getMyLeads (mine=false → All Leads, mine=true → My Leads). For task questions use getLeadTasks",
     "  (mine=true → Assigned, completed_only=true → Completed, neither → All Tasks) and quote its summary",
     "  (total, today, this week, completed this week, overdue) plus the task ids/status/due dates exactly.",
+    "- When the employee asks for THEIR OWN mobile number, phone number, email or contact details, call",
+    "  getMyContact and quote mobile_no exactly as stored on their User record (the desk user_details tab).",
+    "  Never invent or guess a phone number; if the record has none, say it is not set.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, 12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the employee wants an action,",
     "  point them to the relevant panel (Leads, Create Customer, Check In/Out, Expense Claim,",
@@ -75,9 +79,10 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, leads, myLeads, taskBoard, customers, attendance, claims, payments, journals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customers, attendance, claims, payments, journals, proposals] =
     await Promise.all([
       fetchStaffOverview(sid),
+      fetchMyStaffContact(sid),
       fetchMyStaffLeads(sid, 5),
       fetchMyStaffLeads(sid, 5, true),
       fetchMyStaffTasks(sid, { limit: 8 }),
@@ -135,6 +140,16 @@ export async function buildStaffRecordsAnswer(
     } else {
       lines.push("", `সারসংক্ষেপ: এখনই তথ্য আনা যায়নি (${clipReason(overview.message)})।`);
     }
+
+    section("যোগাযোগ", contact, (c) => {
+      const out = [`যোগাযোগ — ${c.name}`];
+      out.push(`- মোবাইল: ${c.mobile || "রেকর্ডে সেট করা নেই"}`);
+      if (c.phone && c.phone !== c.mobile) out.push(`- ফোন (প্রোফাইল): ${c.phone}`);
+      if (c.designation) out.push(`- পদবি: ${c.designation}`);
+      if (c.department) out.push(`- বিভাগ: ${c.department}`);
+      out.push(`- ইমেইল: ${c.email}`);
+      return out;
+    });
 
     section("লিড", leads, (rows) => {
       const out = [`লিড (${rows.length})`];
@@ -252,6 +267,16 @@ export async function buildStaffRecordsAnswer(
   } else {
     lines.push("", `Overview: could not load right now (${clipReason(overview.message)}).`);
   }
+
+  section("Contact", contact, (c) => {
+    const out = [`Contact — ${c.name}`];
+    out.push(`- Mobile: ${c.mobile || "not set on the record"}`);
+    if (c.phone && c.phone !== c.mobile) out.push(`- Profile phone: ${c.phone}`);
+    if (c.designation) out.push(`- Designation: ${c.designation}`);
+    if (c.department) out.push(`- Department: ${c.department}`);
+    out.push(`- Email: ${c.email}`);
+    return out;
+  });
 
   section("Leads", leads, (rows) => {
     const out = [`Leads (${rows.length})`];

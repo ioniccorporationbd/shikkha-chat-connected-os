@@ -15,6 +15,7 @@ import { z } from "zod";
 import {
   fetchMyAttendance,
   fetchMyStaffClaims,
+  fetchMyStaffContact,
   fetchMyStaffCustomers,
   fetchMyStaffJournalEntries,
   fetchMyStaffLeads,
@@ -40,6 +41,24 @@ export function createStaffAssistantTools(sid: string) {
           roles: result.data.roles,
           stats: result.data.stats,
           last_sign_in: result.data.lastActivity || undefined,
+        };
+      },
+    }),
+
+    getMyContact: tool({
+      description:
+        "The signed-in employee's OWN contact details from their User record (the desk User page ▸ user_details tab): full name, email, mobile_no (their mobile number) and the editable profile phone. Use it whenever the question is about the user's own mobile number, phone number, email or contact details — quote the number exactly, never invent one.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await fetchMyStaffContact(sid);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          name: result.data.name,
+          email: result.data.email,
+          mobile_no: result.data.mobile || undefined,
+          phone: result.data.phone || undefined,
+          designation: result.data.designation || undefined,
+          department: result.data.department || undefined,
         };
       },
     }),
