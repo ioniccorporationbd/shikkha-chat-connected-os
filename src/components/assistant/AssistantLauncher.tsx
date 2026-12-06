@@ -104,15 +104,23 @@ export default function AssistantLauncher() {
   const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
 
-  // Show the fixed "AI assistant" launcher on the public home page (/) and on the
-  // client dashboard. Both are exact-root only, so we never float over the
-  // help-desk composer or a form. Auth is NOT required to *see* the icon; the chat
-  // endpoint still enforces the session server-side, and any error is surfaced to
-  // the console + ERP Error Log.
-  const onClientDash =
-    pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
+  // Show the fixed "AI assistant" launcher on the public home page (/) and across
+  // the client dashboard panels: the dashboard itself, payment entry, service
+  // build, sales order and help desk. We match these routes EXACTLY (with an
+  // optional trailing slash) — never their sub-pages — so the bubble never floats
+  // over the help-desk ticket conversation composer or a multi-step wizard. Auth
+  // is NOT required to *see* the icon; the chat endpoint still enforces the
+  // session server-side, and any error is surfaced to the console + ERP Error Log.
+  const CLIENT_PANEL_ROUTES = [
+    CLIENT_DASHBOARD_PATH,
+    `${CLIENT_DASHBOARD_PATH}/payment-entry`,
+    `${CLIENT_DASHBOARD_PATH}/service-build`,
+    `${CLIENT_DASHBOARD_PATH}/sales-order`,
+    `${CLIENT_DASHBOARD_PATH}/help-desk`,
+  ];
   const onHome = pathname === "/";
-  const shouldRender = onHome || onClientDash;
+  const onClientPanel = CLIENT_PANEL_ROUTES.includes(pathname.replace(/\/+$/, ""));
+  const shouldRender = onHome || onClientPanel;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
