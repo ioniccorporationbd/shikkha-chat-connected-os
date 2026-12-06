@@ -85,3 +85,74 @@ const EN: ClientAssistantCopy = {
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
   return language === "en" ? EN : BN;
 }
+
+/**
+ * Copy for the STAFF "AI Assistant" panel (`/userDashboard/assistant`).
+ *
+ * Same bilingual switching as the client panel; the questions the employee
+ * asks are about their own leads, customers, attendance, expense claims,
+ * payments, journal entries and proposals.
+ */
+export type StaffAssistantCopy = ClientAssistantCopy;
+
+const STAFF_BN: StaffAssistantCopy = {
+  pageTitle: "এআই অ্যাসিস্ট্যান্ট",
+  heading: "এআই অ্যাসিস্ট্যান্ট",
+  subtitle:
+    "আপনার লিড, কাস্টমার, হাজিরা, এক্সপেন্স, পেমেন্ট, জার্নাল এন্ট্রি ও প্রস্তাবনা নিয়ে যেকোনো প্রশ্ন করুন — উত্তর আসবে আপনার নিজের রেকর্ড থেকেই।",
+  emptyTitle: "কী জানতে চান?",
+  emptyBody: "নিচে লিখে পাঠান, অথবা একটি প্রস্তাবিত প্রশ্নে ক্লিক করুন।",
+  suggestions: [
+    "আমার সাম্প্রতিক লিডগুলো কী কী?",
+    "আজ আমার চেক-ইন অবস্থা কী?",
+    "আমার শেষ পেমেন্ট এন্ট্রি কত টাকা, কোন তারিখে?",
+    "আমার প্রস্তাবনাগুলোর স্ট্যাটাস কী?",
+  ],
+  placeholder: "আপনার প্রশ্ন লিখুন…",
+  send: "পাঠান",
+  stop: "থামান",
+  thinking: "উত্তর তৈরি হচ্ছে…",
+  you: "আপনি",
+  assistant: "এআই অ্যাসিস্ট্যান্ট",
+  clear: "নতুন চ্যাট",
+  disclaimer: "উত্তরগুলো আপনার নিজের রেকর্ড থেকে তৈরি হয়। জরুরি বিষয়ে সংশ্লিষ্ট প্যানেল ব্যবহার করুন।",
+  modelLabel: "মডেল",
+  errorTitle: "উত্তর আনা যায়নি",
+  errorBody: "আবার চেষ্টা করুন। সমস্যা থাকলে সিস্টেম টিমকে জানান।",
+  notConfiguredTitle: "এআই অ্যাসিস্ট্যান্ট এখনো চালু হয়নি",
+  notConfiguredBody: "সার্ভারে AI মডেল কনফিগার করা হলে এই চ্যাট কাজ করবে।",
+  sessionExpired: "সেশন শেষ হয়েছে — আবার লগইন করুন।",
+};
+
+const STAFF_EN: StaffAssistantCopy = {
+  pageTitle: "AI Assistant",
+  heading: "AI Assistant",
+  subtitle:
+    "Ask anything about your leads, customers, attendance, expense claims, payments, journal entries and proposals — answers come from your own records.",
+  emptyTitle: "What would you like to know?",
+  emptyBody: "Type a question below, or pick one of the suggestions.",
+  suggestions: [
+    "What are my latest leads?",
+    "What is my check-in state today?",
+    "What was my last payment entry, and when?",
+    "What is the status of my proposals?",
+  ],
+  placeholder: "Type your question…",
+  send: "Send",
+  stop: "Stop",
+  thinking: "Thinking…",
+  you: "You",
+  assistant: "AI Assistant",
+  clear: "New chat",
+  disclaimer: "Answers are generated from your own records. For urgent issues, use the relevant panel.",
+  modelLabel: "Model",
+  errorTitle: "Could not get an answer",
+  errorBody: "Please try again. If it keeps failing, let the system team know.",
+  notConfiguredTitle: "The AI assistant is not available yet",
+  notConfiguredBody: "Once an AI model is configured on the server, this chat will start working.",
+  sessionExpired: "Your session expired — please sign in again.",
+};
+
+export function staffAssistantCopyFor(language: string): StaffAssistantCopy {
+  return language === "en" ? STAFF_EN : STAFF_BN;
+}

@@ -13,10 +13,12 @@
  */
 import "server-only";
 
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 
 import {
+  fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyTickets,
@@ -24,8 +26,34 @@ import {
   type AssistantDataResult,
 } from "@/lib/assistant/data";
 
+function googleKey(): string {
+  return (
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    ""
+  ).trim();
+}
+
+/**
+ * Which SDK provider answers. An explicit `AI_PROVIDER=google|gemini` wins;
+ * otherwise a Google key with no OpenAI-shaped key means Gemini — so a
+ * `.env.local` carrying only `GOOGLE_GENERATIVE_AI_API_KEY` just works.
+ */
+function providerName(): "google" | "openai" {
+  const explicit = (process.env.AI_PROVIDER || "").trim().toLowerCase();
+  if (explicit === "google" || explicit === "gemini") return "google";
+  if (explicit === "openai" || explicit === "deepseek") return "openai";
+  const hasOpenAiKey =
+    (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim().length > 0;
+  if (googleKey() && !hasOpenAiKey) return "google";
+  return "openai";
+}
+
 function envKey(): string {
-  return (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
+  const openAiShaped = (process.env.AI_API_KEY || process.env.OPENAI_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
+  if (openAiShaped) return openAiShaped;
+  return providerName() === "google" ? googleKey() : "";
 }
 
 /**
@@ -64,10 +92,12 @@ function envBaseUrl(): string {
   return "";
 }
 
-function envModelId(baseUrl: string): string {
-  const explicit = (process.env.AI_MODEL || "").trim();
+function envModelId(baseUrl = ""): string {
+  // A pasted `models/gemini-flash-latest` (AI Studio style) is trimmed back.
+  const explicit = (process.env.AI_MODEL || "").trim().replace(/^models\//, "");
   if (explicit) return explicit;
-  return baseUrl.includes("deepseek") ? "deepseek-chat" : "gpt-4o-mini";
+  if (providerName() === "google") return GOOGLE_DEFAULT_MODEL_ID;
+  return baseUrl.includes("deepseek") ? "deepseek-chat" : DEFAULT_MODEL_ID;
 }
 
 export function assistantMockMode(): boolean {
@@ -80,17 +110,32 @@ export function assistantConfig(): {
   mockMode: boolean;
   model: string;
   endpoint: string;
+  provider: string;
 } {
+  const provider = providerName();
   const baseUrl = envBaseUrl();
   const model = envModelId(baseUrl);
-  const endpoint = baseUrl ? baseUrl.replace(/^https?:\/\//, "") : "api.openai.com";
+  const endpoint =
+    provider === "google"
+      ? GOOGLE_ENDPOINT
+      : baseUrl
+        ? baseUrl.replace(/^https?:\/\//, "")
+        : "api.openai.com";
   if (assistantMockMode()) {
-    return { configured: true, mockMode: true, model: "mock (records only)", endpoint };
+    return { configured: true, mockMode: true, model: "mock (records only)", endpoint, provider: "mock" };
   }
-  return { configured: envKey().length > 0, mockMode: false, model, endpoint };
+  return {
+    configured: envKey().length > 0,
+    mockMode: false,
+    model,
+    endpoint,
+    provider: provider === "google" ? "Google Gemini" : "OpenAI-compatible",
+  };
 }
 
 const DEFAULT_MODEL_ID = "gpt-4o-mini";
+const GOOGLE_DEFAULT_MODEL_ID = "gemini-flash-latest";
+const GOOGLE_ENDPOINT = "generativelanguage.googleapis.com";
 
 /**
  * Models to try, in order: the configured `AI_MODEL` first, then a known-good
@@ -98,6 +143,22 @@ const DEFAULT_MODEL_ID = "gpt-4o-mini";
  * therefore still answers instead of failing the whole request.
  */
 export function assistantModelChain(): { id: string; model: LanguageModel }[] {
+  if (providerName() === "google") {
+    const apiKey = googleKey();
+    if (!apiKey) return [];
+    const provider = createGoogleGenerativeAI({ apiKey });
+    const configured = envModelId();
+    const chain = [{ id: configured, model: provider(configured) }];
+    // `gemini-flash-latest` is an alias Google keeps current; a retired or
+    // typo'd model id then still gets an answer.
+    for (const fallbackId of [GOOGLE_DEFAULT_MODEL_ID, "gemini-2.5-flash"]) {
+      if (!chain.some((entry) => entry.id === fallbackId)) {
+        chain.push({ id: fallbackId, model: provider(fallbackId) });
+      }
+    }
+    return chain;
+  }
+
   const apiKey = envKey();
   if (!apiKey) return [];
   const baseUrl = envBaseUrl();
@@ -192,7 +253,8 @@ export async function buildRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [tickets, payments, proposals] = await Promise.all([
+  const [overview, tickets, payments, proposals] = await Promise.all([
+    fetchMyOverview(sid),
     fetchMyTickets(sid, 5),
     fetchMyPayments(sid, 5),
     fetchMyProposals(sid, 5),
@@ -204,6 +266,14 @@ export async function buildRecordsAnswer(
 
   if (bangla) {
     lines.push("আপনার একাউন্টের তথ্য থেকে সংক্ষিপ্ত উত্তর:");
+    if (overview.ok) {
+      lines.push("", `সারসংক্ষেপ — ${overview.data.name}`);
+      for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);
+      if (overview.data.roles.length) lines.push(`- ভূমিকা: ${overview.data.roles.join(", ")}`);
+      if (overview.data.lastActivity) lines.push(`- সর্বশেষ সফল লগইন: ${overview.data.lastActivity}`);
+    } else {
+      lines.push("", `সারসংক্ষেপ: এখনই তথ্য আনা যায়নি (${clipReason(overview.message)})।`);
+    }
     if (tickets.ok) {
       lines.push("", `টিকেট (${tickets.data.length})`);
       if (!tickets.data.length) lines.push("- এখনো কোনো টিকেট নেই।");
@@ -249,6 +319,14 @@ export async function buildRecordsAnswer(
   }
 
   lines.push("Here is a short summary from your account records:");
+  if (overview.ok) {
+    lines.push("", `Overview — ${overview.data.name}`);
+    for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);
+    if (overview.data.roles.length) lines.push(`- Roles: ${overview.data.roles.join(", ")}`);
+    if (overview.data.lastActivity) lines.push(`- Last successful sign-in: ${overview.data.lastActivity}`);
+  } else {
+    lines.push("", `Overview: could not be loaded just now (${clipReason(overview.message)}).`);
+  }
   if (tickets.ok) {
     lines.push("", `Tickets (${tickets.data.length})`);
     if (!tickets.data.length) lines.push("- No tickets yet.");
