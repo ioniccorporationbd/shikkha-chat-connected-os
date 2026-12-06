@@ -23,6 +23,8 @@ import {
   fetchMyStaffProposals,
   fetchMyStaffTasks,
   fetchStaffCustomers,
+  fetchStaffExpenseClaimDetail,
+  fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
   fetchStaffOverview,
   formatMoney,
@@ -235,7 +237,7 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyExpenseClaims: tool({
       description:
-        "List the employee's own expense claims (the /userDashboard/expense-claim page): claim id, date, amount, status (draft / approved / reimbursed / rejected), remark. Use it for expense or reimbursement questions.",
+        "List the employee's OWN expense claims only (the /userDashboard/expense-claim page): claim id, date, amount, status (draft / approved / reimbursed / rejected), remark. For the desk-wide list (all claims visible on /desk/expenses/expense-claim, richer columns) use getExpenseClaims instead.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(30).optional().describe("How many claims to return (default 8)."),
       }),
@@ -250,6 +252,72 @@ export function createStaffAssistantTools(sid: string) {
             amount: formatMoney(row.amount, row.currency),
             status: row.status,
             remark: row.remark,
+          })),
+        };
+      },
+    }),
+
+    getExpenseClaims: tool({
+      description:
+        "List expense claims exactly as the desk page /desk/expenses/expense-claim shows them (frappe.client.get_list on the Expense Claim doctype, permission-scoped). Returns each claim's id, employee name, posting date, claimed amount, sanctioned amount, reimbursed amount, status, approval status and paid flag. Use it for desk expense-claim questions ('all expense claims', 'approved claims', 'claims of <employee>'). Pass search (claim id or employee name) or status (Draft / Submitted / Approved / Paid) to narrow. For a single claim's full detail with line items, call getExpenseClaimDetail.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(20).optional().describe("How many claims to return (default 10)."),
+        search: z.string().optional().describe("Filter by claim id or employee name."),
+        status: z.string().optional().describe("Filter by status, e.g. Draft, Submitted, Approved, Paid."),
+      }),
+      execute: async ({ limit, search, status }) => {
+        const result = await fetchStaffExpenseClaims(sid, { limit: limit ?? 10, search, status });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          claims: result.data.map((row) => ({
+            id: row.id,
+            employee: row.employeeName || row.employee,
+            date: row.date,
+            claimed: formatMoney(row.claimed, row.currency),
+            sanctioned: formatMoney(row.sanctioned, row.currency),
+            reimbursed: formatMoney(row.reimbursed, row.currency),
+            status: row.status || undefined,
+            approval_status: row.approvalStatus || undefined,
+            paid: row.paid,
+          })),
+        };
+      },
+    }),
+
+    getExpenseClaimDetail: tool({
+      description:
+        "Full detail of ONE expense claim (the desk Expense Claim detail form): employee, department, cost center, approver, posting date, claimed / sanctioned / reimbursed amounts, status, approval status, remark, and its line items (date, expense type, amount, sanctioned amount, description). Use when the employee names a specific claim id such as HR-EXP-2026-00001. Quote ids and amounts exactly.",
+      inputSchema: z.object({
+        claim: z.string().min(1).describe("The expense claim id, e.g. HR-EXP-2026-00001."),
+      }),
+      execute: async ({ claim }) => {
+        const result = await fetchStaffExpenseClaimDetail(sid, claim);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          employee: d.employeeName || d.employee,
+          employee_id: d.employee,
+          department: d.department || undefined,
+          cost_center: d.costCenter || undefined,
+          approver: d.approver || undefined,
+          posting_date: d.date,
+          claimed: formatMoney(d.claimed, d.currency),
+          sanctioned: formatMoney(d.sanctioned, d.currency),
+          reimbursed: formatMoney(d.reimbursed, d.currency),
+          status: d.status || undefined,
+          approval_status: d.approvalStatus || undefined,
+          paid: d.paid,
+          currency: d.currency,
+          remark: d.remark || undefined,
+          modified: d.modified || undefined,
+          items: d.items.map((it) => ({
+            date: it.date,
+            type: it.type,
+            amount: formatMoney(it.amount, d.currency),
+            sanctioned: formatMoney(it.sanctioned, d.currency),
+            description: it.description || undefined,
           })),
         };
       },

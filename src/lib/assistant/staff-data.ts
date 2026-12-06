@@ -102,6 +102,41 @@ export interface StaffClaim {
   remark: string;
 }
 
+/** A desk Expense Claim list row — mirrors the /desk/expenses/expense-claim columns. */
+export interface StaffExpenseClaim {
+  id: string;
+  employee: string;
+  employeeName: string;
+  date: string;
+  claimed: number;
+  sanctioned: number;
+  reimbursed: number;
+  status: string;
+  approvalStatus: string;
+  currency: string;
+  company: string;
+  paid: boolean;
+}
+
+/** A single expense line item on a claim (the desk claim detail's Expenses table). */
+export interface StaffExpenseClaimItem {
+  date: string;
+  type: string;
+  amount: number;
+  sanctioned: number;
+  description: string;
+}
+
+/** The full desk Expense Claim detail: header + line items. */
+export interface StaffExpenseClaimDetail extends StaffExpenseClaim {
+  department: string;
+  costCenter: string;
+  approver: string;
+  remark: string;
+  modified: string;
+  items: StaffExpenseClaimItem[];
+}
+
 export interface StaffPayment {
   id: string;
   date: string;
@@ -592,6 +627,138 @@ export async function fetchMyStaffClaims(sid: string, limit = 8): Promise<Assist
     };
   });
   return { ok: true, data: claims };
+}
+
+/**
+ * Expense claims visible to this user, exactly as the desk page
+ * `/desk/expenses/expense-claim` lists them (`frappe.client.get_list` on the
+ * `Expense Claim` doctype — permission-scoped, so it shows what the desk shows).
+ */
+export async function fetchStaffExpenseClaims(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffExpenseClaim[]>> {
+  const limit = Math.min(Math.max(1, opts.limit ?? 10), 20);
+  const params = new URLSearchParams();
+  params.set("doctype", "Expense Claim");
+  params.set(
+    "fields",
+    JSON.stringify([
+      "name",
+      "employee",
+      "employee_name",
+      "posting_date",
+      "total_claimed_amount",
+      "total_sanctioned_amount",
+      "total_amount_reimbursed",
+      "status",
+      "approval_status",
+      "currency",
+      "company",
+      "is_paid",
+      "docstatus",
+      "creation",
+    ])
+  );
+  params.set("order_by", "posting_date desc, creation desc");
+  params.set("limit_page_length", String(limit));
+
+  const search = (opts.search ?? "").trim();
+  const status = (opts.status ?? "").trim();
+  const or: [string, string, string][] = [];
+  if (search) {
+    const like = `%${search}%`;
+    or.push(["name", "like", like], ["employee_name", "like", like]);
+  }
+  if (status) {
+    const like = `%${status}%`;
+    or.push(["status", "like", like], ["approval_status", "like", like]);
+  }
+  if (or.length) params.set("or_filters", JSON.stringify(or));
+
+  const result = await callFrappe<unknown>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data) ? (result.data as StaffRow[]) : [];
+  const claims = rows.slice(0, limit).map((row): StaffExpenseClaim => {
+    return {
+      id: str(row.name),
+      employee: str(row.employee),
+      employeeName: clip(str(row.employee_name), 80),
+      date: str(row.posting_date),
+      claimed: num(row.total_claimed_amount),
+      sanctioned: num(row.total_sanctioned_amount),
+      reimbursed: num(row.total_amount_reimbursed),
+      status: str(row.status),
+      approvalStatus: str(row.approval_status),
+      currency: str(row.currency) || "BDT",
+      company: clip(str(row.company), 80),
+      paid: Boolean(num(row.is_paid)),
+    };
+  });
+  return { ok: true, data: claims };
+}
+
+/**
+ * Full detail of ONE expense claim (the desk Expense Claim detail form):
+ * header fields plus its `expenses` line items (`frappe.client.get`).
+ */
+export async function fetchStaffExpenseClaimDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffExpenseClaimDetail>> {
+  const claim = (name ?? "").trim();
+  if (!claim) return { ok: false, reason: "validation", message: "A claim id is required." };
+
+  const params = new URLSearchParams();
+  params.set("doctype", "Expense Claim");
+  params.set("name", claim);
+
+  const result = await callFrappe<StaffRow>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Expense Claim ${claim} not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const doc = (result.data ?? {}) as StaffRow;
+  if (!str(doc.name)) return { ok: false, reason: "not_found", message: `Expense Claim ${claim} not found.` };
+
+  const items = Array.isArray(doc.expenses) ? (doc.expenses as StaffRow[]) : [];
+  return {
+    ok: true,
+    data: {
+      id: str(doc.name),
+      employee: str(doc.employee),
+      employeeName: clip(str(doc.employee_name), 80),
+      date: str(doc.posting_date),
+      claimed: num(doc.total_claimed_amount),
+      sanctioned: num(doc.total_sanctioned_amount),
+      reimbursed: num(doc.total_amount_reimbursed),
+      status: str(doc.status),
+      approvalStatus: str(doc.approval_status),
+      currency: str(doc.currency) || "BDT",
+      company: clip(str(doc.company), 80),
+      paid: Boolean(num(doc.is_paid)),
+      department: clip(str(doc.department), 80),
+      costCenter: clip(str(doc.cost_center), 80),
+      approver: str(doc.expense_approver),
+      remark: clip(str(doc.remark), 200),
+      modified: str(doc.modified),
+      items: items.slice(0, 20).map((row): StaffExpenseClaimItem => {
+        return {
+          date: str(row.expense_date),
+          type: str(row.expense_type),
+          amount: num(row.amount),
+          sanctioned: num(row.sanctioned_amount),
+          description: clip(str(row.description), 120),
+        };
+      }),
+    },
+  };
 }
 
 /** Payment Entries created by this user (`/userDashboard/payment-entry`). */

@@ -22,6 +22,7 @@ import {
   fetchMyStaffProposals,
   fetchMyStaffTasks,
   fetchStaffCustomers,
+  fetchStaffExpenseClaims,
   fetchStaffOverview,
   COMPLETED_TASK_STATUSES,
 } from "@/lib/assistant/staff-data";
@@ -60,6 +61,12 @@ export function staffAssistantInstructions(): string {
     "  pass search (name / mobile / email) when the user names a specific customer. It reads the Customer",
     "  doctype directly and returns id, name, group, territory, type, mobile, email. Quote those fields exactly.",
     "  Use getMyCustomers only when the user asks about customers THEY created themselves.",
+    "- For expense claims on the desk page /desk/expenses/expense-claim, call getExpenseClaims — it lists",
+    "  every claim the employee can see there with claimed / sanctioned / reimbursed amounts, status and",
+    "  approval status; pass search (claim id / employee name) or status (Draft / Submitted / Approved / Paid)",
+    "  to narrow. When the employee names ONE claim's details (by id like HR-EXP-2026-00001), call",
+    "  getExpenseClaimDetail and quote its header fields and line items (date, type, amount) exactly.",
+    "  Use getMyExpenseClaims only when they ask about their OWN claims from the /userDashboard/expense-claim page.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, 12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the employee wants an action,",
     "  point them to the relevant panel (Leads, Create Customer, Check In/Out, Expense Claim,",
@@ -88,7 +95,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, payments, journals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, deskClaims, payments, journals, proposals] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -99,6 +106,7 @@ export async function buildStaffRecordsAnswer(
       fetchMyStaffCustomers(sid, 5),
       fetchMyAttendance(sid),
       fetchMyStaffClaims(sid, 5),
+      fetchStaffExpenseClaims(sid, { limit: 6 }),
       fetchMyStaffPayments(sid, 5),
       fetchMyStaffJournalEntries(sid, 5),
       fetchMyStaffProposals(sid, 5),
@@ -258,6 +266,23 @@ export async function buildStaffRecordsAnswer(
       "এই একাউন্টের সাথে কোনো Employee যুক্ত নেই।"
     );
 
+    section("এক্সপেন্স ক্লেইম (ডেস্ক)", deskClaims, (rows) => {
+      const out = [`এক্সপেন্স ক্লেইম (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- ডেস্কে কোনো এক্সপেন্স ক্লেইম পাওয়া যায়নি।");
+      for (const row of rows) {
+        const status = row.approvalStatus || row.status;
+        out.push(
+          `- ${row.id} — ${row.date} — দাবি: ${formatMoney(row.claimed, row.currency)} — অনুমোদিত: ${formatMoney(row.sanctioned, row.currency)}${status ? ` — ${status}` : ""}`
+        );
+        const bits: string[] = [];
+        if (row.employeeName) bits.push(`কর্মী: ${row.employeeName}`);
+        if (row.reimbursed) bits.push(`পরিশোধিত: ${formatMoney(row.reimbursed, row.currency)}`);
+        if (row.paid) bits.push("সম্পূর্ণ পরিশোধ");
+        if (bits.length) out.push(`  ${bits.join(" · ")}`);
+      }
+      return out;
+    });
+
     section("পেমেন্ট এন্ট্রি", payments, (rows) => {
       if (!rows.length) return ["পেমেন্ট এন্ট্রি (০)", "- আপনি এখনো কোনো পেমেন্ট এন্ট্রি তৈরি করেননি।"];
       const submitted = rows.filter((row) => row.docstatus === 1);
@@ -408,6 +433,23 @@ export async function buildStaffRecordsAnswer(
     },
     "no Employee is linked to this account."
   );
+
+  section("Expense claims (desk)", deskClaims, (rows) => {
+    const out = [`Expense claims (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No expense claims found on the desk.");
+    for (const row of rows) {
+      const status = row.approvalStatus || row.status;
+      out.push(
+        `- ${row.id} — ${row.date} — claimed: ${formatMoney(row.claimed, row.currency)} — sanctioned: ${formatMoney(row.sanctioned, row.currency)}${status ? ` — ${status}` : ""}`
+      );
+      const bits: string[] = [];
+      if (row.employeeName) bits.push(`Employee: ${row.employeeName}`);
+      if (row.reimbursed) bits.push(`Reimbursed: ${formatMoney(row.reimbursed, row.currency)}`);
+      if (row.paid) bits.push("fully paid");
+      if (bits.length) out.push(`  ${bits.join(" · ")}`);
+    }
+    return out;
+  });
 
   section("Payment entries", payments, (rows) => {
     if (!rows.length) return ["Payment entries (0)", "- You have not created any payment entries yet."];

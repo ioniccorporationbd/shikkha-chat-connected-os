@@ -6098,6 +6098,43 @@ const server = createServer(async (request, response) => {
       ok(response, rows.slice(0, limit));
       return;
     }
+    if (dt === "Expense Claim") {
+      // Feeds the staff assistant's desk expense-claim answers from the same
+      // Expense Claim records the desk /desk/expenses/expense-claim list shows.
+      let rows = expenseClaims.map((c) => ({
+        name: c.name,
+        employee: c.employee,
+        employee_name: c.employee_name,
+        posting_date: c.posting_date,
+        total_claimed_amount: c.total_claimed_amount,
+        total_sanctioned_amount: c.total_sanctioned_amount,
+        total_amount_reimbursed: c.total_amount_reimbursed,
+        status: c.status,
+        approval_status: c.approval_status,
+        currency: c.currency,
+        company: c.company,
+        is_paid: c.is_paid,
+        docstatus: c.docstatus,
+        creation: c.creation,
+      }));
+      const orRaw = url.searchParams.get("or_filters");
+      if (orRaw) {
+        try {
+          const needles = JSON.parse(orRaw)
+            .map((f) => (Array.isArray(f) ? { field: f[0], val: String(f[2] ?? "") } : null))
+            .filter((f) => f && (f.val.startsWith("%") || f.val.endsWith("%")))
+            .map((f) => ({ field: f.field, val: f.val.replace(/^%+|%+$/g, "").toLowerCase() }))
+            .filter((f) => f.val);
+          if (needles.length) {
+            rows = rows.filter((r) => needles.some((n) => String(r[n.field] ?? "").toLowerCase().includes(n.val)));
+          }
+        } catch { /* ignore malformed filters */ }
+      }
+      rows.sort((a, b) => String(b.posting_date).localeCompare(String(a.posting_date)) || String(b.creation).localeCompare(String(a.creation)));
+      const limit = Number(url.searchParams.get("limit_page_length")) || 10;
+      ok(response, rows.slice(0, limit));
+      return;
+    }
     if (dt === "Payment Entry") {
       ok(response, [
         {
@@ -6302,6 +6339,16 @@ const server = createServer(async (request, response) => {
       const doc = MOCK_SALES_ORDERS.get(name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    if (dt === "Expense Claim") {
+      const name = url.searchParams.get("name") || "";
+      const doc = expenseClaims.find((c) => c.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Expense Claim ${name} not found.`, "Not Found");
         return;
       }
       ok(response, doc);
