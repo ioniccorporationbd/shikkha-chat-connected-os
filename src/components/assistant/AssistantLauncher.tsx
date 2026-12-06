@@ -3,8 +3,9 @@
 /**
  * Floating "AI Assistant" launcher + WhatsApp-style chat box.
  *
- * Sits fixed at the bottom-right of the home page (`/`) and the client dashboard
- * (`/clientDashboard`). Clicking the launcher opens a WhatsApp-like chat window
+ * Sits fixed at the bottom-right of the home page (`/`), the client dashboard
+ * (`/clientDashboard*`) and the staff/system-user dashboard (`/userDashboard*`).
+ * Clicking the launcher opens a WhatsApp-like chat window
  * that talks to the SAME endpoint as the full `/clientDashboard/assistant` panel
  * (`POST /api/assistant/chat`, AI SDK UI message stream, session-`sid` scoped on
  * the server).
@@ -30,7 +31,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
-import { CLIENT_DASHBOARD_PATH } from "@/lib/auth/session";
+import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
 import { useAuthStore } from "@/lib/auth/store";
 import { getJson } from "@/lib/api/http";
 import type { SessionPayload } from "@/lib/auth/types";
@@ -112,14 +113,24 @@ export default function AssistantLauncher() {
   const copy = clientAssistantCopyFor(language);
   const widget = WidgetCopy(language);
   const authStatus = useAuthStore((state) => state.status);
+  const authUser = useAuthStore((state) => state.user);
+  // Identity used to scope an in-memory conversation to ONE person. Two people who
+  // sign in with the same browser (staff → sign out → another staff/client) share
+  // this mounted component (it lives in the root layout), so the chat is wiped the
+  // moment the signed-in user changes — a signed-in person never sees someone
+  // else's chat.
+  const currentUserKey = authUser?.email ?? "guest";
 
   // Show the fixed "AI assistant" launcher on the public home page (/) and across
-  // the client dashboard panels: the dashboard itself, payment entry, service
-  // build, sales order and help desk. We match these routes EXACTLY (with an
-  // optional trailing slash) — never their sub-pages — so the bubble never floats
-  // over the help-desk ticket conversation composer or a multi-step wizard. Auth
-  // is NOT required to *see* the icon; the chat endpoint still enforces the
-  // session server-side, and any error is surfaced to the console + ERP Error Log.
+  // BOTH dashboards: the client panels (dashboard, payment entry, service build,
+  // sales order, help desk) and the staff/system-user panels (dashboard, leads,
+  // create-customer, check-in-out, expense-claim, payment-entry, journal-entry,
+  // sales-order, help-desk). We match these routes EXACTLY (with an optional
+  // trailing slash) — never their sub-pages or each dashboard's own `/assistant`
+  // panel — so the bubble never floats over the help-desk ticket conversation
+  // composer or a multi-step wizard. Auth is NOT required to *see* the icon; the
+  // chat endpoint still enforces the session server-side, and any error is surfaced
+  // to the console + ERP Error Log.
   const CLIENT_PANEL_ROUTES = [
     CLIENT_DASHBOARD_PATH,
     `${CLIENT_DASHBOARD_PATH}/payment-entry`,
@@ -127,9 +138,22 @@ export default function AssistantLauncher() {
     `${CLIENT_DASHBOARD_PATH}/sales-order`,
     `${CLIENT_DASHBOARD_PATH}/help-desk`,
   ];
+  const STAFF_PANEL_ROUTES = [
+    STAFF_DASHBOARD_PATH,
+    `${STAFF_DASHBOARD_PATH}/leads`,
+    `${STAFF_DASHBOARD_PATH}/create-customer`,
+    `${STAFF_DASHBOARD_PATH}/check-in-out`,
+    `${STAFF_DASHBOARD_PATH}/expense-claim`,
+    `${STAFF_DASHBOARD_PATH}/payment-entry`,
+    `${STAFF_DASHBOARD_PATH}/journal-entry`,
+    `${STAFF_DASHBOARD_PATH}/sales-order`,
+    `${STAFF_DASHBOARD_PATH}/help-desk`,
+  ];
+  const routeKey = pathname.replace(/\/+$/, "");
   const onHome = pathname === "/";
-  const onClientPanel = CLIENT_PANEL_ROUTES.includes(pathname.replace(/\/+$/, ""));
-  const shouldRender = onHome || onClientPanel;
+  const onClientPanel = CLIENT_PANEL_ROUTES.includes(routeKey);
+  const onStaffPanel = STAFF_PANEL_ROUTES.includes(routeKey);
+  const shouldRender = onHome || onClientPanel || onStaffPanel;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
@@ -183,15 +207,19 @@ export default function AssistantLauncher() {
     }
   }, [messages, config, pathname]);
 
-  // When the visitor signs in (the store flips to "authenticated" the instant
-  // <LoginForm/> succeeds — this component stays mounted across that SPA nav), wipe
-  // any "please log in" bubbles from their guest chat so a signed-in user never
-  // keeps seeing the log-in prompt. Only clears when a gate bubble is actually
-  // present, so an authenticated user's real conversation is never touched.
+  // One person's chat must never be visible to another. This component lives in the
+  // root layout and survives SPA sign-in / sign-out, so whenever the signed-in user
+  // changes identity (guest ↔ a user, or user A → user B on a shared browser) we
+  // reset the conversation. This also clears a guest's "please log in" bubbles the
+  // instant they sign in, while a signed-in person keeps their own chat across
+  // in-app navigation within the same session.
+  const lastUserKey = useRef<string>(currentUserKey);
   useEffect(() => {
-    if (authStatus !== "authenticated") return;
-    setMessages((prev) => (prev.some((m) => m.id === LOGIN_MESSAGE_ID) ? [] : prev));
-  }, [authStatus, setMessages]);
+    if (lastUserKey.current === currentUserKey) return;
+    lastUserKey.current = currentUserKey;
+    setMessages([]);
+    setDraft("");
+  }, [currentUserKey, setMessages]);
 
   // Ask the server whether it can actually answer (model configured / demo),
   // once, the first time the panel is opened.
