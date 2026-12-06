@@ -6063,6 +6063,41 @@ const server = createServer(async (request, response) => {
 
   if (method === "frappe.client.get_list") {
     const dt = url.searchParams.get("doctype") || "";
+    if (dt === "Customer") {
+      // Feeds the staff assistant's "customer details" answer from the same
+      // Customer master the desk selling/customer list shows.
+      const master = [
+        { name: "CUST-0001", customer_name: "Nusrat Jahan", customer_group: "Individual", territory: "Bangladesh", customer_type: "Individual", mobile_no: "01711000001", email_id: "nusrat@example.com", creation: "2026-10-02 10:00:00" },
+        { name: "CUST-0002", customer_name: "Rahim Uddin", customer_group: "Individual", territory: "Bangladesh", customer_type: "Individual", mobile_no: "01711000002", email_id: "rahim@example.com", creation: "2026-10-08 11:30:00" },
+        { name: "CUST-0003", customer_name: "Acme Ltd", customer_group: "Commercial", territory: "Dhaka", customer_type: "Company", mobile_no: "01711000003", email_id: "info@acme.com", creation: "2026-10-15 09:15:00" },
+        { name: "CUST-0004", customer_name: "Global Traders", customer_group: "Commercial", territory: "Chattogram", customer_type: "Company", mobile_no: "01711000004", email_id: "sales@globaltraders.com", creation: "2026-10-21 14:45:00" },
+        { name: "CUST-0005", customer_name: "Sumaiya Akter", customer_group: "Individual", territory: "Sylhet", customer_type: "Individual", mobile_no: "01711000005", email_id: "sumaiya@example.com", creation: "2026-10-28 16:20:00" },
+      ];
+      let rows = master;
+      const orRaw = url.searchParams.get("or_filters");
+      if (orRaw) {
+        try {
+          const orFilters = JSON.parse(orRaw);
+          const needles = orFilters
+            .map((f) => Array.isArray(f) ? String(f[2] ?? "") : "")
+            .filter((s) => s.startsWith("%") || s.endsWith("%"))
+            .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+            .filter(Boolean);
+          if (needles.length) {
+            rows = master.filter((c) =>
+              needles.some((n) =>
+                [c.name, c.customer_name, c.mobile_no, c.email_id]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(n))
+              )
+            );
+          }
+        } catch { /* ignore malformed filters */ }
+      }
+      const limit = Number(url.searchParams.get("limit_page_length")) || 10;
+      ok(response, rows.slice(0, limit));
+      return;
+    }
     if (dt === "Payment Entry") {
       ok(response, [
         {

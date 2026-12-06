@@ -373,6 +373,83 @@ export async function fetchMyStaffCustomers(sid: string, limit = 8): Promise<Ass
   return { ok: true, data: customers };
 }
 
+export interface StaffCustomerRecord {
+  id: string;
+  name: string;
+  group: string;
+  territory: string;
+  type: string;
+  mobile: string;
+  email: string;
+  created: string;
+}
+
+/**
+ * The Customer master the desk `selling/customer` list shows — read straight
+ * from the Customer doctype with the caller's own Read permission via the core
+ * `frappe.client.get_list` (the same source the Sales Order customer Link uses).
+ * Unlike `fetchMyStaffCustomers` (only the caller's OWN created customers) this
+ * is the full list every staff user may read. `search` matches name /
+ * customer_name / mobile_no / email_id like the desk list search box.
+ */
+export async function fetchStaffCustomers(
+  sid: string,
+  opts: { limit?: number; search?: string } = {}
+): Promise<AssistantDataResult<StaffCustomerRecord[]>> {
+  const limit = Math.min(Math.max(1, opts.limit ?? 10), 25);
+  const params = new URLSearchParams();
+  params.set("doctype", "Customer");
+  params.set(
+    "fields",
+    JSON.stringify([
+      "name",
+      "customer_name",
+      "customer_group",
+      "territory",
+      "customer_type",
+      "mobile_no",
+      "email_id",
+      "creation",
+    ])
+  );
+  params.set("order_by", "modified desc");
+  params.set("limit_page_length", String(limit));
+  const search = (opts.search ?? "").trim();
+  if (search) {
+    const like = `%${search}%`;
+    params.set(
+      "or_filters",
+      JSON.stringify([
+        ["name", "like", like],
+        ["customer_name", "like", like],
+        ["mobile_no", "like", like],
+        ["email_id", "like", like],
+      ])
+    );
+  }
+
+  const result = await callFrappe<unknown>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data) ? (result.data as StaffRow[]) : [];
+  const customers = rows.slice(0, limit).map((row): StaffCustomerRecord => {
+    return {
+      id: str(row.name),
+      name: clip(str(row.customer_name) || str(row.name), 80),
+      group: clip(str(row.customer_group), 60),
+      territory: clip(str(row.territory), 60),
+      type: clip(str(row.customer_type), 40),
+      mobile: str(row.mobile_no),
+      email: str(row.email_id),
+      created: str(row.creation),
+    };
+  });
+  return { ok: true, data: customers };
+}
+
 /** Check-in / check-out state (`/userDashboard/check-in-out` — `checkin.status`). */
 export async function fetchMyAttendance(sid: string): Promise<AssistantDataResult<StaffAttendance>> {
   const result = await callFrappe<StaffRow>("shikkha_os.api.v1.checkin.status", { sid });

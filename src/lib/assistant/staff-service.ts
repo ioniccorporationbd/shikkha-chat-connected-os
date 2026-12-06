@@ -21,6 +21,7 @@ import {
   fetchMyStaffPayments,
   fetchMyStaffProposals,
   fetchMyStaffTasks,
+  fetchStaffCustomers,
   fetchStaffOverview,
   COMPLETED_TASK_STATUSES,
 } from "@/lib/assistant/staff-data";
@@ -51,6 +52,10 @@ export function staffAssistantInstructions(): string {
     "- When the employee asks for THEIR OWN mobile number, phone number, email or contact details, call",
     "  getMyContact and quote mobile_no exactly as stored on their User record (the desk user_details tab).",
     "  Never invent or guess a phone number; if the record has none, say it is not set.",
+    "- For questions about customers or customer details (the desk selling/customer master), call getCustomers —",
+    "  pass search (name / mobile / email) when the user names a specific customer. It reads the Customer",
+    "  doctype directly and returns id, name, group, territory, type, mobile, email. Quote those fields exactly.",
+    "  Use getMyCustomers only when the user asks about customers THEY created themselves.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, 12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the employee wants an action,",
     "  point them to the relevant panel (Leads, Create Customer, Check In/Out, Expense Claim,",
@@ -79,13 +84,14 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customers, attendance, claims, payments, journals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, payments, journals, proposals] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
       fetchMyStaffLeads(sid, 5),
       fetchMyStaffLeads(sid, 5, true),
       fetchMyStaffTasks(sid, { limit: 8 }),
+      fetchStaffCustomers(sid, { limit: 6 }),
       fetchMyStaffCustomers(sid, 5),
       fetchMyAttendance(sid),
       fetchMyStaffClaims(sid, 5),
@@ -184,6 +190,17 @@ export async function buildStaffRecordsAnswer(
       if (active.length) {
         out.push(`- চলমান (${active.length}):`);
         for (const t of active) out.push(`  • ${t.id} — ${t.title} — ${t.status}${t.dueDate ? ` — ডিউ ${t.dueDate}` : ""}`);
+      }
+      return out;
+    });
+
+    section("কাস্টমার তালিকা (ডেস্ক)", customerBook, (rows) => {
+      const out = [`কাস্টমার তালিকা (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- কোনো কাস্টমার পাওয়া যায়নি।");
+      for (const row of rows) {
+        const meta = [row.group, row.territory].filter(Boolean).join(", ");
+        const tail = [meta, row.mobile].filter(Boolean).join(" · ");
+        out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
       }
       return out;
     });
@@ -311,6 +328,17 @@ export async function buildStaffRecordsAnswer(
     if (active.length) {
       out.push(`- Open (${active.length}):`);
       for (const t of active) out.push(`  • ${t.id} — ${t.title} — ${t.status}${t.dueDate ? ` — due ${t.dueDate}` : ""}`);
+    }
+    return out;
+  });
+
+  section("Customers (desk)", customerBook, (rows) => {
+    const out = [`Customers (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No customers found.");
+    for (const row of rows) {
+      const meta = [row.group, row.territory].filter(Boolean).join(", ");
+      const tail = [meta, row.mobile].filter(Boolean).join(" · ");
+      out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
     }
     return out;
   });

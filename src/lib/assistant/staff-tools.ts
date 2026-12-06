@@ -22,6 +22,7 @@ import {
   fetchMyStaffPayments,
   fetchMyStaffProposals,
   fetchMyStaffTasks,
+  fetchStaffCustomers,
   fetchStaffOverview,
   formatMoney,
 } from "@/lib/assistant/staff-data";
@@ -144,6 +145,37 @@ export function createStaffAssistantTools(sid: string) {
             name: row.name,
             mobile: row.mobile,
             created: row.created,
+          })),
+        };
+      },
+    }),
+
+    getCustomers: tool({
+      description:
+        "The Customer master the desk selling/customer list shows — every Customer the signed-in user may Read, read straight from the Customer doctype. Returns id, name, customer group, territory, customer type, mobile, email and created date. Use it for questions about customers, customer details, a specific customer (pass search with their name/mobile), counts and contact info. For customers the user CREATED themselves use getMyCustomers instead.",
+      inputSchema: z.object({
+        search: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Optional text to match a customer by name, id, mobile or email (like the desk list search)."),
+        limit: z.number().int().min(1).max(25).optional().describe("How many customers to return (default 10)."),
+      }),
+      execute: async ({ search, limit }) => {
+        const result = await fetchStaffCustomers(sid, { search, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          customers: result.data.map((row) => ({
+            id: row.id,
+            name: row.name,
+            customer_group: row.group || undefined,
+            territory: row.territory || undefined,
+            customer_type: row.type || undefined,
+            mobile: row.mobile || undefined,
+            email: row.email || undefined,
+            created: row.created || undefined,
           })),
         };
       },
