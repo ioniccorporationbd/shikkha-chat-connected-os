@@ -107,16 +107,19 @@ export default function AssistantLauncher() {
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
 
-  // On the client dashboard the route guard (src/proxy.ts) has already proven a
-  // signed-in user is here, so we deliberately do NOT re-derive the role from the
-  // session shape (that can vary and was silently hiding the widget). On the
-  // public home page only a signed-in *client* sees it. Both stay on the exact
-  // root routes so we never float over the help-desk composer or a form.
+  // /clientDashboard is proxy-guarded (src/proxy.ts redirects guests to /login),
+  // so if this component is rendering on that route at all, the visitor is already
+  // signed in. Render the launcher there UNCONDITIONALLY — do NOT depend on the
+  // client auth-store's `status` ever flipping to "authenticated", because that
+  // hydration timing is exactly what was silently hiding the button. On the public
+  // home page keep it to a signed-in client. Both stay exact-root only so we never
+  // float over the help-desk composer or a form.
   const onClientDash =
     pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
   const onHome =
-    pathname === "/" && Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
-  const shouldRender = status === "authenticated" && (onClientDash || onHome);
+    pathname === "/" && status === "authenticated" &&
+    Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
+  const shouldRender = onClientDash || onHome;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
