@@ -1,0 +1,487 @@
+"use client";
+
+/**
+ * Floating "AI Assistant" launcher + WhatsApp-style chat box.
+ *
+ * Sits fixed at the bottom-right of the home page (`/`) and the client dashboard
+ * (`/clientDashboard`) for a signed-in customer. Clicking the launcher opens a
+ * WhatsApp-like chat window that talks to the SAME endpoint as the full
+ * `/clientDashboard/assistant` panel (`POST /api/assistant/chat`, AI SDK UI
+ * message stream, session-`sid` scoped on the server).
+ *
+ * It is self-gating and mount-once:
+ *   - renders nothing unless the route is exactly `/` or `/clientDashboard`
+ *     (stays out of the help-desk conversation composer and every form), and
+ *   - renders nothing unless the visitor is an authenticated *client* user
+ *     (a staff/System User has its own panel at `/userDashboard/assistant`).
+ *
+ * No business logic lives here — the answer, its grounding and the model
+ * fallback are all server-side. Any client-side failure is reported to the
+ * browser console AND the ERP Error Log (`/desk/system/error-log`) via
+ * `reportClientError`, exactly like the dashboard panel.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+
+import { useLanguage } from "@/lib/i18n/LanguageProvider";
+import { useAuthStore } from "@/lib/auth/store";
+import { CLIENT_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
+import { reportClientError } from "@/lib/log/report-error";
+import { clientAssistantCopyFor } from "@/lib/assistant/messages";
+
+/** One shared transport instance for the whole app (the API path is static). */
+const TRANSPORT = new DefaultChatTransport({ api: "/api/assistant/chat" });
+
+/** WhatsApp Web palette — kept local so the widget never borrows the brand tokens. */
+const WA = {
+  header: "#075E54",
+  headerDark: "#054c44",
+  accent: "#00A884",
+  launcher: "#25D366",
+  launcherDark: "#1DA851",
+  chatBg: "#ECE5DD",
+  incoming: "#FFFFFF",
+  outgoing: "#DCF8C6",
+  inputBg: "#F0F2F5",
+  time: "#667781",
+} as const;
+
+type AssistantStatus = {
+  configured: boolean;
+  mockMode: boolean;
+  model: string;
+  endpoint?: string;
+  provider?: string;
+} | null;
+
+function textOf(message: UIMessage): string {
+  return (message.parts ?? [])
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("")
+    .trim();
+}
+
+function TypingDots() {
+  return (
+    <span className="inline-flex items-center gap-1" aria-hidden>
+      {[0, 1, 2].map((index) => (
+        <span
+          key={index}
+          className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#9aa0a6]"
+          style={{ animationDelay: `${index * 140}ms` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function WidgetCopy(language: string) {
+  return language === "en"
+    ? {
+        launcher: "AI Assistant",
+        status: "online",
+        welcomeTitle: "AI Assistant",
+        welcomeBody: "Ask me anything about your tickets, payments and proposals.",
+        ariaOpen: "Open the AI Assistant chat",
+        ariaClose: "Close the AI Assistant chat",
+      }
+    : {
+        launcher: "এআই অ্যাসিস্ট্যান্ট",
+        status: "অনলাইন",
+        welcomeTitle: "এআই অ্যাসিস্ট্যান্ট",
+        welcomeBody: "আপনার টিকেট, পেমেন্ট ও প্রস্তাবনা নিয়ে যেকোনো প্রশ্ন করুন।",
+        ariaOpen: "এআই অ্যাসিস্ট্যান্ট চ্যাট খুলুন",
+        ariaClose: "এআই অ্যাসিস্ট্যান্ট চ্যাট বন্ধ করুন",
+      };
+}
+
+export default function AssistantLauncher() {
+  const pathname = usePathname();
+  const { language } = useLanguage();
+  const copy = clientAssistantCopyFor(language);
+  const widget = WidgetCopy(language);
+
+  const status = useAuthStore((state) => state.status);
+  const user = useAuthStore((state) => state.user);
+
+  // Only the exact home + client-dashboard routes, and only for a client user.
+  const isClientRoute =
+    pathname === "/" || pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
+  const isClientUser = Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
+  const shouldRender = isClientRoute && status === "authenticated" && isClientUser;
+
+  const [open, setOpen] = useState(false);
+  const [config, setConfig] = useState<AssistantStatus>(null);
+  const [configError, setConfigError] = useState<string>("");
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
+    transport: TRANSPORT,
+    onError: (chatError: Error) => {
+      reportClientError({
+        scope: "assistant-launcher",
+        message: chatError.message || "assistant request failed",
+        detail: { language, path: pathname },
+      });
+    },
+  });
+
+  const busy = chatStatus === "submitted" || chatStatus === "streaming";
+
+  // A records answer that replaced a failed model call is an incident worth
+  // recording: the browser console gets it, and `reportClientError` forwards it
+  // to the ERP Error Log at /desk/system/error-log — once per message.
+  const reportedFallbacks = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+
+      const text = textOf(message);
+      const marker =
+        (["AI মডেলের সাথে সংযোগ করা যায়নি", "AI মডেলের সংযোগ বিচ্ছিন্ন হয়েছে"].find((m) => text.includes(m))) ||
+        (text.includes("the AI model could not be reached") ? "the AI model could not be reached" : "");
+      if (!marker || reportedFallbacks.current.has(message.id)) continue;
+
+      reportedFallbacks.current.add(message.id);
+      const reason = (text.split(marker)[1]?.match(/^\s*\(([^)]{1,160})\)/) || [])[1] || "";
+      reportClientError({
+        scope: "assistant-launcher:fallback",
+        message: `Assistant answered from records — ${reason || "model unavailable"}`,
+        detail: {
+          marker,
+          reason,
+          messageId: message.id,
+          model: config?.model ?? "",
+          endpoint: config?.endpoint ?? "",
+          provider: config?.provider ?? "",
+          path: pathname,
+        },
+      });
+    }
+  }, [messages, config, pathname]);
+
+  // Ask the server whether it can actually answer (model configured / demo),
+  // once, the first time the panel is opened.
+  const probeDone = useRef(false);
+  useEffect(() => {
+    if (!open || probeDone.current) return;
+    probeDone.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch("/api/assistant/chat", { cache: "no-store" });
+        if (!response.ok) throw new Error(`status ${response.status}`);
+        const payload = (await response.json()) as {
+          configured?: boolean;
+          mockMode?: boolean;
+          model?: string;
+          endpoint?: string;
+          provider?: string;
+        };
+        if (!cancelled) {
+          setConfig({
+            configured: Boolean(payload.configured),
+            mockMode: Boolean(payload.mockMode),
+            model: String(payload.model || ""),
+            endpoint: String(payload.endpoint || ""),
+            provider: String(payload.provider || ""),
+          });
+        }
+      } catch (probeError) {
+        if (!cancelled) {
+          setConfig({ configured: false, mockMode: false, model: "", endpoint: "" });
+          setConfigError(probeError instanceof Error ? probeError.message : "status check failed");
+          reportClientError({
+            scope: "assistant-launcher:config",
+            message: "Assistant config probe failed",
+            detail: probeError instanceof Error ? probeError.message : String(probeError),
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // Close on Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  // Keep the newest message in view while the answer streams in.
+  const lastSignature = useMemo(() => {
+    const last = messages[messages.length - 1];
+    return last ? `${messages.length}:${textOf(last).length}` : "0";
+  }, [messages]);
+
+  useEffect(() => {
+    if (!open) return;
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+  }, [lastSignature, open, busy]);
+
+  // Focus the composer when the panel opens.
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  function submit(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    setDraft("");
+    void sendMessage({ text: trimmed });
+    inputRef.current?.focus();
+  }
+
+  const disabled = config !== null && !config.configured;
+  const showEmpty = messages.length === 0;
+
+  if (!shouldRender) return null;
+
+  return (
+    <div data-no-translate>
+      {/* Floating launcher — WhatsApp-style pill, bottom-right. */}
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={widget.ariaOpen}
+          className="group fixed bottom-5 right-5 z-[1000] inline-flex items-center gap-2.5 rounded-full py-2.5 pl-2.5 pr-4 text-white shadow-[0_10px_30px_rgba(0,0,0,0.28)] transition-transform duration-200 hover:scale-[1.03] active:scale-95 sm:bottom-6 sm:right-6"
+          style={{
+            background: `linear-gradient(135deg, ${WA.launcher} 0%, ${WA.launcherDark} 100%)`,
+          }}
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20">
+            <FiCpu size={18} />
+          </span>
+          <span className="text-[13.5px] font-bold tracking-wide">{widget.launcher}</span>
+          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70 opacity-60" />
+            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-[#25D366] bg-white" />
+          </span>
+        </button>
+      ) : null}
+
+      {/* Chat window */}
+      {open ? (
+        <section
+          role="dialog"
+          aria-label={widget.launcher}
+          className="fixed inset-x-2 bottom-2 z-[1000] flex h-[82dvh] max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.35)] sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[600px] sm:max-h-[calc(100dvh-3rem)] sm:w-[384px]"
+          style={{ backgroundColor: WA.chatBg }}
+        >
+          {/* Header — green bar with avatar, name and status. */}
+          <header
+            className="flex shrink-0 items-center gap-3 px-3 py-2.5 text-white"
+            style={{ backgroundColor: WA.header }}
+          >
+            <span
+              className="flex h-10 w-10 items-center justify-center rounded-full"
+              style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+            >
+              <FiCpu size={20} />
+            </span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[14.5px] font-semibold">{widget.welcomeTitle}</span>
+                {config?.mockMode ? (
+                  <span className="rounded-full bg-amber-400/90 px-1.5 py-[1px] text-[9px] font-bold text-[#5a3b00]">
+                    DEMO
+                  </span>
+                ) : null}
+              </div>
+              <span className="flex items-center gap-1.5 text-[11.5px] text-white/80">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80]" />
+                {widget.status}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              {messages.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setMessages([])}
+                  title={copy.clear}
+                  aria-label={copy.clear}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
+                >
+                  <FiRefreshCw size={15} />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                title={copy.clear}
+                aria-label={widget.ariaClose}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition hover:bg-white/15"
+              >
+                <FiX size={18} />
+              </button>
+            </div>
+          </header>
+
+          {/* Messages area. */}
+          <div
+            ref={scrollRef}
+            className="flex-1 overflow-y-auto px-3 py-3"
+            style={{
+              backgroundColor: WA.chatBg,
+              backgroundImage:
+                "radial-gradient(rgba(0,0,0,0.035) 1px, transparent 1px)",
+              backgroundSize: "18px 18px",
+            }}
+          >
+            {disabled ? (
+              <div className="mx-auto my-6 max-w-[280px] rounded-xl bg-white/90 p-4 text-center shadow-sm">
+                <h3 className="text-[13px] font-semibold text-[#7a4b00]">{copy.notConfiguredTitle}</h3>
+                <p className="mt-1 text-[12px] text-[#7a4b00]">{copy.notConfiguredBody}</p>
+              </div>
+            ) : showEmpty ? (
+              <div className="mx-auto my-4 flex max-w-[300px] flex-col items-center gap-3 text-center">
+                <span
+                  className="flex h-12 w-12 items-center justify-center rounded-full text-white"
+                  style={{ backgroundColor: WA.accent }}
+                >
+                  <FiCpu size={22} />
+                </span>
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[#173d34]">{widget.welcomeTitle}</h3>
+                  <p className="mt-1 text-[12px] text-[#4a5f59]">{widget.welcomeBody}</p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {copy.suggestions.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onClick={() => submit(suggestion)}
+                      className="rounded-full border border-black/10 bg-white px-3 py-1.5 text-left text-[11.5px] font-medium text-[#075E54] shadow-sm transition hover:bg-[#f3fbf7]"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((message) => {
+                const text = textOf(message);
+                if (!text) return null;
+                const isUser = message.role === "user";
+                return (
+                  <div
+                    key={message.id}
+                    className={`mb-2 flex w-full items-end gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}
+                  >
+                    {!isUser ? (
+                      <span
+                        className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
+                        style={{ backgroundColor: WA.accent }}
+                      >
+                        <FiCpu size={12} />
+                      </span>
+                    ) : null}
+                    <div
+                      className="max-w-[82%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[13px] leading-relaxed text-[#111b21] shadow-sm"
+                      style={{
+                        backgroundColor: isUser ? WA.outgoing : WA.incoming,
+                        borderTopRightRadius: isUser ? 4 : undefined,
+                        borderTopLeftRadius: isUser ? undefined : 4,
+                      }}
+                    >
+                      {text}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {chatStatus === "submitted" ? (
+              <div className="mb-2 flex items-end gap-1.5 justify-start">
+                <span
+                  className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{ backgroundColor: WA.accent }}
+                >
+                  <FiCpu size={12} />
+                </span>
+                <div className="rounded-2xl rounded-tl-[4px] bg-white px-3 py-2.5 shadow-sm">
+                  <TypingDots />
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Error / status footnotes. */}
+          {error ? (
+            <div className="mx-3 mb-1 rounded-lg bg-[#fde7e7] px-3 py-1.5 text-[11px] text-[#8a1c1c]">
+              <span className="font-semibold">{copy.errorTitle}.</span> {copy.errorBody}
+            </div>
+          ) : null}
+          {configError ? (
+            <p className="mx-3 mb-1 text-[10px] text-[#667781]">{configError}</p>
+          ) : null}
+
+          {/* Composer. */}
+          <form
+            className="flex shrink-0 items-end gap-2 px-2.5 py-2.5"
+            style={{ backgroundColor: WA.inputBg }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit(draft);
+            }}
+          >
+            <textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  submit(draft);
+                }
+              }}
+              rows={1}
+              disabled={disabled}
+              placeholder={copy.placeholder}
+              aria-label={copy.placeholder}
+              data-no-translate
+              className="max-h-24 min-h-[44px] w-full resize-none rounded-2xl bg-white px-4 py-2.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
+            />
+            {busy ? (
+              <button
+                type="button"
+                onClick={() => void stop()}
+                title={copy.stop}
+                aria-label={copy.stop}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+                style={{ backgroundColor: "#ef4444" }}
+              >
+                <FiSquare size={15} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={disabled || !draft.trim()}
+                title={copy.send}
+                aria-label={copy.send}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"
+                style={{ backgroundColor: WA.accent }}
+              >
+                <FiSend size={17} />
+              </button>
+            )}
+          </form>
+        </section>
+      ) : null}
+    </div>
+  );
+}

@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 import AuthBootstrap from "@/components/auth/AuthBootstrap";
+import AssistantLauncher from "@/components/assistant/AssistantLauncher";
 import QueryProvider from "@/components/providers/QueryProvider";
 import Toaster from "@/components/ui/Toaster";
 import InstallButton from "@/components/pwa/InstallButton";
@@ -117,6 +118,10 @@ export default async function RootLayout({
             {/* Hydrates the auth store so the sidebar and the dashboard agree. */}
             <AuthBootstrap />
             {children}
+            {/* Floating WhatsApp-style AI Assistant, only on `/` and
+                `/clientDashboard` for a signed-in customer. It self-gates by
+                route + auth, so mounting it once here covers both surfaces. */}
+            <AssistantLauncher />
             {/* Error / success / warning / info feedback for every surface. */}
             <Toaster />
             {/* PWA: register the service worker + offer the install prompt. */}
