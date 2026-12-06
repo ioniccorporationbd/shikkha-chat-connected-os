@@ -107,11 +107,16 @@ export default function AssistantLauncher() {
   const status = useAuthStore((state) => state.status);
   const user = useAuthStore((state) => state.user);
 
-  // Only the exact home + client-dashboard routes, and only for a client user.
-  const isClientRoute =
-    pathname === "/" || pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
-  const isClientUser = Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
-  const shouldRender = isClientRoute && status === "authenticated" && isClientUser;
+  // On the client dashboard the route guard (src/proxy.ts) has already proven a
+  // signed-in user is here, so we deliberately do NOT re-derive the role from the
+  // session shape (that can vary and was silently hiding the widget). On the
+  // public home page only a signed-in *client* sees it. Both stay on the exact
+  // root routes so we never float over the help-desk composer or a form.
+  const onClientDash =
+    pathname === CLIENT_DASHBOARD_PATH || pathname === `${CLIENT_DASHBOARD_PATH}/`;
+  const onHome =
+    pathname === "/" && Boolean(user) && dashboardPathFor(user) === CLIENT_DASHBOARD_PATH;
+  const shouldRender = status === "authenticated" && (onClientDash || onHome);
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
