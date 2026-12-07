@@ -27,6 +27,8 @@ import {
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
   fetchStaffOverview,
+  fetchStaffPaymentEntries,
+  fetchStaffPaymentEntryDetail,
   formatMoney,
 } from "@/lib/assistant/staff-data";
 
@@ -325,7 +327,7 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyPayments: tool({
       description:
-        "List Payment Entries this employee created (the /userDashboard/payment-entry page): id, date, amount, currency, status, mode of payment. Use it for questions about payments the user recorded.",
+        "List Payment Entries this employee created themselves (the /userDashboard/payment-entry page): id, date, amount, currency, status, mode of payment. Use it only for payments the user recorded personally. For the desk-wide list (all payment entries on /desk/expenses/payment-entry) use getPaymentEntries instead.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(30).optional().describe("How many payments to return (default 8)."),
       }),
@@ -345,6 +347,78 @@ export function createStaffAssistantTools(sid: string) {
             draft: row.docstatus === 0,
             mode: row.mode,
             party: row.party,
+          })),
+        };
+      },
+    }),
+
+    getPaymentEntries: tool({
+      description:
+        "List payment entries exactly as the desk page /desk/expenses/payment-entry shows them (frappe.client.get_list on the Payment Entry doctype, permission-scoped). Returns each entry's id, posting date, payment type (Receive/Pay/Internal Transfer), party, paid/received amount, currency, mode of payment, reference no, status and company. Use it for desk payment-entry questions ('all payment entries', 'received payments', 'payments to <party>'). Pass search (entry id / party / reference no), status (Draft / Submitted / Reconciled / Cancelled) or type (Receive/Pay) to narrow. For a single entry's full detail with references, call getPaymentEntryDetail.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(30).optional().describe("How many entries to return (default 8)."),
+        search: z.string().trim().optional().describe("Free text: entry id, party name or reference no."),
+        status: z.string().trim().optional().describe("Status filter, e.g. Draft, Submitted, Reconciled, Cancelled."),
+        type: z.string().trim().optional().describe("Payment type filter: Receive or Pay."),
+      }),
+      execute: async ({ limit, search, status, type }) => {
+        const result = await fetchStaffPaymentEntries(sid, { limit: limit ?? 8, search, status, type });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const currency = result.data[0]?.currency || "BDT";
+        return {
+          count: result.data.length,
+          currency,
+          payments: result.data.map((row) => ({
+            id: row.id,
+            date: row.date,
+            type: row.paymentType,
+            party: row.partyName || row.party,
+            amount: formatMoney(row.amount, row.currency),
+            mode: row.mode,
+            reference_no: row.referenceNo || undefined,
+            status: row.status,
+            company: row.company || undefined,
+          })),
+        };
+      },
+    }),
+
+    getPaymentEntryDetail: tool({
+      description:
+        "Full detail of ONE payment entry (the desk Payment Entry form): posting date, payment type, party, paid-from / paid-to accounts, paid / received / allocated / unallocated amounts, mode of payment, reference no & date, status, company, remarks, and its reference allocation rows (reference doctype, reference name, total, outstanding, allocated). Use when the user names a specific entry id such as ACC-PAY-2026-00045. Quote ids and amounts exactly.",
+      inputSchema: z.object({
+        entry: z.string().min(1).describe("The payment entry id, e.g. ACC-PAY-2026-00045."),
+      }),
+      execute: async ({ entry }) => {
+        const result = await fetchStaffPaymentEntryDetail(sid, entry);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          date: d.date,
+          type: d.paymentType,
+          party_type: d.partyType || undefined,
+          party: d.partyName || d.party,
+          party_id: d.party || undefined,
+          paid_from: d.paidFrom || undefined,
+          paid_to: d.paidTo || undefined,
+          paid: formatMoney(d.paid, d.currency),
+          received: formatMoney(d.received, d.currency),
+          total_allocated: formatMoney(d.totalAllocated, d.currency),
+          unallocated: formatMoney(d.unallocated, d.currency),
+          mode: d.mode || undefined,
+          reference_no: d.referenceNo || undefined,
+          reference_date: d.referenceDate || undefined,
+          status: d.status || undefined,
+          company: d.company || undefined,
+          remarks: d.remarks || undefined,
+          modified: d.modified || undefined,
+          references: d.references.map((r) => ({
+            doctype: r.referenceDoctype,
+            name: r.referenceName,
+            total: formatMoney(r.totalAmount, d.currency),
+            outstanding: formatMoney(r.outstandingAmount, d.currency),
+            allocated: formatMoney(r.allocatedAmount, d.currency),
           })),
         };
       },

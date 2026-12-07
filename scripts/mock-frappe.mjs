@@ -6136,46 +6136,124 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (dt === "Payment Entry") {
-      ok(response, [
-        {
-          name: "ACC-PAY-2026-00074",
-          posting_date: "2026-11-24",
-          payment_type: "Pay",
-          party_type: "Supplier",
-          party: "MSLSCS00001",
-          party_name: "MSL",
-          paid_amount: 5000,
-          received_amount: 0,
-          mode_of_payment: "Bank",
-          reference_no: "REF-74",
-          reference_date: "2026-11-24",
-          status: "Submitted",
-          docstatus: 1,
-          company: "MSL",
-          paid_from_account_currency: "BDT",
-          paid_to_account_currency: "BDT",
-          creation: "2026-11-24 10:00:00",
-        },
-        {
-          name: "ACC-PAY-2026-00075",
-          posting_date: "2026-11-20",
-          payment_type: "Receive",
-          party_type: "Customer",
-          party: "CUST-0001",
-          party_name: "Acme Ltd",
-          paid_amount: 0,
-          received_amount: 8000,
-          mode_of_payment: "Cash",
-          reference_no: "REF-75",
-          reference_date: "2026-11-20",
-          status: "Draft",
-          docstatus: 0,
-          company: "MSL",
-          paid_from_account_currency: "BDT",
-          paid_to_account_currency: "BDT",
-          creation: "2026-11-20 09:00:00",
-        },
-      ]);
+      // Two consumers:
+      //  - OWN-created history (/userDashboard/payment-entry + the assistant's
+      //    own "Payment entries" section) sends filters=[[owner,=,user]] and
+      //    expects the seeded two rows below — keep that output byte-identical.
+      //  - The DESK page /desk/expenses/payment-entry lists the whole doctype
+      //    (no owner filter); serve those rows from the paymentEntries store,
+      //    honouring or_filters (search / status / type) + limit_page_length.
+      let hasOwnerFilter = false;
+      try {
+        const parsedFilters = JSON.parse(url.searchParams.get("filters") || "[]");
+        if (Array.isArray(parsedFilters)) {
+          hasOwnerFilter = parsedFilters.some((f) => Array.isArray(f) && f[0] === "owner");
+        }
+      } catch {
+        hasOwnerFilter = false;
+      }
+      const limitParam = Number(url.searchParams.get("limit_page_length"));
+      const limit = Number.isFinite(limitParam) && limitParam > 0 ? limitParam : 0;
+
+      if (hasOwnerFilter) {
+        const ownRows = [
+          {
+            name: "ACC-PAY-2026-00074",
+            posting_date: "2026-11-24",
+            payment_type: "Pay",
+            party_type: "Supplier",
+            party: "MSLSCS00001",
+            party_name: "MSL",
+            paid_amount: 5000,
+            received_amount: 0,
+            mode_of_payment: "Bank",
+            reference_no: "REF-74",
+            reference_date: "2026-11-24",
+            status: "Submitted",
+            docstatus: 1,
+            company: "MSL",
+            paid_from_account_currency: "BDT",
+            paid_to_account_currency: "BDT",
+            creation: "2026-11-24 10:00:00",
+          },
+          {
+            name: "ACC-PAY-2026-00075",
+            posting_date: "2026-11-20",
+            payment_type: "Receive",
+            party_type: "Customer",
+            party: "CUST-0001",
+            party_name: "Acme Ltd",
+            paid_amount: 0,
+            received_amount: 8000,
+            mode_of_payment: "Cash",
+            reference_no: "REF-75",
+            reference_date: "2026-11-20",
+            status: "Draft",
+            docstatus: 0,
+            company: "MSL",
+            paid_from_account_currency: "BDT",
+            paid_to_account_currency: "BDT",
+            creation: "2026-11-20 09:00:00",
+          },
+        ];
+        ok(response, limit > 0 ? ownRows.slice(0, limit) : ownRows);
+        return;
+      }
+
+      // Desk-wide list.
+      const toListRow = (e) => ({
+        name: e.name,
+        posting_date: e.posting_date,
+        payment_type: e.payment_type,
+        party_type: e.party_type,
+        party: e.party,
+        party_name: e.party_name,
+        paid_amount: e.paid_amount,
+        received_amount: e.received_amount,
+        paid_from_account_currency: e.paid_from_account_currency || "BDT",
+        paid_to_account_currency: e.paid_to_account_currency || "BDT",
+        mode_of_payment: e.mode_of_payment,
+        reference_no: e.reference_no,
+        reference_date: e.reference_date,
+        status: e.status,
+        docstatus: e.docstatus ?? 0,
+        company: e.company,
+        creation: e.creation || `${e.posting_date || "2026-01-01"} 00:00:00`,
+      });
+
+      let deskRows = paymentEntries.filter((e) => (e.docstatus ?? 0) !== 2);
+
+      // or_filters: OR across all conditions (Frappe semantics). Supports the
+      // `like` operator used by the assistant's search/status/type narrowing.
+      let orFilters = [];
+      try {
+        const parsedOr = JSON.parse(url.searchParams.get("or_filters") || "[]");
+        if (Array.isArray(parsedOr)) orFilters = parsedOr;
+      } catch {
+        orFilters = [];
+      }
+      if (orFilters.length) {
+        const needle = (val) => String(val ?? "").replace(/%/g, "").toLowerCase();
+        deskRows = deskRows.filter((e) =>
+          orFilters.some((cond) => {
+            if (!Array.isArray(cond) || cond.length < 3) return false;
+            const [field, op, val] = cond;
+            const cell = String(e[field] ?? "").toLowerCase();
+            if (op === "like") return cell.includes(needle(val));
+            if (op === "=") return cell === String(val ?? "").toLowerCase();
+            return cell.includes(needle(val));
+          })
+        );
+      }
+
+      deskRows.sort((a, b) => {
+        const byDate = String(b.posting_date || "").localeCompare(String(a.posting_date || ""));
+        if (byDate !== 0) return byDate;
+        return String(b.creation || "").localeCompare(String(a.creation || ""));
+      });
+
+      const mapped = deskRows.map(toListRow);
+      ok(response, limit > 0 ? mapped.slice(0, limit) : mapped);
       return;
     }
     if (dt === "Payment Entry Reference") {
@@ -6349,6 +6427,16 @@ const server = createServer(async (request, response) => {
       const doc = expenseClaims.find((c) => c.name === name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Expense Claim ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    if (dt === "Payment Entry") {
+      const name = url.searchParams.get("name") || "";
+      const doc = paymentEntries.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Payment Entry ${name} not found.`, "Not Found");
         return;
       }
       ok(response, doc);

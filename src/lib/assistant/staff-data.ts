@@ -148,6 +148,46 @@ export interface StaffPayment {
   docstatus: number;
 }
 
+/** One Payment Entry as the desk page /desk/expenses/payment-entry lists it. */
+export interface StaffPaymentEntry {
+  id: string;
+  date: string;
+  paymentType: string;
+  partyType: string;
+  party: string;
+  partyName: string;
+  paid: number;
+  received: number;
+  amount: number;
+  currency: string;
+  mode: string;
+  referenceNo: string;
+  referenceDate: string;
+  status: string;
+  docstatus: number;
+  company: string;
+}
+
+/** One allocation row on a Payment Entry (Payment Entry Reference child). */
+export interface StaffPaymentEntryRef {
+  referenceDoctype: string;
+  referenceName: string;
+  totalAmount: number;
+  outstandingAmount: number;
+  allocatedAmount: number;
+}
+
+/** Full detail of ONE Payment Entry (the desk payment-entry form). */
+export interface StaffPaymentEntryDetail extends StaffPaymentEntry {
+  paidFrom: string;
+  paidTo: string;
+  totalAllocated: number;
+  unallocated: number;
+  remarks: string;
+  modified: string;
+  references: StaffPaymentEntryRef[];
+}
+
 export interface StaffJournalEntry {
   id: string;
   date: string;
@@ -805,6 +845,154 @@ export async function fetchMyStaffPayments(sid: string, limit = 8): Promise<Assi
       };
     });
   return { ok: true, data: payments };
+}
+
+/**
+ * Desk-wide Payment Entries (`/desk/expenses/payment-entry`, permission-scoped).
+ * Reads `frappe.client.get_list` on the Payment Entry doctype across the whole
+ * desk (no `owner = me` filter, unlike fetchMyStaffPayments). Pass search
+ * (entry id / party / reference no), status (Draft / Submitted / Reconciled /
+ * Cancelled) or type (Receive / Pay / Internal Transfer) to narrow.
+ */
+export async function fetchStaffPaymentEntries(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string; type?: string } = {}
+): Promise<AssistantDataResult<StaffPaymentEntry[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 10, 1), 20);
+  const fields = [
+    "name",
+    "posting_date",
+    "payment_type",
+    "party_type",
+    "party",
+    "party_name",
+    "paid_amount",
+    "received_amount",
+    "paid_from_account_currency",
+    "paid_to_account_currency",
+    "mode_of_payment",
+    "reference_no",
+    "reference_date",
+    "status",
+    "docstatus",
+    "company",
+    "creation",
+  ];
+  const params = new URLSearchParams();
+  params.set("doctype", "Payment Entry");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "posting_date desc, creation desc");
+  params.set("limit_page_length", String(limit));
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "party_name", "reference_no"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (opts.type?.trim()) or.push(["payment_type", "like", `%${opts.type.trim()}%`]);
+  if (opts.status?.trim()) {
+    const status = opts.status.trim();
+    for (const field of ["status", "payment_type"]) or.push([field, "like", `%${status}%`]);
+  }
+  if (or.length) params.set("or_filters", JSON.stringify(or));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  const entries = rows.map((row): StaffPaymentEntry => {
+    const type = str(row.payment_type).trim();
+    const paid = num(row.paid_amount);
+    const received = num(row.received_amount);
+    const amount = type.toLowerCase() === "pay" ? received || paid : paid || received;
+    const currency =
+      type.toLowerCase() === "pay"
+        ? str(row.paid_to_account_currency) || str(row.paid_from_account_currency) || "BDT"
+        : str(row.paid_from_account_currency) || str(row.paid_to_account_currency) || "BDT";
+    return {
+      id: str(row.name),
+      date: str(row.posting_date),
+      paymentType: type,
+      partyType: str(row.party_type),
+      party: str(row.party),
+      partyName: clip(str(row.party_name), 80),
+      paid,
+      received,
+      amount,
+      currency,
+      mode: str(row.mode_of_payment),
+      referenceNo: str(row.reference_no),
+      referenceDate: str(row.reference_date),
+      status: str(row.status),
+      docstatus: num(row.docstatus),
+      company: str(row.company),
+    };
+  });
+  return { ok: true, data: entries };
+}
+
+/** Full detail of ONE desk Payment Entry (header + allocation reference rows). */
+export async function fetchStaffPaymentEntryDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffPaymentEntryDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A Payment Entry id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "Payment Entry");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) {
+      return { ok: false, reason: "not_found", message: `Payment Entry ${trimmed} was not found.` };
+    }
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const type = str(doc.payment_type).trim();
+  const paid = num(doc.paid_amount);
+  const received = num(doc.received_amount);
+  const amount = type.toLowerCase() === "pay" ? received || paid : paid || received;
+  const currency =
+    type.toLowerCase() === "pay"
+      ? str(doc.paid_to_account_currency) || str(doc.paid_from_account_currency) || "BDT"
+      : str(doc.paid_from_account_currency) || str(doc.paid_to_account_currency) || "BDT";
+  const refs = Array.isArray(doc.references) ? (doc.references as Record<string, unknown>[]) : [];
+  const detail: StaffPaymentEntryDetail = {
+    id: str(doc.name) || trimmed,
+    date: str(doc.posting_date),
+    paymentType: type,
+    partyType: str(doc.party_type),
+    party: str(doc.party),
+    partyName: clip(str(doc.party_name), 80),
+    paid,
+    received,
+    amount,
+    currency,
+    mode: str(doc.mode_of_payment),
+    referenceNo: str(doc.reference_no),
+    referenceDate: str(doc.reference_date),
+    status: str(doc.status),
+    docstatus: num(doc.docstatus),
+    company: str(doc.company),
+    paidFrom: str(doc.paid_from),
+    paidTo: str(doc.paid_to),
+    totalAllocated: num(doc.total_allocated_amount),
+    unallocated: num(doc.unallocated_amount),
+    remarks: clip(str(doc.remarks), 200),
+    modified: str(doc.modified),
+    references: refs.map((r): StaffPaymentEntryRef => ({
+      referenceDoctype: str(r.reference_doctype),
+      referenceName: str(r.reference_name),
+      totalAmount: num(r.total_amount),
+      outstandingAmount: num(r.outstanding_amount),
+      allocatedAmount: num(r.allocated_amount),
+    })),
+  };
+  return { ok: true, data: detail };
 }
 
 /** Journal Entries created by this user (`/userDashboard/journal-entry`). */
