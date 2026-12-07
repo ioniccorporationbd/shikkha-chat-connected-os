@@ -14,9 +14,11 @@
  *   - a signed-in System User sees it on EVERY route (the whole dashboard, the
  *     public site, ticket threads, wizards) except the auth pages (/login,
  *     /register) and its own full-page chat (/…/assistant);
- *   - guests and Website/client users see it only on an exact allow-list: the
- *     public home page (`/`) and both dashboards' panels (stays out of the
- *     help-desk conversation composer and every form), and
+ *   - a signed-in Website (client) user likewise sees it on EVERY route (still
+ *     talking to the client endpoint/tools), same two exclusions;
+ *   - guests see it only on an exact allow-list: the public home page (`/`) and
+ *     both dashboards' panels (stays out of the help-desk conversation composer
+ *     and every form), and
  *   - it renders for every visitor on those routes (auth is not required to *see*
  *     the icon). A guest who asks a question is answered with a "please log in
  *     first" message that shows the absolute login link + a clickable button;
@@ -127,6 +129,11 @@ export default function AssistantLauncher() {
   // back to the staff route, so guests are explicitly excluded here — they keep the
   // client endpoint (and the "please log in" gate).
   const isStaffUser = authUser != null && dashboardPathFor(authUser) === STAFF_DASHBOARD_PATH;
+  // A signed-in Website (client) user likewise sees the floating assistant on every
+  // route they land on — but still talks to the CLIENT endpoint with client tools
+  // (tickets / payments / orders / …). Guests (authUser == null) are excluded here so
+  // the public site keeps its original, exact allow-list behaviour.
+  const isClientUser = authUser != null && dashboardPathFor(authUser) === CLIENT_DASHBOARD_PATH;
   // Copy follows the data source: staff suggestions (leads/customers/…) for staff,
   // client suggestions (tickets/payments/…) for everyone else.
   const copy = isStaffUser ? staffAssistantCopyFor(language) : clientAssistantCopyFor(language);
@@ -171,10 +178,12 @@ export default function AssistantLauncher() {
   //     one tap away on any page they land on. The only exceptions are the auth
   //     pages (/login, /register) and the assistant's own full-page chat
   //     (/…/assistant), where the bubble would duplicate the page itself.
-  //   • Everyone else (guests and Website/client users) keeps the original exact
-  //     allow-list: the public home page + both dashboards' panels.
-  // Matching is EXACT (optional trailing slash) for the allow-list; the System-User
-  // rule is deliberately route-wide. Auth is still enforced server-side by the chat
+  //   • A signed-in Website (client) user ALSO sees it on EVERY route — the same
+  //     one-tap access as staff — while still using the client endpoint and tools.
+  //   • Guests keep the original exact allow-list: the public home page + both
+  //     dashboards' panels (the dashboard guards redirect guests to /login anyway).
+  // Matching is EXACT (optional trailing slash) for the allow-list; the signed-in
+  // rules are deliberately route-wide. Auth is still enforced server-side by the chat
   // endpoint, and any error is surfaced to the console + ERP Error Log.
   const CLIENT_PANEL_ROUTES = [
     CLIENT_DASHBOARD_PATH,
@@ -204,7 +213,8 @@ export default function AssistantLauncher() {
   const isAuthRoute = /^\/(login|register)(\/|$)/.test(routeKey);
   const isAssistantPage = /\/assistant$/.test(routeKey);
   const staffAnywhere = isStaffUser && !isAuthRoute && !isAssistantPage;
-  const shouldRender = staffAnywhere || onHome || onClientPanel || onStaffPanel;
+  const clientAnywhere = isClientUser && !isAuthRoute && !isAssistantPage;
+  const shouldRender = staffAnywhere || clientAnywhere || onHome || onClientPanel || onStaffPanel;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
