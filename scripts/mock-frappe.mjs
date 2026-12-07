@@ -7562,6 +7562,8 @@ const server = createServer(async (request, response) => {
         priority: doc.priority,
         ticket_type: doc.ticket_type,
         raised_by: doc.raised_by,
+        customer: doc.customer,
+        agent: doc.agent,
         creation: doc.creation,
         modified: doc.modified,
       }));

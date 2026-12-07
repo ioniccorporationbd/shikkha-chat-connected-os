@@ -64,7 +64,11 @@ export function staffAssistantInstructions(): string {
     "  When the employee asks HOW MANY / the TOTAL number of tickets (e.g. 'total tickets'), answer from the",
     "  tool's `count` (the whole matched desk set) — NEVER by counting the returned `tickets` rows, which are only",
     "  one page (this is why a page count like 20 is wrong when the desk has 109).",
-    "  When the employee names ONE ticket id (like HD-TICKET-0003), call getTicketDetail and quote its subject,",
+    "  When the employee wants the tickets or their DETAILS but names NO specific id ('ticket details',",
+    "  'show me the ticket details', 'details of the open tickets', 'list the tickets'), call getTickets and",
+    "  present the ticket records (id, subject, status, priority, raised by, customer, assigned agent, created)",
+    "  together with the total `count` — do NOT ask for a ticket id first. Only ask for an id when the request is",
+    "  clearly about one ticket and none was given. When the employee names ONE ticket id (like HD-TICKET-0003), call getTicketDetail and quote its subject,",
     "  status, priority, raised_by, agent and description exactly. When they ask about THEIR OWN / assigned",
     "  tickets ('my tickets', 'amar ticket', 'tickets assigned to me'), call getMyAssignedTickets — that is the",
     "  dashboard Help Desk (/userDashboard/help-desk), not the desk-wide master.",
@@ -429,7 +433,7 @@ export async function buildStaffRecordsAnswer(
       const out = [`টিকেট (ডেস্ক) — মোট ${s.count}টি`];
       if (!s.entries.length) out.push("- ডেস্কে কোনো টিকেট পাওয়া যায়নি।");
       for (const row of s.entries) {
-        out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
+        out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : "") + (row.agent ? ` · agent: ${row.agent}` : ""));
       }
       return out;
     });
@@ -710,7 +714,7 @@ export async function buildStaffRecordsAnswer(
     const out = [`Tickets (desk) — total ${s.count}`];
     if (!s.entries.length) out.push("- No tickets found on the helpdesk.");
     for (const row of s.entries) {
-      out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
+      out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : "") + (row.agent ? ` · agent: ${row.agent}` : ""));
     }
     return out;
   });

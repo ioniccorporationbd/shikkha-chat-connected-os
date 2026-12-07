@@ -281,15 +281,15 @@ export interface StaffDeskTicket {
   priority: string;
   ticketType: string;
   raisedBy: string;
+  customer: string;
+  agent: string;
   created: string;
   modified: string;
 }
 
 export interface StaffDeskTicketDetail extends StaffDeskTicket {
   description: string;
-  customer: string;
   contact: string;
-  agent: string;
   company: string;
 }
 
@@ -1740,7 +1740,7 @@ export async function fetchStaffTickets(
   opts: { limit?: number; search?: string; status?: string } = {}
 ): Promise<AssistantDataResult<StaffDeskTicketSummary>> {
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
-  const fields = ["name", "subject", "status", "priority", "ticket_type", "raised_by", "creation", "modified"];
+  const fields = ["name", "subject", "status", "priority", "ticket_type", "raised_by", "customer", "agent", "creation", "modified"];
   const params = new URLSearchParams();
   params.set("doctype", "HD Ticket");
   params.set("fields", JSON.stringify(fields));
@@ -1774,6 +1774,8 @@ export async function fetchStaffTickets(
     priority: str(row.priority) || "Medium",
     ticketType: str(row.ticket_type),
     raisedBy: str(row.raised_by),
+    customer: str(row.customer),
+    agent: str(row.agent),
     created: str(row.creation),
     modified: str(row.modified),
   }));

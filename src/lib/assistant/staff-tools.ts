@@ -756,7 +756,7 @@ export function createStaffAssistantTools(sid: string) {
 
     getTickets: tool({
       description:
-        "The desk-wide Helpdesk ticket master (the /helpdesk/tickets page, HD Ticket doctype) — every ticket the signed-in user may Read across the helpdesk, not only their own. `count` is the TOTAL number of matching tickets across the whole desk (NOT the page size); `tickets` is only the first page. ALWAYS answer 'how many / total tickets' from `count` — NEVER by counting the `tickets` array (that was the 20-vs-109 bug). Returns id, subject, status, priority, ticket type, raised_by, created/modified. Use it for questions about support tickets in general, by status (Open, Replied, Resolved, Closed) or raised_by. Pass search (ticket id / subject / email) or status to narrow, or an id to getTicketDetail.",
+        "The desk-wide Helpdesk ticket master (the /helpdesk/tickets page, HD Ticket doctype) — every ticket the signed-in user may Read across the helpdesk, not only their own. Use it whenever the employee wants the tickets or their DETAILS (\"show me the ticket details\", \"list tickets\", \"details of the open tickets\") even without naming a specific id — present the rows. `count` is the TOTAL number of matching tickets across the whole desk (NOT the page size); `tickets` is only the first page. ALWAYS answer 'how many / total tickets' from `count` — NEVER by counting the `tickets` array (that was the 20-vs-109 bug). Each ticket returns id, subject, status, priority, ticket type, raised_by, customer, assigned agent, created/modified. Use it for questions about support tickets in general, by status (Open, Replied, Resolved, Closed) or raised_by. Pass search (ticket id / subject / email) or status to narrow, or an id to getTicketDetail for the full body.",
       inputSchema: z.object({
         search: z.string().trim().optional().describe("Optional text to match a ticket by id, subject or raised_by email."),
         status: z.string().trim().optional().describe("Optional status filter, e.g. Open, Replied, Resolved, Closed."),
@@ -779,6 +779,8 @@ export function createStaffAssistantTools(sid: string) {
             priority: row.priority,
             ticket_type: row.ticketType || undefined,
             raised_by: row.raisedBy || undefined,
+            customer: row.customer || undefined,
+            agent: row.agent || undefined,
             created: row.created || undefined,
           })),
         };
