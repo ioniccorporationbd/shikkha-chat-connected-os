@@ -215,6 +215,111 @@ export async function fetchMyPayments(sid: string, limit = 20): Promise<Assistan
   return { ok: true, data: payments };
 }
 
+/** One Payment Entry row — the record behind `/desk/accounts/payment-entry`. */
+export interface AssistantPaymentEntry {
+  id: string;
+  date: string;
+  type: string; // payment_type: Receive / Pay / Internal Transfer
+  party: string;
+  partyName: string;
+  amount: number;
+  currency: string;
+  status: string; // Submitted / Draft (display status)
+  docstatus: number; // 0 draft, 1 submitted, 2 cancelled
+  mode: string; // mode_of_payment
+  referenceNo: string;
+  referenceDate: string;
+  company: string;
+  allocated: number;
+  unallocated: number;
+}
+
+/** A customer's own Payment Entries with a paid/draft/all filter and summary. */
+export interface AssistantPaymentEntries {
+  rows: AssistantPaymentEntry[];
+  summary: { count: number; paidCount: number; paidTotal: number; currency: string };
+}
+
+/** `paid` = Status Submitted (docstatus 1); `draft` = docstatus 0; `all` = both. */
+export type PaymentStatusFilter = "all" | "paid" | "draft";
+
+/**
+ * The signed-in customer's own ERP **Payment Entry** records — the documents the
+ * desk page `/desk/accounts/payment-entry` lists. Sourced from the same
+ * session-scoped `payment_entry.list_mine` endpoint the portal Payments panel
+ * uses, so the records are resolved from the session (never a browser id) and
+ * one customer can never read another customer's payments.
+ *
+ * `status: "paid"` returns ONLY Status = Submitted entries (docstatus 1), which
+ * is exactly what the desk shows as a paid/submitted payment entry.
+ */
+export async function fetchMyPaymentEntries(
+  sid: string,
+  options: { limit?: number; status?: PaymentStatusFilter } = {}
+): Promise<AssistantDataResult<AssistantPaymentEntries>> {
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+  const status = options.status ?? "all";
+
+  const result = await callFrappe<{ linked?: boolean; payments?: Row[] }>(
+    "shikkha_os.api.v1.payment_entry.list_mine",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  if (result.data?.linked === false) {
+    return { ok: false, reason: "not_linked", message: "No Customer is linked to this account yet." };
+  }
+
+  const all = Array.isArray(result.data?.payments) ? result.data.payments : [];
+  // A cancelled (docstatus 2) entry is never part of a customer's history.
+  const live = all.filter((row) => Number(row.docstatus) !== 2);
+
+  const amountOf = (row: Row): number => num(row.paid_amount) || num(row.received_amount) || num(row.amount);
+
+  const chosen =
+    status === "paid"
+      ? live.filter((row) => Number(row.docstatus) === 1)
+      : status === "draft"
+        ? live.filter((row) => Number(row.docstatus) === 0)
+        : live;
+
+  const rows = chosen.slice(0, limit).map((row): AssistantPaymentEntry => {
+    return {
+      id: str(row.name),
+      date: str(row.posting_date),
+      type: str(row.payment_type),
+      party: str(row.party),
+      partyName: str(row.party_name),
+      amount: amountOf(row),
+      currency: str(row.currency) || str(row.paid_from_account_currency) || "BDT",
+      status: str(row.display_status) || str(row.status),
+      docstatus: num(row.docstatus),
+      mode: str(row.mode_of_payment),
+      referenceNo: str(row.reference_no),
+      referenceDate: str(row.reference_date),
+      company: str(row.company),
+      allocated: num(row.total_allocated_amount),
+      unallocated: num(row.unallocated_amount),
+    };
+  });
+
+  const paidRows = live.filter((row) => Number(row.docstatus) === 1);
+  const currency = str(paidRows[0]?.currency) || str(live[0]?.currency) || "BDT";
+  const paidTotal = paidRows.reduce((sum, row) => sum + amountOf(row), 0);
+
+  return {
+    ok: true,
+    data: {
+      rows,
+      summary: { count: rows.length, paidCount: paidRows.length, paidTotal, currency },
+    },
+  };
+}
+
 export interface AssistantOverview {
   name: string;
   roles: string[];

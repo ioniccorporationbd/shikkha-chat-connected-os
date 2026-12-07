@@ -15,6 +15,7 @@ import { z } from "zod";
 import {
   fetchMyCustomerProfile,
   fetchMyOverview,
+  fetchMyPaymentEntries,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyServiceBuild,
@@ -149,6 +150,41 @@ export function createAssistantTools(sid: string) {
             status: row.status,
             draft: row.docstatus === 0,
             mode: row.mode,
+          })),
+        };
+      },
+    }),
+
+    getMyPaymentEntries: tool({
+      description:
+        "List the signed-in customer's OWN Payment Entries — the ERP Payment Entry records behind the /desk/accounts/payment-entry page. Each entry has id, date, payment type, party name, amount, currency, status, mode of payment, reference no and company. Use it for ANY payment-entry question: 'my payment entries', 'my payments', 'how much did I pay', 'my submitted/paid payments'. IMPORTANT: a 'paid' payment entry means Status is SUBMITTED (docstatus 1) — pass status:'paid' to return only submitted entries; status:'draft' returns drafts; 'all' (default) returns both. These are always the signed-in user's own entries, never another customer's.",
+      inputSchema: z.object({
+        status: z
+          .enum(["all", "paid", "draft"])
+          .optional()
+          .describe("Filter: 'paid' = only Submitted (docstatus 1), 'draft' = only Draft, 'all' = both (default)."),
+        limit: z.number().int().min(1).max(50).optional().describe("How many entries to return (default 20)."),
+      }),
+      execute: async ({ status, limit }) => {
+        const result = await fetchMyPaymentEntries(sid, { status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const s = result.data.summary;
+        return {
+          count: s.count,
+          paid_count: s.paidCount,
+          paid_total: formatMoney(s.paidTotal, s.currency),
+          currency: s.currency,
+          entries: result.data.rows.map((row) => ({
+            id: row.id,
+            date: row.date,
+            payment_type: row.type || undefined,
+            party_name: row.partyName || undefined,
+            amount: formatMoney(row.amount, row.currency),
+            status: row.status,
+            draft: row.docstatus === 0,
+            mode_of_payment: row.mode || undefined,
+            reference_no: row.referenceNo || undefined,
+            company: row.company || undefined,
           })),
         };
       },
