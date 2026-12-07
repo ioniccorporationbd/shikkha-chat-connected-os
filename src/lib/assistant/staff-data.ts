@@ -260,6 +260,39 @@ export interface StaffDeskProposalDetail extends StaffDeskProposal {
   items: StaffDeskProposalItem[];
 }
 
+/** Desk-wide Helpdesk tickets (`/helpdesk/tickets`, HD Ticket doctype). */
+export interface StaffDeskTicket {
+  id: string;
+  subject: string;
+  status: string;
+  priority: string;
+  ticketType: string;
+  raisedBy: string;
+  created: string;
+  modified: string;
+}
+
+export interface StaffDeskTicketDetail extends StaffDeskTicket {
+  description: string;
+  customer: string;
+  contact: string;
+  agent: string;
+  company: string;
+}
+
+/** A ticket assigned to / queued for the signed-in staff member (`/userDashboard/help-desk`). */
+export interface StaffAssignedTicket {
+  id: string;
+  subject: string;
+  status: string;
+  statusLabel: string;
+  priority: string;
+  customer: string;
+  assignedAgent: string;
+  lastMessage: string;
+  lastMessageAt: string;
+}
+
 export interface StaffProposal {
   id: string;
   date: string;
@@ -1501,6 +1534,128 @@ export async function fetchStaffSalesOrderDetail(
     items,
   };
   return { ok: true, data: detail };
+}
+
+/**
+ * Desk-wide Helpdesk tickets (`/helpdesk/tickets`, `frappe.client.get_list` on the
+ * HD Ticket doctype, permission scoped). Pass search (ticket id / subject /
+ * raised_by) to narrow, status to filter. This is the full helpdesk master, not
+ * only the tickets assigned to the signed-in employee (see fetchStaffAssignedTickets).
+ */
+export async function fetchStaffTickets(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffDeskTicket[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = ["name", "subject", "status", "priority", "ticket_type", "raised_by", "creation", "modified"];
+  const params = new URLSearchParams();
+  params.set("doctype", "HD Ticket");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "modified desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "subject", "raised_by"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (!opts.status?.trim()) {
+    if (!or.length) or.push(["name", "like", "%"]); // catch-all so an unfiltered desk read always has an or_filter
+  }
+  if (or.length) params.set("or_filters", JSON.stringify(or));
+
+  const wantStatus = opts.status?.trim();
+  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  let tickets = rows.map((row): StaffDeskTicket => ({
+    id: str(row.name),
+    subject: clip(str(row.subject) || "(no subject)", 120),
+    status: str(row.status) || "Open",
+    priority: str(row.priority) || "Medium",
+    ticketType: str(row.ticket_type),
+    raisedBy: str(row.raised_by),
+    created: str(row.creation),
+    modified: str(row.modified),
+  }));
+  if (wantStatus) {
+    const target = wantStatus.toLowerCase();
+    tickets = tickets.filter((t) => t.status.toLowerCase().includes(target));
+  }
+  return { ok: true, data: tickets.slice(0, limit) };
+}
+
+/** Full detail of ONE desk Helpdesk ticket (`frappe.client.get` on HD Ticket). */
+export async function fetchStaffTicketDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffDeskTicketDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A ticket id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "HD Ticket");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Ticket ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const detail: StaffDeskTicketDetail = {
+    id: str(doc.name) || trimmed,
+    subject: clip(str(doc.subject) || "(no subject)", 140),
+    status: str(doc.status) || "Open",
+    priority: str(doc.priority) || "Medium",
+    ticketType: str(doc.ticket_type),
+    raisedBy: str(doc.raised_by),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+    description: clip(str(doc.description) || "", 600),
+    customer: str(doc.customer),
+    contact: str(doc.contact),
+    agent: str(doc.agent) || str(doc.agent_name) || str(doc._assign),
+    company: str(doc.company),
+  };
+  return { ok: true, data: detail };
+}
+
+/**
+ * The tickets assigned to / queued for the signed-in employee on the dashboard
+ * Help Desk (`/userDashboard/help-desk`) — the same session-scoped
+ * `list_conversations` feed that page reads, so "your assigned tickets" matches
+ * what the employee sees there.
+ */
+export async function fetchStaffAssignedTickets(
+  sid: string,
+  limit = 8
+): Promise<AssistantDataResult<StaffAssignedTicket[]>> {
+  const pageSize = Math.min(Math.max(limit, 1), 25);
+  const result = await callFrappe<{ conversations?: Record<string, unknown>[] }>(
+    `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}`,
+    { sid }
+  );
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
+  const tickets = conversations.slice(0, limit).map((row): StaffAssignedTicket => ({
+    id: str(row.ticketId) || str(row.name),
+    subject: clip(str(row.subject) || "(no subject)", 120),
+    status: str(row.status),
+    statusLabel: str(row.statusLabel) || str(row.currentStatus) || str(row.status),
+    priority: str(row.priority),
+    customer: str(row.customer) || str(row.counterpart),
+    assignedAgent: str(row.assignedAgent),
+    lastMessage: clip(str(row.lastMessage), 180),
+    lastMessageAt: str(row.lastMessageAt) || str(row.submittedAt),
+  }));
+  return { ok: true, data: tickets };
 }
 
 /** Sales Orders (Proposal) created by this user (`/userDashboard/sales-order`). */

@@ -1815,6 +1815,18 @@ const staffSalesOrderDocs = [
   { name: "SAL-ORD-2026-00001", customer: "CUST-0005", customer_name: "Sumaiya Akter", transaction_date: "2026-11-12", delivery_date: "2026-11-18", grand_total: 7500, currency: "BDT", status: "Cancelled", docstatus: 2, company: "Shikkha Solutions", creation: "2026-11-12 15:55:00", modified: "2026-11-12 15:55:00", items: [{ item_code: "ITM-0007", item_name: "Notebook Set", qty: 15, rate: 500, amount: 7500 }] },
 ];
 
+// Desk-wide Helpdesk tickets for the /helpdesk/tickets master and the staff
+// assistant's ticket-details answers — served on frappe.client get_list / get
+// (HD Ticket doctype) so the desk answer has stable data.
+const hdTicketDocs = [
+  { name: "HD-TICKET-0006", subject: "Payment gateway failing on checkout", status: "Open", priority: "High", ticket_type: "Incident", raised_by: "rahim@example.com", customer: "rahim@example.com", contact: "Rahim Uddin", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "Customers cannot complete payment — the gateway returns an error at the final step.", creation: "2026-12-04 10:15:00", modified: "2026-12-04 10:15:00" },
+  { name: "HD-TICKET-0005", subject: "Order status not updating", status: "Replied", priority: "Medium", ticket_type: "Question", raised_by: "rahim@example.com", customer: "rahim@example.com", contact: "Rahim Uddin", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "Order placed yesterday still shows Pending instead of Confirmed.", creation: "2026-12-02 09:40:00", modified: "2026-12-03 11:05:00" },
+  { name: "HD-TICKET-0004", subject: "Unable to reset password", status: "Resolved", priority: "Low", ticket_type: "Question", raised_by: "nusrat@example.com", customer: "nusrat@example.com", contact: "Nusrat Jahan", agent: "Sabina Akter", company: "Shikkha Solutions", description: "Password reset email never arrived; agent reset it manually.", creation: "2026-11-29 14:20:00", modified: "2026-11-30 10:00:00" },
+  { name: "HD-TICKET-0003", subject: "Invoice PDF shows wrong total", status: "Open", priority: "Urgent", ticket_type: "Incident", raised_by: "acme@example.com", customer: "acme@example.com", contact: "Acme Ltd", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "The generated invoice PDF total does not match the sales order Grand Total.", creation: "2026-11-26 16:45:00", modified: "2026-11-27 08:30:00" },
+  { name: "HD-TICKET-0002", subject: "Delivery address cannot be edited", status: "Replied", priority: "Medium", ticket_type: "Question", raised_by: "sumaiya@example.com", customer: "sumaiya@example.com", contact: "Sumaiya Akter", agent: "Sabina Akter", company: "Shikkha Solutions", description: "Wants to change the delivery address on an open order.", creation: "2026-11-20 13:10:00", modified: "2026-11-21 09:15:00" },
+  { name: "HD-TICKET-0001", subject: "Product listing images missing", status: "Closed", priority: "Low", ticket_type: "Bug", raised_by: "global@example.com", customer: "global@example.com", contact: "Global Traders", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "Several product images do not render on the listing page.", creation: "2026-11-14 11:00:00", modified: "2026-11-16 12:30:00" },
+];
+
 // ---- Extra seeded receipts (Customer A) ------------------------------------
 // A larger, varied history so the portal's status / amount / posting-date
 // filters, the rows-per-page selector and the summary / chart can be exercised
@@ -6608,6 +6620,44 @@ const server = createServer(async (request, response) => {
       ok(response, rows);
       return;
     }
+
+    if (dt === "HD Ticket") {
+      // Desk-wide Helpdesk ticket master (/helpdesk/tickets). Served from the
+      // stable seed, honouring an or_filters search (name / subject / raised_by)
+      // and limit_page_length, mirroring the real doctype list view.
+      const orStr = url.searchParams.get("or_filters") || "";
+      let rows = hdTicketDocs.map((doc) => ({
+        name: doc.name,
+        subject: doc.subject,
+        status: doc.status,
+        priority: doc.priority,
+        ticket_type: doc.ticket_type,
+        raised_by: doc.raised_by,
+        creation: doc.creation,
+        modified: doc.modified,
+      }));
+      try {
+        const orFilters = JSON.parse(orStr);
+        const needles = orFilters
+          .map((f) => (Array.isArray(f) ? String(f[2] ?? "") : ""))
+          .filter((s) => s.startsWith("%") || s.endsWith("%"))
+          .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+          .filter(Boolean);
+        if (needles.length) {
+          rows = rows.filter((r) =>
+            needles.some((n) =>
+              [r.name, r.subject, r.raised_by]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(n))
+            )
+          );
+        }
+      } catch { /* ignore malformed filters */ }
+      const hdLimit = Number(url.searchParams.get("limit_page_length")) || 0;
+      if (hdLimit > 0) rows = rows.slice(0, hdLimit);
+      ok(response, rows);
+      return;
+    }
     if (dt === "Journal Entry") {
       const filtersStr = url.searchParams.get("filters") || "";
       const hasOwner = filtersStr.includes('"owner"');
@@ -6718,6 +6768,17 @@ const server = createServer(async (request, response) => {
       const doc = MOCK_SALES_ORDERS.get(name) || staffSalesOrderDocs.find((e) => e.name === name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+
+    if (dt === "HD Ticket") {
+      const name = url.searchParams.get("name") || "";
+      const doc = hdTicketDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `HD Ticket ${name} not found.`, "Not Found");
         return;
       }
       ok(response, doc);

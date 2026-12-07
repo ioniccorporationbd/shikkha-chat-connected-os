@@ -21,6 +21,8 @@ import {
   fetchMyStaffPayments,
   fetchMyStaffProposals,
   fetchStaffSalesOrders,
+  fetchStaffTickets,
+  fetchStaffAssignedTickets,
   fetchMyStaffTasks,
   fetchStaffCustomers,
   fetchStaffSuppliers,
@@ -54,6 +56,12 @@ export function staffAssistantInstructions(): string {
     "  Completed, Cancelled) to narrow. When the employee names ONE order id (like SAL-ORD-2026-00002), call",
     "  getProposalDetail and quote its customer, dates, grand total, status and item lines exactly. Use",
     "  getMyProposals only when they ask about proposals THEY created themselves.",
+    "- For Helpdesk ticket questions: the desk-wide ticket master (the /helpdesk/tickets page) comes from",
+    "  getTickets — pass search (ticket id / subject / email) or status (Open, Replied, Resolved, Closed) to narrow.",
+    "  When the employee names ONE ticket id (like HD-TICKET-0003), call getTicketDetail and quote its subject,",
+    "  status, priority, raised_by, agent and description exactly. When they ask about THEIR OWN / assigned",
+    "  tickets ('my tickets', 'amar ticket', 'tickets assigned to me'), call getMyAssignedTickets — that is the",
+    "  dashboard Help Desk (/userDashboard/help-desk), not the desk-wide master.",
     "- The /userDashboard/leads page has FIVE views: All Leads, My Leads (leads you own), Assigned Tasks",
     "  (tasks assigned to you), Completed Tasks (status Done/Closed) and All Tasks. For lead questions use",
     "  getMyLeads (mine=false → All Leads, mine=true → My Leads; pass search for a name/organization/mobile and",
@@ -121,7 +129,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals, deskProposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals, deskProposals, deskTickets, assignedTickets] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -140,6 +148,8 @@ export async function buildStaffRecordsAnswer(
       fetchStaffJournalEntries(sid, { limit: 6 }),
       fetchMyStaffProposals(sid, 5),
       fetchStaffSalesOrders(sid, { limit: 6 }),
+      fetchStaffTickets(sid, { limit: 6 }),
+      fetchStaffAssignedTickets(sid, 5),
     ]);
 
   const lines: string[] = [];
@@ -387,6 +397,28 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
+    section("টিকেট (ডেস্ক)", deskTickets, (rows) => {
+      const out = [`টিকেট (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- ডেস্কে কোনো টিকেট পাওয়া যায়নি।");
+      for (const row of rows) {
+        out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
+      }
+      return out;
+    });
+
+    section("আমার টিকেট", assignedTickets, (rows) => {
+      const out = [`আমার টিকেট (অ্যাসাইনড) — ${rows.length}`];
+      if (!rows.length) out.push("- আপনার কোনো অ্যাসাইনড টিকেট নেই।");
+      for (const row of rows) {
+        out.push(
+          `- ${row.id} — ${row.subject} — ${row.statusLabel || row.status}` +
+            (row.priority ? ` · ${row.priority}` : "") +
+            (row.lastMessageAt ? ` — ${row.lastMessageAt}` : "")
+        );
+      }
+      return out;
+    });
+
     section("প্রস্তাবনা", proposals, (rows) => {
       const out = [`প্রস্তাবনা (${rows.length})`];
       if (!rows.length) out.push("- আপনি এখনো কোনো প্রস্তাবনা তৈরি করেননি।");
@@ -601,6 +633,28 @@ export async function buildStaffRecordsAnswer(
     if (!rows.length) out.push("- No proposals (sales orders) found on the desk.");
     for (const row of rows) {
       out.push(`- ${row.id} — ${row.customerName || row.customer} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
+    }
+    return out;
+  });
+
+  section("Tickets (desk)", deskTickets, (rows) => {
+    const out = [`Tickets (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No tickets found on the helpdesk.");
+    for (const row of rows) {
+      out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
+    }
+    return out;
+  });
+
+  section("My assigned tickets", assignedTickets, (rows) => {
+    const out = [`My assigned tickets — ${rows.length}`];
+    if (!rows.length) out.push("- You have no tickets assigned to you.");
+    for (const row of rows) {
+      out.push(
+        `- ${row.id} — ${row.subject} — ${row.statusLabel || row.status}` +
+          (row.priority ? ` · ${row.priority}` : "") +
+          (row.lastMessageAt ? ` — ${row.lastMessageAt}` : "")
+      );
     }
     return out;
   });

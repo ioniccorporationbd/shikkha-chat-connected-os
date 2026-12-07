@@ -28,6 +28,9 @@ import {
   fetchStaffSupplierDetail,
   fetchStaffSalesOrders,
   fetchStaffSalesOrderDetail,
+  fetchStaffTickets,
+  fetchStaffTicketDetail,
+  fetchStaffAssignedTickets,
   fetchStaffExpenseClaimDetail,
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
@@ -683,6 +686,87 @@ export function createStaffAssistantTools(sid: string) {
             qty: it.qty,
             rate: formatMoney(it.rate, d.currency),
             amount: formatMoney(it.amount, d.currency),
+          })),
+        };
+      },
+    }),
+
+    getTickets: tool({
+      description:
+        "The desk-wide Helpdesk ticket master (the /helpdesk/tickets page, HD Ticket doctype) — every ticket the signed-in user may Read across the helpdesk, not only their own. Returns id, subject, status, priority, ticket type, raised_by, created/modified. Use it for questions about support tickets in general, by status (Open, Replied, Resolved, Closed) or raised_by. Pass search (ticket id / subject / email) or status to narrow, or an id to getTicketDetail.",
+      inputSchema: z.object({
+        search: z.string().trim().optional().describe("Optional text to match a ticket by id, subject or raised_by email."),
+        status: z.string().trim().optional().describe("Optional status filter, e.g. Open, Replied, Resolved, Closed."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
+      }),
+      execute: async ({ search, status, limit }) => {
+        const result = await fetchStaffTickets(sid, { search, status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          status: status || null,
+          tickets: result.data.map((row) => ({
+            id: row.id,
+            subject: row.subject,
+            status: row.status,
+            priority: row.priority,
+            ticket_type: row.ticketType || undefined,
+            raised_by: row.raisedBy || undefined,
+            created: row.created || undefined,
+          })),
+        };
+      },
+    }),
+
+    getTicketDetail: tool({
+      description:
+        "Full detail of ONE desk Helpdesk ticket from /helpdesk/tickets (frappe.client.get on HD Ticket): subject, status, priority, ticket type, raised_by, customer, contact, assigned agent, company, created/modified and the description/body. Use it when the employee names a specific ticket id (like HD-TICKET-0003).",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The Helpdesk ticket id, e.g. HD-TICKET-0003."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffTicketDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          subject: d.subject,
+          status: d.status,
+          priority: d.priority,
+          ticket_type: d.ticketType || undefined,
+          raised_by: d.raisedBy || undefined,
+          customer: d.customer || undefined,
+          contact: d.contact || undefined,
+          agent: d.agent || undefined,
+          company: d.company || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+          description: d.description || undefined,
+        };
+      },
+    }),
+
+    getMyAssignedTickets: tool({
+      description:
+        "The tickets assigned to / queued for the signed-in employee on the dashboard Help Desk (the /userDashboard/help-desk page). Use this when the employee asks about THEIR OWN tickets / assigned tickets / 'my tickets' / 'amar ticket'. Distinct from getTickets (the desk-wide /helpdesk/tickets master). Returns id, subject, status, priority, customer, assigned agent, last message + time.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(25).optional().describe("How many assigned tickets to return (default 8)."),
+      }),
+      execute: async ({ limit }) => {
+        const result = await fetchStaffAssignedTickets(sid, limit);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          tickets: result.data.map((row) => ({
+            id: row.id,
+            subject: row.subject,
+            status: row.statusLabel || row.status,
+            priority: row.priority || undefined,
+            customer: row.customer || undefined,
+            assigned_agent: row.assignedAgent || undefined,
+            last_message: row.lastMessage || undefined,
+            last_message_at: row.lastMessageAt || undefined,
           })),
         };
       },
