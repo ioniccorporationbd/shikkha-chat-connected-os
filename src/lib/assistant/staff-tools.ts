@@ -24,6 +24,12 @@ import {
   fetchMyStaffTasks,
   fetchStaffCustomers,
   fetchStaffCustomerDetail,
+  fetchStaffCrmLeads,
+  fetchStaffCrmLeadDetail,
+  fetchStaffCrmTasks,
+  fetchStaffCrmTaskDetail,
+  fetchStaffCrmNotes,
+  fetchStaffCrmNoteDetail,
   fetchStaffSuppliers,
   fetchStaffSupplierDetail,
   fetchStaffSalesOrders,
@@ -768,6 +774,173 @@ export function createStaffAssistantTools(sid: string) {
             last_message: row.lastMessage || undefined,
             last_message_at: row.lastMessageAt || undefined,
           })),
+        };
+      },
+    }),
+
+    getCrmLeads: tool({
+      description:
+        "The desk-wide CRM lead master (the CRM app's /crm/leads/view/list page, Frappe CRM 'CRM Lead' doctype) — every lead the signed-in user may Read, NOT just their own assigned leads. Use it for questions about CRM leads in general, by status (New, Contacted, Qualified, Converted, Lost, ...) or lead owner. Returns id, name, email, mobile, organization, status, source, owner, temperature, score, created/modified. Pass search (id / name / email / organization) or status to narrow, or an id to getCrmLeadDetail. Distinct from the employee's OWN leads feed.",
+      inputSchema: z.object({
+        search: z.string().trim().optional().describe("Optional text to match a lead by id, name, email or organization."),
+        status: z.string().trim().optional().describe("Optional CRM lead status filter, e.g. New, Contacted, Qualified, Converted, Lost."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many leads to return (default 8)."),
+      }),
+      execute: async ({ search, status, limit }) => {
+        const result = await fetchStaffCrmLeads(sid, { search, status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          status: status || null,
+          leads: result.data.map((row) => ({
+            id: row.id,
+            name: row.name,
+            email: row.email || undefined,
+            mobile: row.mobile || undefined,
+            organization: row.organization || undefined,
+            status: row.status,
+            source: row.source || undefined,
+            owner: row.owner || undefined,
+            temperature: row.temperature || undefined,
+            score: row.score || undefined,
+            created: row.created || undefined,
+          })),
+        };
+      },
+    }),
+
+    getCrmLeadDetail: tool({
+      description:
+        "Full detail of ONE CRM lead from /crm/leads/view/list (frappe.client.get on CRM Lead): name, email, mobile, organization, status, source, owner, temperature, score, job title, industry, territory, website, converted flag, created/modified. Use it when the employee names a specific CRM lead id (like CRM-LEAD-0001).",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The CRM lead id, e.g. CRM-LEAD-0001."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffCrmLeadDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          name: d.name,
+          email: d.email || undefined,
+          mobile: d.mobile || undefined,
+          organization: d.organization || undefined,
+          status: d.status,
+          source: d.source || undefined,
+          owner: d.owner || undefined,
+          temperature: d.temperature || undefined,
+          score: d.score || undefined,
+          job_title: d.jobTitle || undefined,
+          industry: d.industry || undefined,
+          territory: d.territory || undefined,
+          website: d.website || undefined,
+          converted: d.converted,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+        };
+      },
+    }),
+
+    getCrmTasks: tool({
+      description:
+        "The desk-wide CRM task master (the CRM app's /crm/tasks/view/list page, Frappe CRM 'CRM Task' doctype) — every task the signed-in user may Read, NOT just their own. Use it for questions about CRM tasks in general, by status (Backlog, Todo, In Progress, Done, Canceled) or assignee. Returns id, title, status, priority, assigned_to, due date, reference, created/modified. Pass search (id / title / assignee) or status to narrow, or an id to getCrmTaskDetail.",
+      inputSchema: z.object({
+        search: z.string().trim().optional().describe("Optional text to match a task by id, title or assignee email."),
+        status: z.string().trim().optional().describe("Optional task status filter, e.g. Backlog, Todo, In Progress, Done, Canceled."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many tasks to return (default 8)."),
+      }),
+      execute: async ({ search, status, limit }) => {
+        const result = await fetchStaffCrmTasks(sid, { search, status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          status: status || null,
+          tasks: result.data.map((row) => ({
+            id: row.id,
+            title: row.title,
+            status: row.status,
+            priority: row.priority || undefined,
+            assigned_to: row.assignedTo || undefined,
+            due_date: row.dueDate || undefined,
+            reference: row.reference || undefined,
+            created: row.created || undefined,
+          })),
+        };
+      },
+    }),
+
+    getCrmTaskDetail: tool({
+      description:
+        "Full detail of ONE CRM task from /crm/tasks/view/list (frappe.client.get on CRM Task): title, status, priority, assigned_to, due date, reference document, completed_on, created/modified and the description. Use it when the employee names a specific CRM task id.",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The CRM task id."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffCrmTaskDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          title: d.title,
+          status: d.status,
+          priority: d.priority || undefined,
+          assigned_to: d.assignedTo || undefined,
+          due_date: d.dueDate || undefined,
+          reference: d.reference || undefined,
+          completed_on: d.completedOn || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+          description: d.description || undefined,
+        };
+      },
+    }),
+
+    getCrmNotes: tool({
+      description:
+        "The desk-wide CRM note master (the CRM app's /crm/notes/view/list page, Frappe CRM 'FCRM Note' doctype) — every note the signed-in user may Read. Use it for questions about CRM notes in general, by title or the document they are attached to. Returns id, title, reference, pinned, owner, created/modified. Pass search (id / title / content) to narrow, or an id to getCrmNoteDetail.",
+      inputSchema: z.object({
+        search: z.string().trim().optional().describe("Optional text to match a note by id, title or content."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many notes to return (default 8)."),
+      }),
+      execute: async ({ search, limit }) => {
+        const result = await fetchStaffCrmNotes(sid, { search, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          notes: result.data.map((row) => ({
+            id: row.id,
+            title: row.title,
+            reference: row.reference || undefined,
+            pinned: row.pinned,
+            owner: row.owner || undefined,
+            created: row.created || undefined,
+          })),
+        };
+      },
+    }),
+
+    getCrmNoteDetail: tool({
+      description:
+        "Full detail of ONE CRM note from /crm/notes/view/list (frappe.client.get on FCRM Note): title, reference document, pinned, owner, created/modified and the note body/content. Use it when the employee names a specific CRM note id or asks what a note says.",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The CRM note id."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffCrmNoteDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          title: d.title,
+          reference: d.reference || undefined,
+          pinned: d.pinned,
+          owner: d.owner || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+          content: d.content || undefined,
         };
       },
     }),

@@ -1827,6 +1827,34 @@ const hdTicketDocs = [
   { name: "HD-TICKET-0001", subject: "Product listing images missing", status: "Closed", priority: "Low", ticket_type: "Bug", raised_by: "global@example.com", customer: "global@example.com", contact: "Global Traders", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "Several product images do not render on the listing page.", creation: "2026-11-14 11:00:00", modified: "2026-11-16 12:30:00" },
 ];
 
+// Desk-wide CRM leads for /crm/leads/view/list (CRM Lead doctype) — staff
+// assistant answers served on frappe.client get_list / get.
+const crmLeadDocs = [
+  { name: "CRM-LEAD-2026-00001", first_name: "Ayesha", last_name: "Rahman", email: "ayesha.rahman@example.com", mobile_no: "8801711000111", organization: "Bright Textiles Ltd", status: "Qualified", source: "Referral", lead_owner: "tamim@example.com", lead_temperature: "Warm", lead_score: 78, job_title: "Procurement Head", industry: "Textiles", territory: "Dhaka", website: "brighttextiles.example.com", converted: 0, creation: "2026-11-20 10:00:00", modified: "2026-12-04 15:20:00" },
+  { name: "CRM-LEAD-2026-00002", first_name: "Rashed", last_name: "Karim", email: "rashed.karim@example.com", mobile_no: "8801811000222", organization: "Karim Traders", status: "New", source: "Website", lead_owner: "tamim@example.com", lead_temperature: "Hot", lead_score: 91, job_title: "Owner", industry: "Retail", territory: "Chattogram", website: "", converted: 0, creation: "2026-12-02 09:15:00", modified: "2026-12-05 11:00:00" },
+  { name: "CRM-LEAD-2026-00003", first_name: "Farhana", last_name: "Akter", email: "farhana.akter@example.com", mobile_no: "8801911000333", organization: "Green Agro", status: "Contacted", source: "Exhibition", lead_owner: "sabina@example.com", lead_temperature: "Warm", lead_score: 64, job_title: "Operations Manager", industry: "Agriculture", territory: "Sylhet", website: "", converted: 0, creation: "2026-11-25 14:30:00", modified: "2026-12-03 10:10:00" },
+  { name: "CRM-LEAD-2026-00004", first_name: "Imran", last_name: "Hossain", email: "imran.hossain@example.com", mobile_no: "8801611000444", organization: "Hossain Electronics", status: "Converted", source: "Cold Call", lead_owner: "sabina@example.com", lead_temperature: "Hot", lead_score: 88, job_title: "Director", industry: "Electronics", territory: "Dhaka", website: "hossaonelectronics.example.com", converted: 1, creation: "2026-11-10 08:45:00", modified: "2026-11-28 16:40:00" },
+  { name: "CRM-LEAD-2026-00005", first_name: "Sadia", last_name: "Islam", email: "sadia.islam@example.com", mobile_no: "8801511000555", organization: "Islam Fashion House", status: "Lost", source: "Referral", lead_owner: "tamim@example.com", lead_temperature: "Cold", lead_score: 32, job_title: "Founder", industry: "Fashion", territory: "Khulna", website: "", converted: 0, creation: "2026-11-05 12:20:00", modified: "2026-11-30 09:00:00" },
+];
+
+// Desk-wide CRM tasks for /crm/tasks/view/list (CRM Task doctype).
+const crmTaskDocs = [
+  { name: "CRM-TASK-2026-00001", title: "Call Ayesha about the demo", status: "Todo", priority: "High", assigned_to: "tamim@example.com", due_date: "2026-12-10", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00001", completed_on: "", description: "Confirm the POS demo slot and share the agenda.", creation: "2026-12-03 09:00:00", modified: "2026-12-05 10:30:00" },
+  { name: "CRM-TASK-2026-00002", title: "Send proposal to Karim Traders", status: "In Progress", priority: "Medium", assigned_to: "sabina@example.com", due_date: "2026-12-09", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00002", completed_on: "", description: "Draft pricing for 2 POS terminals + annual support.", creation: "2026-12-02 11:15:00", modified: "2026-12-04 14:20:00" },
+  { name: "CRM-TASK-2026-00003", title: "Follow up with Green Agro", status: "Backlog", priority: "Low", assigned_to: "tamim@example.com", due_date: "2026-12-15", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00003", completed_on: "", description: "Check interest after the exhibition.", creation: "2026-11-26 15:40:00", modified: "2026-12-01 09:25:00" },
+  { name: "CRM-TASK-2026-00004", title: "Onboard Hossain Electronics", status: "Done", priority: "High", assigned_to: "tamim@example.com", due_date: "2026-12-05", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00004", completed_on: "2026-12-05 17:00:00", description: "Contract signed; created the customer and handed to support.", creation: "2026-11-28 10:00:00", modified: "2026-12-05 17:05:00" },
+  { name: "CRM-TASK-2026-00005", title: "Re-engage Sadia Islam", status: "Canceled", priority: "Low", assigned_to: "sabina@example.com", due_date: "2026-12-20", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00005", completed_on: "", description: "Lead chose another vendor; revisit next quarter.", creation: "2026-11-30 09:00:00", modified: "2026-12-01 11:00:00" },
+];
+
+// Desk-wide CRM notes for /crm/notes/view/list (FCRM Note doctype).
+const crmNoteDocs = [
+  { name: "NOTE-2026-00001", title: "Pricing objection", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00001", pinned: 1, owner: "tamim@example.com", content: "Ayesha wants a 10% volume discount before signing. Discussed annual billing to offset it.", creation: "2026-12-04 15:20:00", modified: "2026-12-04 15:20:00" },
+  { name: "NOTE-2026-00002", title: "Demo feedback", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00002", pinned: 0, owner: "sabina@example.com", content: "Rashed liked the POS module; asked for offline mode and multi-branch reports.", creation: "2026-12-04 12:00:00", modified: "2026-12-04 12:00:00" },
+  { name: "NOTE-2026-00003", title: "Competitor mention", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00003", pinned: 0, owner: "tamim@example.com", content: "Farhana currently uses a local ERP; comparing our reporting against theirs.", creation: "2026-12-03 10:10:00", modified: "2026-12-03 10:10:00" },
+  { name: "NOTE-2026-00004", title: "Contract signed", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00004", pinned: 1, owner: "tamim@example.com", content: "Signed a 1-year contract for 2 POS terminals. Kickoff scheduled with support.", creation: "2026-12-05 17:00:00", modified: "2026-12-05 17:00:00" },
+  { name: "NOTE-2026-00005", title: "Lost reason", reference_doctype: "CRM Lead", reference_docname: "CRM-LEAD-2026-00005", pinned: 0, owner: "sabina@example.com", content: "Chose a cheaper local vendor. Keep on the nurture list for next quarter.", creation: "2026-11-30 09:05:00", modified: "2026-11-30 09:05:00" },
+];
+
 // ---- Extra seeded receipts (Customer A) ------------------------------------
 // A larger, varied history so the portal's status / amount / posting-date
 // filters, the rows-per-page selector and the summary / chart can be exercised
@@ -6658,6 +6686,127 @@ const server = createServer(async (request, response) => {
       ok(response, rows);
       return;
     }
+
+    if (dt === "CRM Lead") {
+      // Desk-wide CRM leads (/crm/leads/view/list). Served from the stable seed,
+      // honouring an or_filters search (name / first_name / last_name / email /
+      // organization) and limit_page_length, mirroring the CRM Lead list view.
+      const orStr = url.searchParams.get("or_filters") || "";
+      let rows = crmLeadDocs.map((doc) => ({
+        name: doc.name,
+        first_name: doc.first_name,
+        last_name: doc.last_name,
+        email: doc.email,
+        mobile_no: doc.mobile_no,
+        organization: doc.organization,
+        status: doc.status,
+        source: doc.source,
+        lead_owner: doc.lead_owner,
+        lead_temperature: doc.lead_temperature,
+        lead_score: doc.lead_score,
+        creation: doc.creation,
+        modified: doc.modified,
+      }));
+      try {
+        const orFilters = JSON.parse(orStr);
+        const needles = orFilters
+          .map((f) => (Array.isArray(f) ? String(f[2] ?? "") : ""))
+          .filter((s) => s.startsWith("%") || s.endsWith("%"))
+          .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+          .filter(Boolean);
+        if (needles.length) {
+          rows = rows.filter((r) =>
+            needles.some((n) =>
+              [r.name, r.first_name, r.last_name, r.email, r.organization]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(n))
+            )
+          );
+        }
+      } catch { /* ignore malformed filters */ }
+      const crmLeadLimit = Number(url.searchParams.get("limit_page_length")) || 0;
+      if (crmLeadLimit > 0) rows = rows.slice(0, crmLeadLimit);
+      ok(response, rows);
+      return;
+    }
+
+    if (dt === "CRM Task") {
+      // Desk-wide CRM tasks (/crm/tasks/view/list). Served from the stable seed,
+      // honouring an or_filters search (name / title / assigned_to) and limit.
+      const orStr = url.searchParams.get("or_filters") || "";
+      let rows = crmTaskDocs.map((doc) => ({
+        name: doc.name,
+        title: doc.title,
+        status: doc.status,
+        priority: doc.priority,
+        assigned_to: doc.assigned_to,
+        due_date: doc.due_date,
+        reference_doctype: doc.reference_doctype,
+        reference_docname: doc.reference_docname,
+        creation: doc.creation,
+        modified: doc.modified,
+      }));
+      try {
+        const orFilters = JSON.parse(orStr);
+        const needles = orFilters
+          .map((f) => (Array.isArray(f) ? String(f[2] ?? "") : ""))
+          .filter((s) => s.startsWith("%") || s.endsWith("%"))
+          .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+          .filter(Boolean);
+        if (needles.length) {
+          rows = rows.filter((r) =>
+            needles.some((n) =>
+              [r.name, r.title, r.assigned_to]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(n))
+            )
+          );
+        }
+      } catch { /* ignore malformed filters */ }
+      const crmTaskLimit = Number(url.searchParams.get("limit_page_length")) || 0;
+      if (crmTaskLimit > 0) rows = rows.slice(0, crmTaskLimit);
+      ok(response, rows);
+      return;
+    }
+
+    if (dt === "FCRM Note") {
+      // Desk-wide CRM notes (/crm/notes/view/list). Served from the stable seed,
+      // honouring an or_filters search (name / title / content) and limit.
+      const orStr = url.searchParams.get("or_filters") || "";
+      let rows = crmNoteDocs.map((doc) => ({
+        name: doc.name,
+        title: doc.title,
+        reference_doctype: doc.reference_doctype,
+        reference_docname: doc.reference_docname,
+        pinned: doc.pinned,
+        owner: doc.owner,
+        content: doc.content,
+        creation: doc.creation,
+        modified: doc.modified,
+      }));
+      try {
+        const orFilters = JSON.parse(orStr);
+        const needles = orFilters
+          .map((f) => (Array.isArray(f) ? String(f[2] ?? "") : ""))
+          .filter((s) => s.startsWith("%") || s.endsWith("%"))
+          .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+          .filter(Boolean);
+        if (needles.length) {
+          rows = rows.filter((r) =>
+            needles.some((n) =>
+              [r.name, r.title, r.content]
+                .filter(Boolean)
+                .some((v) => String(v).toLowerCase().includes(n))
+            )
+          );
+        }
+      } catch { /* ignore malformed filters */ }
+      const crmNoteLimit = Number(url.searchParams.get("limit_page_length")) || 0;
+      if (crmNoteLimit > 0) rows = rows.slice(0, crmNoteLimit);
+      ok(response, rows);
+      return;
+    }
+
     if (dt === "Journal Entry") {
       const filtersStr = url.searchParams.get("filters") || "";
       const hasOwner = filtersStr.includes('"owner"');
@@ -6784,6 +6933,40 @@ const server = createServer(async (request, response) => {
       ok(response, doc);
       return;
     }
+
+    if (dt === "CRM Lead") {
+      const name = url.searchParams.get("name") || "";
+      const doc = crmLeadDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `CRM Lead ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+
+    if (dt === "CRM Task") {
+      const name = url.searchParams.get("name") || "";
+      const doc = crmTaskDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `CRM Task ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+
+    if (dt === "FCRM Note") {
+      const name = url.searchParams.get("name") || "";
+      const doc = crmNoteDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `FCRM Note ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+
     if (dt === "Expense Claim") {
       const name = url.searchParams.get("name") || "";
       const doc = expenseClaims.find((c) => c.name === name);

@@ -293,6 +293,63 @@ export interface StaffAssignedTicket {
   lastMessageAt: string;
 }
 
+/** Desk-wide CRM Leads (`/crm/leads/view/list`, Frappe CRM `CRM Lead` doctype). */
+export interface StaffCrmLead {
+  id: string;
+  name: string;
+  email: string;
+  mobile: string;
+  organization: string;
+  status: string;
+  source: string;
+  owner: string;
+  temperature: string;
+  score: number;
+  created: string;
+  modified: string;
+}
+
+export interface StaffCrmLeadDetail extends StaffCrmLead {
+  jobTitle: string;
+  industry: string;
+  territory: string;
+  website: string;
+  converted: boolean;
+}
+
+/** Desk-wide CRM Tasks (`/crm/tasks/view/list`, Frappe CRM `CRM Task` doctype). */
+export interface StaffCrmTask {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  assignedTo: string;
+  dueDate: string;
+  reference: string;
+  created: string;
+  modified: string;
+}
+
+export interface StaffCrmTaskDetail extends StaffCrmTask {
+  description: string;
+  completedOn: string;
+}
+
+/** Desk-wide CRM Notes (`/crm/notes/view/list`, Frappe CRM `FCRM Note` doctype). */
+export interface StaffCrmNote {
+  id: string;
+  title: string;
+  reference: string;
+  pinned: boolean;
+  owner: string;
+  created: string;
+  modified: string;
+}
+
+export interface StaffCrmNoteDetail extends StaffCrmNote {
+  content: string;
+}
+
 export interface StaffProposal {
   id: string;
   date: string;
@@ -1699,6 +1756,273 @@ export async function fetchMyStaffProposals(sid: string, limit = 8): Promise<Ass
       };
     });
   return { ok: true, data: proposals };
+}
+
+/**
+ * Desk-wide CRM Leads (`/crm/leads/view/list`, Frappe CRM `CRM Lead` via
+ * `frappe.client.get_list`, permission-scoped). Pass search (id / name / email /
+ * organization) or status to narrow. This is the full CRM lead master, not the
+ * own-scoped `leads.list_leads` feed behind fetchMyStaffLeads.
+ */
+export async function fetchStaffCrmLeads(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffCrmLead[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = [
+    "name", "first_name", "last_name", "email", "mobile_no", "organization",
+    "status", "source", "lead_owner", "lead_temperature", "lead_score", "creation", "modified",
+  ];
+  const params = new URLSearchParams();
+  params.set("doctype", "CRM Lead");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "modified desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "first_name", "last_name", "email", "organization"]) {
+      or.push([field, "like", `%${search}%`]);
+    }
+  }
+  if (!opts.status?.trim()) {
+    if (!or.length) or.push(["name", "like", "%"]); // catch-all for an unfiltered desk read
+  }
+  if (or.length) params.set("or_filters", JSON.stringify(or));
+
+  const wantStatus = opts.status?.trim();
+  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  let leads = rows.map((row): StaffCrmLead => {
+    const person = `${str(row.first_name)} ${str(row.last_name)}`.trim();
+    return {
+      id: str(row.name),
+      name: clip(person || str(row.organization) || str(row.email) || "(unnamed lead)", 120),
+      email: str(row.email),
+      mobile: str(row.mobile_no),
+      organization: str(row.organization),
+      status: str(row.status) || "New",
+      source: str(row.source),
+      owner: str(row.lead_owner),
+      temperature: str(row.lead_temperature),
+      score: num(row.lead_score),
+      created: str(row.creation),
+      modified: str(row.modified),
+    };
+  });
+  if (wantStatus) {
+    const target = wantStatus.toLowerCase();
+    leads = leads.filter((l) => l.status.toLowerCase().includes(target));
+  }
+  return { ok: true, data: leads.slice(0, limit) };
+}
+
+/** Full detail of ONE desk CRM Lead (`frappe.client.get` on CRM Lead). */
+export async function fetchStaffCrmLeadDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffCrmLeadDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A lead id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "CRM Lead");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Lead ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const person = `${str(doc.first_name)} ${str(doc.last_name)}`.trim();
+  const detail: StaffCrmLeadDetail = {
+    id: str(doc.name) || trimmed,
+    name: clip(person || str(doc.organization) || str(doc.email) || "(unnamed lead)", 140),
+    email: str(doc.email),
+    mobile: str(doc.mobile_no),
+    organization: str(doc.organization),
+    status: str(doc.status) || "New",
+    source: str(doc.source),
+    owner: str(doc.lead_owner),
+    temperature: str(doc.lead_temperature),
+    score: num(doc.lead_score),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+    jobTitle: str(doc.job_title),
+    industry: str(doc.industry),
+    territory: str(doc.territory),
+    website: str(doc.website),
+    converted: Boolean(doc.converted),
+  };
+  return { ok: true, data: detail };
+}
+
+/**
+ * Desk-wide CRM Tasks (`/crm/tasks/view/list`, Frappe CRM `CRM Task` via
+ * `frappe.client.get_list`, permission-scoped). Pass search (id / title /
+ * assignee) or status to narrow.
+ */
+export async function fetchStaffCrmTasks(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffCrmTask[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = [
+    "name", "title", "status", "priority", "assigned_to", "due_date",
+    "reference_doctype", "reference_docname", "creation", "modified",
+  ];
+  const params = new URLSearchParams();
+  params.set("doctype", "CRM Task");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "modified desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "title", "assigned_to"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (!opts.status?.trim()) {
+    if (!or.length) or.push(["name", "like", "%"]); // catch-all for an unfiltered desk read
+  }
+  if (or.length) params.set("or_filters", JSON.stringify(or));
+
+  const wantStatus = opts.status?.trim();
+  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  let tasks = rows.map((row): StaffCrmTask => ({
+    id: str(row.name),
+    title: clip(str(row.title) || "(untitled task)", 120),
+    status: str(row.status) || "Todo",
+    priority: str(row.priority) || "Medium",
+    assignedTo: str(row.assigned_to),
+    dueDate: str(row.due_date),
+    reference: str(row.reference_docname),
+    created: str(row.creation),
+    modified: str(row.modified),
+  }));
+  if (wantStatus) {
+    const target = wantStatus.toLowerCase();
+    tasks = tasks.filter((t) => t.status.toLowerCase().includes(target));
+  }
+  return { ok: true, data: tasks.slice(0, limit) };
+}
+
+/** Full detail of ONE desk CRM Task (`frappe.client.get` on CRM Task). */
+export async function fetchStaffCrmTaskDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffCrmTaskDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A task id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "CRM Task");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Task ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const detail: StaffCrmTaskDetail = {
+    id: str(doc.name) || trimmed,
+    title: clip(str(doc.title) || "(untitled task)", 140),
+    status: str(doc.status) || "Todo",
+    priority: str(doc.priority) || "Medium",
+    assignedTo: str(doc.assigned_to),
+    dueDate: str(doc.due_date),
+    reference: str(doc.reference_docname),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+    description: clip(str(doc.description) || "", 600),
+    completedOn: str(doc.completed_on),
+  };
+  return { ok: true, data: detail };
+}
+
+/**
+ * Desk-wide CRM Notes (`/crm/notes/view/list`, Frappe CRM `FCRM Note` via
+ * `frappe.client.get_list`, permission-scoped). Pass search (id / title /
+ * content) to narrow.
+ */
+export async function fetchStaffCrmNotes(
+  sid: string,
+  opts: { limit?: number; search?: string } = {}
+): Promise<AssistantDataResult<StaffCrmNote[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = ["name", "title", "reference_doctype", "reference_docname", "pinned", "owner", "creation", "modified"];
+  const params = new URLSearchParams();
+  params.set("doctype", "FCRM Note");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "modified desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "title", "content"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (!or.length) or.push(["name", "like", "%"]); // catch-all for an unfiltered desk read
+  params.set("or_filters", JSON.stringify(or));
+  params.set("limit_page_length", String(limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  const notes = rows.map((row): StaffCrmNote => ({
+    id: str(row.name),
+    title: clip(str(row.title) || "(untitled note)", 120),
+    reference: str(row.reference_docname),
+    pinned: Boolean(row.pinned),
+    owner: str(row.owner),
+    created: str(row.creation),
+    modified: str(row.modified),
+  }));
+  return { ok: true, data: notes.slice(0, limit) };
+}
+
+/** Full detail of ONE desk CRM Note (`frappe.client.get` on FCRM Note). */
+export async function fetchStaffCrmNoteDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffCrmNoteDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A note id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "FCRM Note");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Note ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const detail: StaffCrmNoteDetail = {
+    id: str(doc.name) || trimmed,
+    title: clip(str(doc.title) || "(untitled note)", 140),
+    reference: str(doc.reference_docname),
+    pinned: Boolean(doc.pinned),
+    owner: str(doc.owner),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+    content: clip(str(doc.content) || "", 1200),
+  };
+  return { ok: true, data: detail };
 }
 
 export { formatMoney };

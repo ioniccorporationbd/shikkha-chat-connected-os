@@ -23,6 +23,9 @@ import {
   fetchStaffSalesOrders,
   fetchStaffTickets,
   fetchStaffAssignedTickets,
+  fetchStaffCrmLeads,
+  fetchStaffCrmTasks,
+  fetchStaffCrmNotes,
   fetchMyStaffTasks,
   fetchStaffCustomers,
   fetchStaffSuppliers,
@@ -71,6 +74,17 @@ export function staffAssistantInstructions(): string {
     "  fields exactly. For task questions use getLeadTasks",
     "  (mine=true → Assigned, completed_only=true → Completed, neither → All Tasks) and quote its summary",
     "  (total, today, this week, completed this week, overdue) plus the task ids/status/due dates exactly.",
+    "- For the CRM app's OWN desk pages, treat each as its own source:",
+    "  • CRM Leads — getCrmLeads reads the desk-wide /crm/leads/view/list master (CRM Lead doctype), every lead",
+    "    the employee may Read: id, name, email, mobile, organization, status, source, owner, temperature, score.",
+    "    Pass search (id / name / email / organization) or status (New, Contacted, Qualified, Converted, Lost).",
+    "    When they name ONE lead id, call getCrmLeadDetail and quote its fields exactly.",
+    "  • CRM Tasks — getCrmTasks reads /crm/tasks/view/list (CRM Task doctype): id, title, status (Backlog, Todo,",
+    "    In Progress, Done, Canceled), priority, assigned_to, due date, reference. Pass search or status to narrow;",
+    "    for ONE task id call getCrmTaskDetail and quote title, status, priority, assignee, due date and description.",
+    "  • CRM Notes — getCrmNotes reads /crm/notes/view/list (FCRM Note doctype): id, title, reference, pinned, owner.",
+    "    When the employee asks 'show notes' / 'note list' call getCrmNotes; for ONE note id (or 'what does this note",
+    "    say') call getCrmNoteDetail and quote its title, reference and content exactly.",
     "- When the employee asks for THEIR OWN mobile number, phone number, email or contact details, call",
     "  getMyContact and quote mobile_no exactly as stored on their User record (the desk user_details tab).",
     "  Never invent or guess a phone number; if the record has none, say it is not set.",
@@ -129,7 +143,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals, deskProposals, deskTickets, assignedTickets] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals, deskProposals, deskTickets, assignedTickets, crmLeads, crmTasks, crmNotes] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -150,6 +164,9 @@ export async function buildStaffRecordsAnswer(
       fetchStaffSalesOrders(sid, { limit: 6 }),
       fetchStaffTickets(sid, { limit: 6 }),
       fetchStaffAssignedTickets(sid, 5),
+      fetchStaffCrmLeads(sid, { limit: 6 }),
+      fetchStaffCrmTasks(sid, { limit: 6 }),
+      fetchStaffCrmNotes(sid, { limit: 5 }),
     ]);
 
   const lines: string[] = [];
@@ -419,6 +436,47 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
+    section("লিড (CRM)", crmLeads, (rows) => {
+      const out = [`লিড (CRM) — ${rows.length}`];
+      if (!rows.length) out.push("- CRM-এ কোনো লিড পাওয়া যায়নি।");
+      for (const row of rows) {
+        out.push(
+          `- ${row.id} — ${row.name} — ${row.status}` +
+            (row.organization ? ` · ${row.organization}` : "") +
+            (row.source ? ` · সোর্স: ${row.source}` : "") +
+            (row.owner ? ` · ${row.owner}` : "")
+        );
+      }
+      return out;
+    });
+
+    section("টাস্ক (CRM)", crmTasks, (rows) => {
+      const out = [`টাস্ক (CRM) — ${rows.length}`];
+      if (!rows.length) out.push("- CRM-এ কোনো টাস্ক পাওয়া যায়নি।");
+      for (const row of rows) {
+        out.push(
+          `- ${row.id} — ${row.title} — ${row.status}` +
+            (row.priority ? ` · প্রায়োরিটি: ${row.priority}` : "") +
+            (row.assignedTo ? ` · ${row.assignedTo}` : "") +
+            (row.dueDate ? ` · ডিউ: ${row.dueDate}` : "")
+        );
+      }
+      return out;
+    });
+
+    section("নোট (CRM)", crmNotes, (rows) => {
+      const out = [`নোট (CRM) — ${rows.length}`];
+      if (!rows.length) out.push("- CRM-এ কোনো নোট পাওয়া যায়নি।");
+      for (const row of rows) {
+        out.push(
+          `- ${row.id} — ${row.title}` +
+            (row.reference ? ` · ${row.reference}` : "") +
+            (row.pinned ? " · 📌 pinned" : "")
+        );
+      }
+      return out;
+    });
+
     section("প্রস্তাবনা", proposals, (rows) => {
       const out = [`প্রস্তাবনা (${rows.length})`];
       if (!rows.length) out.push("- আপনি এখনো কোনো প্রস্তাবনা তৈরি করেননি।");
@@ -654,6 +712,47 @@ export async function buildStaffRecordsAnswer(
         `- ${row.id} — ${row.subject} — ${row.statusLabel || row.status}` +
           (row.priority ? ` · ${row.priority}` : "") +
           (row.lastMessageAt ? ` — ${row.lastMessageAt}` : "")
+      );
+    }
+    return out;
+  });
+
+  section("CRM Leads", crmLeads, (rows) => {
+    const out = [`CRM Leads — ${rows.length}`];
+    if (!rows.length) out.push("- No CRM leads found.");
+    for (const row of rows) {
+      out.push(
+        `- ${row.id} — ${row.name} — ${row.status}` +
+          (row.organization ? ` · ${row.organization}` : "") +
+          (row.source ? ` · source: ${row.source}` : "") +
+          (row.owner ? ` · ${row.owner}` : "")
+      );
+    }
+    return out;
+  });
+
+  section("CRM Tasks", crmTasks, (rows) => {
+    const out = [`CRM Tasks — ${rows.length}`];
+    if (!rows.length) out.push("- No CRM tasks found.");
+    for (const row of rows) {
+      out.push(
+        `- ${row.id} — ${row.title} — ${row.status}` +
+          (row.priority ? ` · priority: ${row.priority}` : "") +
+          (row.assignedTo ? ` · ${row.assignedTo}` : "") +
+          (row.dueDate ? ` · due: ${row.dueDate}` : "")
+      );
+    }
+    return out;
+  });
+
+  section("CRM Notes", crmNotes, (rows) => {
+    const out = [`CRM Notes — ${rows.length}`];
+    if (!rows.length) out.push("- No CRM notes found.");
+    for (const row of rows) {
+      out.push(
+        `- ${row.id} — ${row.title}` +
+          (row.reference ? ` · ${row.reference}` : "") +
+          (row.pinned ? " · 📌 pinned" : "")
       );
     }
     return out;
