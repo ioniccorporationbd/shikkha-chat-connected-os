@@ -44,10 +44,13 @@ export interface AssistantPayment {
 export interface AssistantProposal {
   id: string;
   date: string;
+  deliveryDate: string;
   amount: number;
   currency: string;
   status: string;
   docstatus: number;
+  percentBilled: number;
+  percentDelivered: number;
 }
 
 /** One row of the customer's Service Build (Sales Invoice) history. */
@@ -95,7 +98,7 @@ export function formatMoney(amount: number, currency: string): string {
 
 export type AssistantDataResult<T> =
   | { ok: true; data: T }
-  | { ok: false; reason: "not_signed_in" | "upstream" | "not_linked" | "not_found" | "validation"; message: string };
+  | { ok: false; reason: "not_signed_in" | "upstream" | "not_linked" | "not_found" | "validation" | "not_permitted"; message: string };
 
 function failureMessage(message: string): string {
   return message || "The ERP did not answer this request.";
@@ -395,14 +398,133 @@ export async function fetchMyProposals(sid: string, limit = 20): Promise<Assista
       return {
         id: str(row.name),
         date: str(row.transaction_date),
+        deliveryDate: str(row.delivery_date),
         amount: num(row.grand_total) || num(row.amount),
         currency: str(row.currency) || "BDT",
         status: str(row.display_status) || str(row.status),
         docstatus: num(row.docstatus),
+        percentBilled: num(row.per_billed),
+        percentDelivered: num(row.per_delivered),
       };
     });
 
   return { ok: true, data: proposals };
+}
+
+/** One billed line of a proposal (Sales Order) detail. */
+export interface AssistantProposalItem {
+  itemCode: string;
+  itemName: string;
+  description: string;
+  qty: number;
+  uom: string;
+  rate: number;
+  amount: number;
+}
+
+/** A single proposal (Sales Order) detail — the view behind /desk/selling/sales-order. */
+export interface AssistantProposalDetail {
+  id: string;
+  date: string;
+  deliveryDate: string;
+  customer: string;
+  customerName: string;
+  status: string;
+  docstatus: number;
+  grandTotal: number;
+  roundedTotal: number;
+  netTotal: number;
+  discountAmount: number;
+  totalTaxes: number;
+  paid: number;
+  outstanding: number;
+  currency: string;
+  company: string;
+  poNo: string;
+  project: string;
+  percentDelivered: number;
+  percentBilled: number;
+  contactPerson: string;
+  contactEmail: string;
+  territory: string;
+  orderType: string;
+  shippingAddress: string;
+  remarks: string;
+  items: AssistantProposalItem[];
+}
+
+/**
+ * One proposal's (Sales Order) full detail, resolved on the ERP by its id.
+ * Ownership is enforced server-side on `sales_order.details` (403 for another
+ * customer's order, 404 for cancelled), so a customer can only open their own.
+ */
+export async function fetchMyProposalDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<AssistantProposalDetail>> {
+  const result = await callFrappe<Row>(
+    `shikkha_os.api.v1.sales_order.details?name=${encodeURIComponent(name)}&language=en`,
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403) return { ok: false, reason: "not_permitted", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const d = (result.data ?? {}) as Row;
+  const itemsRaw = Array.isArray(d.items) ? d.items : [];
+  const items = itemsRaw.map((entry): AssistantProposalItem => {
+    const r = (entry ?? {}) as Row;
+    return {
+      itemCode: str(r.item_code),
+      itemName: str(r.item_name),
+      description: clip(str(r.description), 120),
+      qty: num(r.qty),
+      uom: str(r.uom),
+      rate: num(r.rate),
+      amount: num(r.amount),
+    };
+  });
+
+  const grandTotal = num(d.grand_total) || num(d.amount);
+  const paid = Math.max(num(d.paid_amount), 0);
+  const outstanding = Math.max(Math.round((grandTotal - paid) * 100) / 100, 0);
+
+  return {
+    ok: true,
+    data: {
+      id: str(d.name),
+      date: str(d.transaction_date),
+      deliveryDate: str(d.delivery_date),
+      customer: str(d.customer),
+      customerName: clip(str(d.customer_name), 80),
+      status: str(d.status) || str(d.display_status),
+      docstatus: num(d.docstatus),
+      grandTotal,
+      roundedTotal: num(d.rounded_total),
+      netTotal: num(d.net_total),
+      discountAmount: num(d.discount_amount),
+      totalTaxes: num(d.total_taxes_and_charges),
+      paid,
+      outstanding,
+      currency: str(d.currency) || "BDT",
+      company: str(d.company),
+      poNo: str(d.po_no),
+      project: str(d.project),
+      percentDelivered: num(d.per_delivered),
+      percentBilled: num(d.per_billed),
+      contactPerson: str(d.contact_person),
+      contactEmail: str(d.contact_email),
+      territory: str(d.territory),
+      orderType: str(d.order_type),
+      shippingAddress: clip(str(d.shipping_address), 120),
+      remarks: clip(str(d.remarks), 160),
+      items,
+    },
+  };
 }
 
 export interface AssistantServiceBuild {

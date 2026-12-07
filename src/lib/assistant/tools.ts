@@ -18,6 +18,7 @@ import {
   fetchMyPaymentEntries,
   fetchMyPayments,
   fetchMyProposals,
+  fetchMyProposalDetail,
   fetchMyServiceBuild,
   fetchMyServiceInvoices,
   fetchMyTickets,
@@ -193,7 +194,7 @@ export function createAssistantTools(sid: string) {
 
     getMyProposals: tool({
       description:
-        "List this customer's proposals (in the ERP the document is called Sales Order): id, date, amount, status. Use it for questions about orders, quotes, proposals, delivery or billing status.",
+        "List this customer's proposals (in the ERP the document is called Sales Order): id, transaction date, delivery date, amount, status, and how far it is billed/delivered. Use it for questions about orders, quotes, proposals, delivery or billing status. For a SINGLE proposal's full detail (line items, amounts, delivery, contact, remarks) call getMyProposalDetail.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(30).optional().describe("How many proposals to return (default 10)."),
       }),
@@ -205,9 +206,58 @@ export function createAssistantTools(sid: string) {
           proposals: result.data.map((row) => ({
             id: row.id,
             date: row.date,
+            delivery_date: row.deliveryDate || undefined,
             amount: formatMoney(row.amount, row.currency),
             status: row.status,
+            percent_billed: row.percentBilled || undefined,
+            percent_delivered: row.percentDelivered || undefined,
             draft: row.docstatus === 0,
+          })),
+        };
+      },
+    }),
+
+    getMyProposalDetail: tool({
+      description:
+        "Get the FULL detail of ONE proposal (Sales Order) — the view behind /desk/selling/sales-order. Takes the proposal id exactly as returned by getMyProposals. Returns posting/delivery date, customer, status, grand/rounded/net totals, discount, taxes, amount paid and outstanding, billing/delivery %, contact, territory, shipping address, remarks, and every line item (code, name, description, qty, uom, rate, amount). Only the signed-in customer's own proposals resolve — another customer's order is refused.",
+      inputSchema: z.object({
+        id: z.string().min(1).describe("The Sales Order / proposal id, e.g. SAL-ORD-2026-00001."),
+      }),
+      execute: async ({ id }) => {
+        const result = await fetchMyProposalDetail(sid, id);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          customer: d.customerName || undefined,
+          date: d.date,
+          delivery_date: d.deliveryDate || undefined,
+          status: d.status,
+          grand_total: formatMoney(d.grandTotal, d.currency),
+          rounded_total: d.roundedTotal ? formatMoney(d.roundedTotal, d.currency) : undefined,
+          net_total: formatMoney(d.netTotal, d.currency),
+          discount: d.discountAmount ? formatMoney(d.discountAmount, d.currency) : undefined,
+          taxes: d.totalTaxes ? formatMoney(d.totalTaxes, d.currency) : undefined,
+          paid: formatMoney(d.paid, d.currency),
+          outstanding: formatMoney(d.outstanding, d.currency),
+          percent_delivered: d.percentDelivered || undefined,
+          percent_billed: d.percentBilled || undefined,
+          po_no: d.poNo || undefined,
+          project: d.project || undefined,
+          contact_person: d.contactPerson || undefined,
+          contact_email: d.contactEmail || undefined,
+          territory: d.territory || undefined,
+          order_type: d.orderType || undefined,
+          shipping_address: d.shippingAddress || undefined,
+          remarks: d.remarks || undefined,
+          items: d.items.map((item) => ({
+            item_code: item.itemCode,
+            item_name: item.itemName || undefined,
+            description: item.description || undefined,
+            qty: item.qty,
+            uom: item.uom || undefined,
+            rate: formatMoney(item.rate, d.currency),
+            amount: formatMoney(item.amount, d.currency),
           })),
         };
       },
