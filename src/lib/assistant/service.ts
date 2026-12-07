@@ -246,6 +246,10 @@ export function assistantInstructions(): string {
     "  'my tickets', 'open tickets', 'solved tickets', 'resolved tickets', 'closed tickets', 'my complaints',",
     "  'status of my issue' — call getMyTickets. Pass status 'open' for open ones, and status 'solved' when the",
     "  customer asks for SOLVED/resolved/closed tickets — in that list the Status field is Resolved or Closed.",
+    "  When the customer asks HOW MANY tickets they have ('how many tickets', 'total tickets', 'ticket count',",
+    "  'how many open/solved tickets'), call countMyTickets (optionally with that status) and answer with its",
+    "  'total' — NEVER count the number of rows a list returned; the list is only a page and total is the real",
+    "  account-wide number. If you already called getMyTickets, quote its 'total' field, not 'returned'.",
     "  For ONE ticket's full DETAIL — subject, type, priority, status, description, department, agent, dates",
     "  and every message — call getMyTicketDetail with the id exactly as getMyTickets returned it. These are",
     "  the customer's OWN tickets; another customer's ticket is refused. Quote ticket ids, statuses and dates exactly.",
@@ -345,9 +349,9 @@ export async function buildRecordsAnswer(
       lines.push("", `সারসংক্ষেপ: এখনই তথ্য আনা যায়নি (${clipReason(overview.message)})।`);
     }
     if (tickets.ok) {
-      lines.push("", `টিকেট (${tickets.data.length})`);
-      if (!tickets.data.length) lines.push("- এখনো কোনো টিকেট নেই।");
-      for (const ticket of tickets.data) {
+      lines.push("", `টিকেট (মোট ${tickets.data.total})`);
+      if (!tickets.data.tickets.length) lines.push("- এখনো কোনো টিকেট নেই।");
+      for (const ticket of tickets.data.tickets) {
         lines.push(`- ${ticket.ticket} — ${ticket.subject} — স্ট্যাটাস: ${ticket.statusLabel || ticket.status}`);
       }
     } else if (mismatch(tickets)) {
@@ -447,9 +451,9 @@ export async function buildRecordsAnswer(
     lines.push("", `Overview: could not be loaded just now (${clipReason(overview.message)}).`);
   }
   if (tickets.ok) {
-    lines.push("", `Tickets (${tickets.data.length})`);
-    if (!tickets.data.length) lines.push("- No tickets yet.");
-    for (const ticket of tickets.data) {
+    lines.push("", `Tickets (total ${tickets.data.total})`);
+    if (!tickets.data.tickets.length) lines.push("- No tickets yet.");
+    for (const ticket of tickets.data.tickets) {
       lines.push(`- ${ticket.ticket} — ${ticket.subject} — status: ${ticket.statusLabel || ticket.status}`);
     }
   } else if (mismatch(tickets)) {

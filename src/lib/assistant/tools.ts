@@ -107,9 +107,12 @@ export function createAssistantTools(sid: string) {
       execute: async ({ limit, status }) => {
         const result = await fetchMyTickets(sid, limit ?? 8, status ?? "all");
         if (!result.ok) return { error: result.reason, message: result.message };
+        const page = result.data;
         return {
-          count: result.data.length,
-          tickets: result.data.map((ticket) => ({
+          total: page.total,
+          returned: page.tickets.length,
+          status: page.status,
+          tickets: page.tickets.map((ticket) => ({
             ticket: ticket.ticket,
             subject: ticket.subject,
             type: ticket.type || undefined,
@@ -124,6 +127,22 @@ export function createAssistantTools(sid: string) {
             lastMessageAt: ticket.lastMessageAt,
           })),
         };
+      },
+    }),
+
+    countMyTickets: tool({
+      description:
+        "Return the TRUE number of help-desk tickets on this customer's account (from /helpdesk/tickets) — use it for ANY 'how many tickets', 'total tickets', 'ticket count' question. Optional status narrows the count: 'open', 'solved' (Status Resolved or Closed), 'closed' (any non-open), or 'all' (default). Always answer how-many from this total, never by counting a page of returned rows.",
+      inputSchema: z.object({
+        status: z
+          .enum(["all", "open", "closed", "solved"])
+          .optional()
+          .describe("Count scope: 'all' (default), 'open', 'solved' (Resolved or Closed), or 'closed'."),
+      }),
+      execute: async ({ status }) => {
+        const result = await fetchMyTickets(sid, 1, status ?? "all");
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return { status: result.data.status, total: result.data.total };
       },
     }),
 

@@ -36,6 +36,14 @@ export interface AssistantTicket {
 
 export type TicketStatusFilter = "all" | "open" | "closed" | "solved";
 
+/** A page of tickets: the requested rows PLUS the true total on the account. */
+export interface AssistantTicketsPage {
+  tickets: AssistantTicket[];
+  total: number;
+  returned: number;
+  status: TicketStatusFilter;
+}
+
 /** One ticket's full detail (the HD Ticket view behind /helpdesk/tickets). */
 export interface AssistantTicketDetail {
   ticket: string;
@@ -139,17 +147,19 @@ export async function fetchMyTickets(
   sid: string,
   limit = 12,
   status: TicketStatusFilter = "all"
-): Promise<AssistantDataResult<AssistantTicket[]>> {
+): Promise<AssistantDataResult<AssistantTicketsPage>> {
   // The ERP reads GET query params here (`require_method("GET")`), exactly like
   // the help-desk page's own proxy — a POST is rejected with "Method not allowed".
+  // `total` is the account-wide count (independent of page_size), so "how many
+  // tickets do I have" is answered from it, never from the length of one page.
   // "solved" (Status = Resolved OR Closed) is filtered client-side below from the
   // non-open set, so it works whether the backend's status values are title- or
   // lower-case; the other filters narrow server-side.
   const filtered = status !== "all";
-  const pageSize = filtered ? Math.min(Math.max(limit * 4, 25), 100) : Math.min(Math.max(limit, 1), 25);
+  const pageSize = filtered ? Math.min(Math.max(limit * 4, 50), 200) : Math.min(Math.max(limit, 1), 25);
   const statusesParam =
     status === "open" ? "&statuses=open" : status === "closed" || status === "solved" ? "&statuses=not_open" : "";
-  const result = await callFrappe<{ conversations?: Row[] }>(
+  const result = await callFrappe<{ conversations?: Row[]; total?: number }>(
     `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}${statusesParam}`,
     { sid }
   );
@@ -160,6 +170,10 @@ export async function fetchMyTickets(
   }
 
   const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
+  const serverTotal =
+    typeof result.data?.total === "number" && Number.isFinite(result.data.total)
+      ? result.data.total
+      : conversations.length;
   const tickets = conversations.map((row): AssistantTicket => {
     const role = str(row.lastSenderRole);
     return {
@@ -190,8 +204,23 @@ export async function fetchMyTickets(
     /resolved|closed/i.test(`${t.statusLabel} ${t.status}`) ||
     (!t.open && !/replied|paused|on hold/i.test(`${t.statusLabel} ${t.status}`));
 
-  const selected = status === "solved" ? tickets.filter(isSolved) : tickets;
-  return { ok: true, data: selected.slice(0, limit) };
+  if (status === "solved") {
+    const solved = tickets.filter(isSolved);
+    return {
+      ok: true,
+      data: { tickets: solved.slice(0, limit), total: solved.length, returned: Math.min(solved.length, limit), status },
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      tickets: tickets.slice(0, limit),
+      total: serverTotal,
+      returned: Math.min(tickets.length, limit),
+      status,
+    },
+  };
 }
 
 export async function fetchTicketThread(
