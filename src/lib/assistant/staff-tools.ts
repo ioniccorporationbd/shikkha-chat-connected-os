@@ -504,9 +504,9 @@ export function createStaffAssistantTools(sid: string) {
 
     getPaymentEntries: tool({
       description:
-        "List payment entries exactly as the desk page /desk/expenses/payment-entry shows them (frappe.client.get_list on the Payment Entry doctype, permission-scoped). Returns each entry's id, posting date, payment type (Receive/Pay/Internal Transfer), party, paid/received amount, currency, mode of payment, reference no, status and company. Use it for desk payment-entry questions ('all payment entries', 'received payments', 'payments to <party>'). Pass search (entry id / party / reference no), status (Draft / Submitted / Reconciled / Cancelled) or type (Receive/Pay) to narrow. For a single entry's full detail with references, call getPaymentEntryDetail.",
+        "List payment entries exactly as the desk page /desk/expenses/payment-entry shows them (frappe.client.get_list on the Payment Entry doctype, permission-scoped). Returns `count` = the TOTAL number of matching payment entries across the whole desk (NOT the page size), `totalAmount` = the summed amount over that whole set, and up to `limit` entries each with id, posting date, payment type (Receive/Pay/Internal Transfer), party, paid/received amount, currency, mode of payment, reference no, status and company. ALWAYS answer 'how many payment entries / total payment entries' from `count` and 'total amount' from `totalAmount` — NEVER by counting the `payments` array, which is only one page. Pass search (entry id / party / reference no), status (Draft / Submitted / Reconciled / Cancelled) or type (Receive/Pay) to narrow the whole set. For a single entry's full detail with references, call getPaymentEntryDetail.",
       inputSchema: z.object({
-        limit: z.number().int().min(1).max(30).optional().describe("How many entries to return (default 8)."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many entries to display (default 8). Does NOT affect count/totalAmount, which always cover the whole set."),
         search: z.string().trim().optional().describe("Free text: entry id, party name or reference no."),
         status: z.string().trim().optional().describe("Status filter, e.g. Draft, Submitted, Reconciled, Cancelled."),
         type: z.string().trim().optional().describe("Payment type filter: Receive or Pay."),
@@ -514,11 +514,14 @@ export function createStaffAssistantTools(sid: string) {
       execute: async ({ limit, search, status, type }) => {
         const result = await fetchStaffPaymentEntries(sid, { limit: limit ?? 8, search, status, type });
         if (!result.ok) return { error: result.reason, message: result.message };
-        const currency = result.data[0]?.currency || "BDT";
+        const s = result.data;
         return {
-          count: result.data.length,
-          currency,
-          payments: result.data.map((row) => ({
+          count: s.count,
+          totalAmount: formatMoney(s.totalAmount, s.currency),
+          currency: s.currency,
+          showing: s.entries.length,
+          note: "`count` and `totalAmount` cover the WHOLE matched set; `payments` is only the first page. Use `count` for how-many answers.",
+          payments: s.entries.map((row) => ({
             id: row.id,
             date: row.date,
             type: row.paymentType,

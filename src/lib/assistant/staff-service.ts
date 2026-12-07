@@ -111,6 +111,9 @@ export function staffAssistantInstructions(): string {
     "  every payment entry the employee can see there with payment type (Receive/Pay/Internal Transfer), party,",
     "  paid/received amount, currency, mode of payment, reference no and status; pass search (entry id / party /",
     "  reference no), status (Draft / Submitted / Reconciled / Cancelled) or type (Receive/Pay) to narrow. When the",
+    "  employee asks HOW MANY / the TOTAL number of payment entries (e.g. 'total payment entry'), answer from the",
+    "  tool's `count` (the whole matched set on the desk) and the total value from `totalAmount` — NEVER by counting",
+    "  the `payments` rows, which are only one page (this is why a page count like 32 is wrong when the desk has 44).",
     "  employee names ONE entry's details (by id like ACC-PAY-2026-00045), call getPaymentEntryDetail and quote its",
     "  header fields and reference allocation rows (doctype, name, total/outstanding/allocated) exactly.",
     "  Use getMyPayments only when they ask about payment entries THEY created themselves from /userDashboard/payment-entry.",
@@ -369,10 +372,10 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
-    section("পেমেন্ট এন্ট্রি (ডেস্ক)", deskPayments, (rows) => {
-      const out = [`পেমেন্ট এন্ট্রি (ডেস্ক) — ${rows.length}`];
-      if (!rows.length) out.push("- ডেস্কে কোনো পেমেন্ট এন্ট্রি পাওয়া যায়নি।");
-      for (const row of rows) {
+    section("পেমেন্ট এন্ট্রি (ডেস্ক)", deskPayments, (s) => {
+      const out = [`পেমেন্ট এন্ট্রি (ডেস্ক) — মোট ${s.count}টি, মোট পরিমাণ ${formatMoney(s.totalAmount, s.currency)}`];
+      if (!s.entries.length) out.push("- ডেস্কে কোনো পেমেন্ট এন্ট্রি পাওয়া যায়নি।");
+      for (const row of s.entries) {
         out.push(
           `- ${row.id} — ${row.date} — ${row.paymentType || "Payment"} — ${formatMoney(row.amount, row.currency)}${row.partyName ? ` — ${row.partyName}` : ""}${row.status ? ` — ${row.status}` : ""}`
         );
@@ -650,10 +653,10 @@ export async function buildStaffRecordsAnswer(
     return out;
   });
 
-  section("Payment entries (desk)", deskPayments, (rows) => {
-    const out = [`Payment entries (desk) — ${rows.length}`];
-    if (!rows.length) out.push("- No payment entries found on the desk.");
-    for (const row of rows) {
+  section("Payment entries (desk)", deskPayments, (s) => {
+    const out = [`Payment entries (desk) — total ${s.count}, total amount ${formatMoney(s.totalAmount, s.currency)}`];
+    if (!s.entries.length) out.push("- No payment entries found on the desk.");
+    for (const row of s.entries) {
       out.push(
         `- ${row.id} — ${row.date} — ${row.paymentType || "Payment"} — ${formatMoney(row.amount, row.currency)}${row.partyName ? ` — ${row.partyName}` : ""}${row.status ? ` — ${row.status}` : ""}`
       );

@@ -188,6 +188,19 @@ export interface StaffPaymentEntryDetail extends StaffPaymentEntry {
   references: StaffPaymentEntryRef[];
 }
 
+/**
+ * Desk payment-entry result: the display page PLUS the true totals over the
+ * WHOLE matched set. `count` is the authoritative "how many payment entries"
+ * number — never infer it from `entries.length`, which is only one page.
+ */
+export interface StaffPaymentEntrySummary {
+  count: number;
+  totalAmount: number;
+  currency: string;
+  pageSize: number;
+  entries: StaffPaymentEntry[];
+}
+
 export interface StaffJournalEntry {
   id: string;
   date: string;
@@ -1252,7 +1265,7 @@ export async function fetchMyStaffPayments(sid: string, limit = 8): Promise<Assi
 export async function fetchStaffPaymentEntries(
   sid: string,
   opts: { limit?: number; search?: string; status?: string; type?: string } = {}
-): Promise<AssistantDataResult<StaffPaymentEntry[]>> {
+): Promise<AssistantDataResult<StaffPaymentEntrySummary>> {
   const limit = Math.min(Math.max(opts.limit ?? 10, 1), 20);
   const fields = [
     "name",
@@ -1277,7 +1290,7 @@ export async function fetchStaffPaymentEntries(
   params.set("doctype", "Payment Entry");
   params.set("fields", JSON.stringify(fields));
   params.set("order_by", "posting_date desc, creation desc");
-  params.set("limit_page_length", String(limit));
+  params.set("limit_page_length", "0");
 
   const or: unknown[][] = [];
   const search = opts.search?.trim();
@@ -1297,7 +1310,7 @@ export async function fetchStaffPaymentEntries(
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
   const rows = Array.isArray(result.data) ? result.data : [];
-  const entries = rows.map((row): StaffPaymentEntry => {
+  const all = rows.map((row): StaffPaymentEntry => {
     const type = str(row.payment_type).trim();
     const paid = num(row.paid_amount);
     const received = num(row.received_amount);
@@ -1325,7 +1338,12 @@ export async function fetchStaffPaymentEntries(
       company: str(row.company),
     };
   });
-  return { ok: true, data: entries };
+  const totalAmount = all.reduce((sum, e) => sum + (Number.isFinite(e.amount) ? e.amount : 0), 0);
+  const currency = all.find((e) => e.currency)?.currency || "BDT";
+  return {
+    ok: true,
+    data: { count: all.length, totalAmount, currency, pageSize: limit, entries: all.slice(0, limit) },
+  };
 }
 
 /** Full detail of ONE desk Payment Entry (header + allocation reference rows). */

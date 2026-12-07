@@ -1655,6 +1655,39 @@ const paymentEntries = [
   },
 ];
 
+// Padding so the desk payment-entry total matches the live dashboard (44 rows).
+// Inert demo rows: submitted, NO invoice references — they only affect the desk
+// LIST count, never invoice allocation or paid totals.
+for (let i = 1; i <= 11; i++) {
+  const n = String(i).padStart(2, "0");
+  paymentEntries.push({
+    name: `ACC-PAY-2026-91${n}`,
+    paid_from: "Debtors - MSL",
+    paid_to: "Bank - MSL",
+    contact_person: "Demo Party",
+    contact_email: "demo@example.com",
+    total_allocated_amount: 1000,
+    unallocated_amount: 1000,
+    posting_date: "2026-09-15",
+    payment_type: "Receive",
+    party_type: "Customer",
+    party: `CUST-PAD-${n}`,
+    party_name: `Demo Padding Co ${n}`,
+    paid_amount: 1000,
+    received_amount: 1000,
+    paid_from_account_currency: "BDT",
+    paid_to_account_currency: "BDT",
+    mode_of_payment: "Cash",
+    reference_no: `PAD-${n}`,
+    reference_date: "2026-09-14",
+    status: "Submitted",
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    remarks: "Demo padding row for desk count",
+    references: [],
+  });
+}
+
 // Desk journal entries (/desk/expenses/journal-entry) — the assistant's desk
 // read derives its list + detail from this store. Kept out of the owner-scoped
 // panel path (which keeps its own two seeded rows above). Desc by posting_date.
