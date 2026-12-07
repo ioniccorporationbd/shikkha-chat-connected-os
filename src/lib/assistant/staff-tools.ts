@@ -756,20 +756,23 @@ export function createStaffAssistantTools(sid: string) {
 
     getTickets: tool({
       description:
-        "The desk-wide Helpdesk ticket master (the /helpdesk/tickets page, HD Ticket doctype) — every ticket the signed-in user may Read across the helpdesk, not only their own. Returns id, subject, status, priority, ticket type, raised_by, created/modified. Use it for questions about support tickets in general, by status (Open, Replied, Resolved, Closed) or raised_by. Pass search (ticket id / subject / email) or status to narrow, or an id to getTicketDetail.",
+        "The desk-wide Helpdesk ticket master (the /helpdesk/tickets page, HD Ticket doctype) — every ticket the signed-in user may Read across the helpdesk, not only their own. `count` is the TOTAL number of matching tickets across the whole desk (NOT the page size); `tickets` is only the first page. ALWAYS answer 'how many / total tickets' from `count` — NEVER by counting the `tickets` array (that was the 20-vs-109 bug). Returns id, subject, status, priority, ticket type, raised_by, created/modified. Use it for questions about support tickets in general, by status (Open, Replied, Resolved, Closed) or raised_by. Pass search (ticket id / subject / email) or status to narrow, or an id to getTicketDetail.",
       inputSchema: z.object({
         search: z.string().trim().optional().describe("Optional text to match a ticket by id, subject or raised_by email."),
         status: z.string().trim().optional().describe("Optional status filter, e.g. Open, Replied, Resolved, Closed."),
-        limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many tickets to display (default 8). Does NOT affect count, which always covers the whole set."),
       }),
       execute: async ({ search, status, limit }) => {
         const result = await fetchStaffTickets(sid, { search, status, limit });
         if (!result.ok) return { error: result.reason, message: result.message };
+        const s = result.data;
         return {
-          count: result.data.length,
+          count: s.count,
           search: search || null,
           status: status || null,
-          tickets: result.data.map((row) => ({
+          showing: s.entries.length,
+          note: "`count` covers the WHOLE matched desk set; `tickets` is only the first page. Use `count` for how-many/total answers.",
+          tickets: s.entries.map((row) => ({
             id: row.id,
             subject: row.subject,
             status: row.status,
@@ -812,16 +815,19 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyAssignedTickets: tool({
       description:
-        "The tickets assigned to / queued for the signed-in employee on the dashboard Help Desk (the /userDashboard/help-desk page). Use this when the employee asks about THEIR OWN tickets / assigned tickets / 'my tickets' / 'amar ticket'. Distinct from getTickets (the desk-wide /helpdesk/tickets master). Returns id, subject, status, priority, customer, assigned agent, last message + time.",
+        "The tickets assigned to / queued for the signed-in employee on the dashboard Help Desk (the /userDashboard/help-desk page). Use this when the employee asks about THEIR OWN tickets / assigned tickets / 'my tickets' / 'amar ticket'. Session-scoped server-side, so it only ever returns the caller's own tickets — never another system user's. `count` is the TOTAL for the caller's feed (NOT the page size); `tickets` is only the first page — answer how-many from `count`. Distinct from getTickets (the desk-wide /helpdesk/tickets master). Returns id, subject, status, priority, customer, assigned agent, last message + time.",
       inputSchema: z.object({
-        limit: z.number().int().min(1).max(25).optional().describe("How many assigned tickets to return (default 8)."),
+        limit: z.number().int().min(1).max(25).optional().describe("How many assigned tickets to display (default 8). Does NOT affect count."),
       }),
       execute: async ({ limit }) => {
         const result = await fetchStaffAssignedTickets(sid, limit);
         if (!result.ok) return { error: result.reason, message: result.message };
+        const s = result.data;
         return {
-          count: result.data.length,
-          tickets: result.data.map((row) => ({
+          count: s.count,
+          showing: s.entries.length,
+          note: "`count` covers the caller's whole assigned set; `tickets` is only the first page.",
+          tickets: s.entries.map((row) => ({
             id: row.id,
             subject: row.subject,
             status: row.statusLabel || row.status,

@@ -1897,6 +1897,28 @@ const hdTicketDocs = [
   { name: "HD-TICKET-0001", subject: "Product listing images missing", status: "Closed", priority: "Low", ticket_type: "Bug", raised_by: "global@example.com", customer: "global@example.com", contact: "Global Traders", agent: "Tamim Hasan", company: "Shikkha Solutions", description: "Several product images do not render on the listing page.", creation: "2026-11-14 11:00:00", modified: "2026-11-16 12:30:00" },
 ];
 
+// Padding so the desk ticket master matches the live dashboard (109 tickets).
+// Well-formed extra HD Tickets so /helpdesk/tickets truly lists 109; detail
+// lookups (frappe.client.get on HD Ticket) resolve them too.
+for (let i = 7; i <= 109; i++) {
+  const n = String(i).padStart(4, "0");
+  hdTicketDocs.push({
+    name: `HD-TICKET-${n}`,
+    subject: `Support request #${i} — resolved inquiry`,
+    status: ["Open", "Replied", "Resolved", "Closed"][i % 4],
+    priority: ["Low", "Medium", "High"][i % 3],
+    ticket_type: ["Question", "Incident", "Bug"][i % 3],
+    raised_by: `customer${i}@example.com`,
+    customer: `customer${i}@example.com`,
+    contact: `Customer ${i}`,
+    agent: i % 2 === 0 ? "Tamim Hasan" : "Sabina Akter",
+    company: "Shikkha Solutions",
+    description: `Auto-seeded demo ticket #${i} for desk-count verification.`,
+    creation: "2026-10-15 09:00:00",
+    modified: "2026-10-15 09:00:00",
+  });
+}
+
 // Desk-wide CRM leads for /crm/leads/view/list (CRM Lead doctype) — staff
 // assistant answers served on frappe.client get_list / get.
 const crmLeadDocs = [

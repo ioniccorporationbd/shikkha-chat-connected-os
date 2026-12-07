@@ -293,6 +293,22 @@ export interface StaffDeskTicketDetail extends StaffDeskTicket {
   company: string;
 }
 
+/**
+ * Whole-set summary for the desk ticket master (`/helpdesk/tickets`). `count` is
+ * the TOTAL number of matching HD Tickets across the whole desk; `entries` is
+ * only one display page. Answer "how many / total tickets" from `count`.
+ */
+export interface StaffDeskTicketSummary {
+  count: number;
+  entries: StaffDeskTicket[];
+}
+
+/** Whole-set summary for the signed-in employee's assigned-ticket feed. */
+export interface StaffAssignedTicketSummary {
+  count: number;
+  entries: StaffAssignedTicket[];
+}
+
 /** A ticket assigned to / queued for the signed-in staff member (`/userDashboard/help-desk`). */
 export interface StaffAssignedTicket {
   id: string;
@@ -1722,7 +1738,7 @@ export async function fetchStaffSalesOrderDetail(
 export async function fetchStaffTickets(
   sid: string,
   opts: { limit?: number; search?: string; status?: string } = {}
-): Promise<AssistantDataResult<StaffDeskTicket[]>> {
+): Promise<AssistantDataResult<StaffDeskTicketSummary>> {
   const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
   const fields = ["name", "subject", "status", "priority", "ticket_type", "raised_by", "creation", "modified"];
   const params = new URLSearchParams();
@@ -1740,8 +1756,10 @@ export async function fetchStaffTickets(
   }
   if (or.length) params.set("or_filters", JSON.stringify(or));
 
-  const wantStatus = opts.status?.trim();
-  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+  // Fetch the WHOLE matched set (0 = unlimited) so the total and status counts
+  // are exact — never a single capped page (this was the "20 vs 109" bug). Status
+  // is filtered client-side over the full set, so a status count is exact too.
+  params.set("limit_page_length", "0");
 
   const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
   if (!result.ok) {
@@ -1759,11 +1777,12 @@ export async function fetchStaffTickets(
     created: str(row.creation),
     modified: str(row.modified),
   }));
+  const wantStatus = opts.status?.trim();
   if (wantStatus) {
     const target = wantStatus.toLowerCase();
     tickets = tickets.filter((t) => t.status.toLowerCase().includes(target));
   }
-  return { ok: true, data: tickets.slice(0, limit) };
+  return { ok: true, data: { count: tickets.length, entries: tickets.slice(0, limit) } };
 }
 
 /** Full detail of ONE desk Helpdesk ticket (`frappe.client.get` on HD Ticket). */
@@ -1810,9 +1829,9 @@ export async function fetchStaffTicketDetail(
 export async function fetchStaffAssignedTickets(
   sid: string,
   limit = 8
-): Promise<AssistantDataResult<StaffAssignedTicket[]>> {
+): Promise<AssistantDataResult<StaffAssignedTicketSummary>> {
   const pageSize = Math.min(Math.max(limit, 1), 25);
-  const result = await callFrappe<{ conversations?: Record<string, unknown>[] }>(
+  const result = await callFrappe<{ conversations?: Record<string, unknown>[]; total?: number }>(
     `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}`,
     { sid }
   );
@@ -1821,7 +1840,7 @@ export async function fetchStaffAssignedTickets(
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
   const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
-  const tickets = conversations.slice(0, limit).map((row): StaffAssignedTicket => ({
+  const entries = conversations.slice(0, limit).map((row): StaffAssignedTicket => ({
     id: str(row.ticketId) || str(row.name),
     subject: clip(str(row.subject) || "(no subject)", 120),
     status: str(row.status),
@@ -1832,7 +1851,13 @@ export async function fetchStaffAssignedTickets(
     lastMessage: clip(str(row.lastMessage), 180),
     lastMessageAt: str(row.lastMessageAt) || str(row.submittedAt),
   }));
-  return { ok: true, data: tickets };
+  // `total` from the endpoint is the whole matched set (independent of the page),
+  // so "my tickets: N" is exact even when entries is only one page. This feed is
+  // session-scoped server-side (the caller's own conversations), so one system
+  // user never sees another's tickets here.
+  const rawTotal = result.data?.total;
+  const count = typeof rawTotal === "number" && rawTotal >= 0 ? rawTotal : entries.length;
+  return { ok: true, data: { count, entries } };
 }
 
 /** Sales Orders (Proposal) created by this user (`/userDashboard/sales-order`). */

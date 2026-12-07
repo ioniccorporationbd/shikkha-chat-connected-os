@@ -61,6 +61,9 @@ export function staffAssistantInstructions(): string {
     "  getMyProposals only when they ask about proposals THEY created themselves.",
     "- For Helpdesk ticket questions: the desk-wide ticket master (the /helpdesk/tickets page) comes from",
     "  getTickets — pass search (ticket id / subject / email) or status (Open, Replied, Resolved, Closed) to narrow.",
+    "  When the employee asks HOW MANY / the TOTAL number of tickets (e.g. 'total tickets'), answer from the",
+    "  tool's `count` (the whole matched desk set) — NEVER by counting the returned `tickets` rows, which are only",
+    "  one page (this is why a page count like 20 is wrong when the desk has 109).",
     "  When the employee names ONE ticket id (like HD-TICKET-0003), call getTicketDetail and quote its subject,",
     "  status, priority, raised_by, agent and description exactly. When they ask about THEIR OWN / assigned",
     "  tickets ('my tickets', 'amar ticket', 'tickets assigned to me'), call getMyAssignedTickets — that is the",
@@ -422,19 +425,19 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
-    section("টিকেট (ডেস্ক)", deskTickets, (rows) => {
-      const out = [`টিকেট (ডেস্ক) — ${rows.length}`];
-      if (!rows.length) out.push("- ডেস্কে কোনো টিকেট পাওয়া যায়নি।");
-      for (const row of rows) {
+    section("টিকেট (ডেস্ক)", deskTickets, (s) => {
+      const out = [`টিকেট (ডেস্ক) — মোট ${s.count}টি`];
+      if (!s.entries.length) out.push("- ডেস্কে কোনো টিকেট পাওয়া যায়নি।");
+      for (const row of s.entries) {
         out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
       }
       return out;
     });
 
-    section("আমার টিকেট", assignedTickets, (rows) => {
-      const out = [`আমার টিকেট (অ্যাসাইনড) — ${rows.length}`];
-      if (!rows.length) out.push("- আপনার কোনো অ্যাসাইনড টিকেট নেই।");
-      for (const row of rows) {
+    section("আমার টিকেট", assignedTickets, (s) => {
+      const out = [`আমার টিকেট (অ্যাসাইনড) — মোট ${s.count}টি`];
+      if (!s.entries.length) out.push("- আপনার কোনো অ্যাসাইনড টিকেট নেই।");
+      for (const row of s.entries) {
         out.push(
           `- ${row.id} — ${row.subject} — ${row.statusLabel || row.status}` +
             (row.priority ? ` · ${row.priority}` : "") +
@@ -703,19 +706,19 @@ export async function buildStaffRecordsAnswer(
     return out;
   });
 
-  section("Tickets (desk)", deskTickets, (rows) => {
-    const out = [`Tickets (desk) — ${rows.length}`];
-    if (!rows.length) out.push("- No tickets found on the helpdesk.");
-    for (const row of rows) {
+  section("Tickets (desk)", deskTickets, (s) => {
+    const out = [`Tickets (desk) — total ${s.count}`];
+    if (!s.entries.length) out.push("- No tickets found on the helpdesk.");
+    for (const row of s.entries) {
       out.push(`- ${row.id} — ${row.subject} — ${row.status} · ${row.priority}` + (row.raisedBy ? ` · ${row.raisedBy}` : ""));
     }
     return out;
   });
 
-  section("My assigned tickets", assignedTickets, (rows) => {
-    const out = [`My assigned tickets — ${rows.length}`];
-    if (!rows.length) out.push("- You have no tickets assigned to you.");
-    for (const row of rows) {
+  section("My assigned tickets", assignedTickets, (s) => {
+    const out = [`My assigned tickets — total ${s.count}`];
+    if (!s.entries.length) out.push("- You have no tickets assigned to you.");
+    for (const row of s.entries) {
       out.push(
         `- ${row.id} — ${row.subject} — ${row.statusLabel || row.status}` +
           (row.priority ? ` · ${row.priority}` : "") +
