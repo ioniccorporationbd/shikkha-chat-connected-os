@@ -235,7 +235,10 @@ export function assistantInstructions(): string {
     "  / credit notes', 'my draft invoices', 'all my invoices' — call getMyServiceInvoices with status",
     "  'unpaid' | 'paid' | 'overdue' | 'return' | 'draft' | 'all'. These are the customer's own ERP Sales",
     "  Invoices from the /desk/accounts/sales-invoice list; 'unpaid' = any invoice still owing money (incl.",
-    "  overdue). Quote invoice ids, grand total, paid, outstanding and status exactly.",
+    "  overdue). When asked HOW MANY / the TOTAL of invoices ('how many paid invoices', 'total paid', 'total",
+    "  unpaid', 'number of invoices'), answer with the tool's 'count' and 'summary' — those cover the WHOLE",
+    "  account, whereas the returned invoice rows are only one page. Never count the returned rows for a",
+    "  how-many/total question. Quote invoice ids, grand total, paid, outstanding and status exactly.",
     "- A customer's 'Payments' are ERP Payment Entry records (the /desk/accounts/payment-entry list). For ANY",
     "  payment-entry question — 'my payments', 'my payment entries', 'how much have I paid', 'my submitted/paid",
     "  payments', 'my draft payments' — call getMyPaymentEntries. IMPORTANT: a 'paid' payment entry is one whose",
@@ -389,7 +392,7 @@ export async function buildRecordsAnswer(
       const s = serviceBuild.data.summary;
       lines.push(
         "",
-        `সার্ভিস বিল / ইনভয়েস (${serviceBuild.data.invoices.length}) — মোট ${formatMoney(s.totalAmount, s.currency)}, বাকি ${formatMoney(s.totalOutstanding, s.currency)}`
+        `সার্ভিস বিল / ইনভয়েস (মোট ${s.total}) — মোট ${formatMoney(s.totalAmount, s.currency)}, বাকি ${formatMoney(s.totalOutstanding, s.currency)}`
       );
       if (!serviceBuild.data.invoices.length) lines.push("- এখনো কোনো ইনভয়েস নেই।");
       for (const inv of serviceBuild.data.invoices) {
@@ -491,7 +494,7 @@ export async function buildRecordsAnswer(
     const s = serviceBuild.data.summary;
     lines.push(
       "",
-      `Service Build invoices (${serviceBuild.data.invoices.length}) — billed ${formatMoney(s.totalAmount, s.currency)}, outstanding ${formatMoney(s.totalOutstanding, s.currency)}`
+      `Service Build invoices (total ${s.total}) — billed ${formatMoney(s.totalAmount, s.currency)}, outstanding ${formatMoney(s.totalOutstanding, s.currency)}`
     );
     if (!serviceBuild.data.invoices.length) lines.push("- No invoices yet.");
     for (const inv of serviceBuild.data.invoices) {

@@ -878,9 +878,12 @@ export async function fetchMyServiceInvoices(
   };
 
   const chosen = live.filter(matches);
+  // The summary/`count` reflect the WHOLE matched set (account-wide), never just
+  // the page of rows returned — the panel is paginated, so "how many paid / total
+  // paid" must come from `chosen`, not `rows`.
   const rows = chosen.slice(0, limit);
-  const currency = str(rows[0]?.currency) || str(live[0]?.currency) || "BDT";
-  const totals = rows.reduce(
+  const currency = str(chosen[0]?.currency) || str(live[0]?.currency) || "BDT";
+  const totals = chosen.reduce(
     (acc, row) => {
       acc.grandTotal += row.grandTotal;
       acc.paid += row.paid;
@@ -895,7 +898,7 @@ export async function fetchMyServiceInvoices(
     data: {
       rows,
       summary: {
-        count: rows.length,
+        count: chosen.length,
         grandTotal: Math.round(totals.grandTotal * 100) / 100,
         paid: Math.round(totals.paid * 100) / 100,
         outstanding: Math.round(totals.outstanding * 100) / 100,
