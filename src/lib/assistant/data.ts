@@ -34,7 +34,7 @@ export interface AssistantTicket {
   open: boolean;
 }
 
-export type TicketStatusFilter = "all" | "open" | "closed";
+export type TicketStatusFilter = "all" | "open" | "closed" | "solved";
 
 /** One ticket's full detail (the HD Ticket view behind /helpdesk/tickets). */
 export interface AssistantTicketDetail {
@@ -142,9 +142,13 @@ export async function fetchMyTickets(
 ): Promise<AssistantDataResult<AssistantTicket[]>> {
   // The ERP reads GET query params here (`require_method("GET")`), exactly like
   // the help-desk page's own proxy — a POST is rejected with "Method not allowed".
-  const pageSize = Math.min(Math.max(limit, 1), 25);
+  // "solved" (Status = Resolved OR Closed) is filtered client-side below from the
+  // non-open set, so it works whether the backend's status values are title- or
+  // lower-case; the other filters narrow server-side.
+  const filtered = status !== "all";
+  const pageSize = filtered ? Math.min(Math.max(limit * 4, 25), 100) : Math.min(Math.max(limit, 1), 25);
   const statusesParam =
-    status === "open" ? "&statuses=open" : status === "closed" ? "&statuses=not_open" : "";
+    status === "open" ? "&statuses=open" : status === "closed" || status === "solved" ? "&statuses=not_open" : "";
   const result = await callFrappe<{ conversations?: Row[] }>(
     `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}${statusesParam}`,
     { sid }
@@ -156,7 +160,7 @@ export async function fetchMyTickets(
   }
 
   const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
-  const tickets = conversations.slice(0, limit).map((row): AssistantTicket => {
+  const tickets = conversations.map((row): AssistantTicket => {
     const role = str(row.lastSenderRole);
     return {
       ticket: str(row.ticketId) || str(row.name),
@@ -181,7 +185,13 @@ export async function fetchMyTickets(
     };
   });
 
-  return { ok: true, data: tickets };
+  // Status field = Resolved OR Closed (the /helpdesk/tickets "solved" rows).
+  const isSolved = (t: AssistantTicket): boolean =>
+    /resolved|closed/i.test(`${t.statusLabel} ${t.status}`) ||
+    (!t.open && !/replied|paused|on hold/i.test(`${t.statusLabel} ${t.status}`));
+
+  const selected = status === "solved" ? tickets.filter(isSolved) : tickets;
+  return { ok: true, data: selected.slice(0, limit) };
 }
 
 export async function fetchTicketThread(

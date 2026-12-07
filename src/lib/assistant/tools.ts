@@ -94,13 +94,15 @@ export function createAssistantTools(sid: string) {
 
     getMyTickets: tool({
       description:
-        "List this customer's OWN help-desk tickets from /helpdesk/tickets (ticket id, subject, type, status, priority, assigned agent, created date, last message, message count, open/closed). Use it whenever the question is about support tickets, complaints or issue status. Filter with status 'open' or 'closed' when the customer asks for open/closed tickets. For ONE ticket's full detail (description, all messages) call getMyTicketDetail.",
+        "List this customer's OWN help-desk tickets from /helpdesk/tickets (ticket id, subject, type, status, priority, assigned agent, created date, last message, message count, open/closed). Use it whenever the question is about support tickets, complaints or issue status. Filter with status: 'open' (still open), 'solved' (Status is Resolved OR Closed), 'closed' (any non-open), or 'all'. For ONE ticket's full detail (description, all messages) call getMyTicketDetail.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
         status: z
-          .enum(["all", "open", "closed"])
+          .enum(["all", "open", "closed", "solved"])
           .optional()
-          .describe("Filter: 'open', 'closed', or 'all' (default)."),
+          .describe(
+            "Filter: 'open' (still open), 'solved' (Status = Resolved or Closed), 'closed' (any non-open), or 'all' (default)."
+          ),
       }),
       execute: async ({ limit, status }) => {
         const result = await fetchMyTickets(sid, limit ?? 8, status ?? "all");
