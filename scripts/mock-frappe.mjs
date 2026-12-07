@@ -3155,6 +3155,7 @@ function hdSummary(thread, support) {
     ticketId: thread.name,
     subject: thread.subject,
     status: thread.status,
+    statusCategory: thread.statusCategory,
     statusLabel: thread.currentStatus,
     priority: thread.priority,
     category: thread.category,
@@ -8402,6 +8403,10 @@ const server = createServer(async (request, response) => {
         .map((value) => value.trim())
         .filter(Boolean);
       const rows = [...hdThreads.values()]
+        // A customer may only see their OWN tickets — the real backend scopes
+        // this by Frappe permissions (frappe.get_list on HD Ticket); mirror it
+        // here so one website user never sees another's threads. Staff see all.
+        .filter((thread) => support || String(thread.customerEmail ?? "").toLowerCase() === email.toLowerCase())
         .filter((thread) => {
           if (!wanted.length) return true;
           const isOpen = thread.statusCategory === "Open";
@@ -8439,6 +8444,14 @@ const server = createServer(async (request, response) => {
       const limit = Math.max(Number(param("limit") || 0) || 0, 0);
       const cursor = param("cursor");
       const since = param("since");
+      // Ownership guard: a customer may only open their OWN ticket. The real
+      // backend 404s (DoesNotExist) because frappe.get_list never returns another
+      // customer's HD Ticket; mirror that so ids can't be probed across accounts.
+      const guardThread = hdThreads.get(name);
+      if (guardThread && !support && String(guardThread.customerEmail ?? "").toLowerCase() !== email.toLowerCase()) {
+        failure(response, 404, "DoesNotExistError", "The ticket could not be found.", "Not Found");
+        return;
+      }
       const payload = hdConversation(name, support, { limit, cursor, since });
       if (!payload) {
         failure(response, 404, "DoesNotExistError", "The ticket could not be found.", "Not Found");

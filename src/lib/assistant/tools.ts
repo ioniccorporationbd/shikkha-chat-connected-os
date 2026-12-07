@@ -25,6 +25,7 @@ import {
   fetchMyUserProfile,
   fetchServiceBuildInvoice,
   fetchTicketThread,
+  fetchMyTicketDetail,
   formatMoney,
 } from "@/lib/assistant/data";
 
@@ -93,20 +94,30 @@ export function createAssistantTools(sid: string) {
 
     getMyTickets: tool({
       description:
-        "List the help-desk tickets opened by this customer (ticket id, subject, status, priority, last message). Use it whenever the question is about support tickets, complaints or issue status.",
+        "List this customer's OWN help-desk tickets from /helpdesk/tickets (ticket id, subject, type, status, priority, assigned agent, created date, last message, message count, open/closed). Use it whenever the question is about support tickets, complaints or issue status. Filter with status 'open' or 'closed' when the customer asks for open/closed tickets. For ONE ticket's full detail (description, all messages) call getMyTicketDetail.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
+        status: z
+          .enum(["all", "open", "closed"])
+          .optional()
+          .describe("Filter: 'open', 'closed', or 'all' (default)."),
       }),
-      execute: async ({ limit }) => {
-        const result = await fetchMyTickets(sid, limit ?? 8);
+      execute: async ({ limit, status }) => {
+        const result = await fetchMyTickets(sid, limit ?? 8, status ?? "all");
         if (!result.ok) return { error: result.reason, message: result.message };
         return {
           count: result.data.length,
           tickets: result.data.map((ticket) => ({
             ticket: ticket.ticket,
             subject: ticket.subject,
+            type: ticket.type || undefined,
             status: ticket.statusLabel || ticket.status,
-            priority: ticket.priority,
+            priority: ticket.priority || undefined,
+            agent: ticket.agent || undefined,
+            created: ticket.created || undefined,
+            open: ticket.open,
+            unread: ticket.unread || undefined,
+            messageCount: ticket.messageCount || undefined,
             lastMessage: ticket.lastMessage,
             lastMessageAt: ticket.lastMessageAt,
           })),
@@ -114,9 +125,38 @@ export function createAssistantTools(sid: string) {
       },
     }),
 
+    getMyTicketDetail: tool({
+      description:
+        "Get the FULL detail of ONE help-desk ticket — the view behind /helpdesk/tickets. Takes the ticket id exactly as returned by getMyTickets. Returns subject, type, priority, status, description, department, assigned agent, contact, created/updated/resolved dates, and the conversation messages (who said what, when). Scoped to the signed-in customer — another customer's ticket is refused.",
+      inputSchema: z.object({
+        ticketId: z.string().min(1).describe("The ticket id exactly as returned by getMyTickets, e.g. HD-TICKET-0004."),
+      }),
+      execute: async ({ ticketId }) => {
+        const result = await fetchMyTicketDetail(sid, ticketId);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          ticket: d.ticket,
+          subject: d.subject,
+          type: d.type || undefined,
+          priority: d.priority || undefined,
+          status: d.statusLabel || d.status,
+          description: d.description || undefined,
+          department: d.department || undefined,
+          agent: d.agent || undefined,
+          contact: d.contactName || d.contactEmail || undefined,
+          created: d.createdAt || undefined,
+          updated: d.updatedAt || undefined,
+          resolved: d.resolvedAt || undefined,
+          messageCount: d.messageCount,
+          messages: d.messages,
+        };
+      },
+    }),
+
     getTicketThread: tool({
       description:
-        "Read one ticket's conversation: the last messages with who wrote them. Use it when the customer asks what was said on a specific ticket after getMyTickets gave the ticket id.",
+        "Read ONE ticket's conversation messages with who wrote each (support vs customer). Use it when the customer asks what was said on a specific ticket after getMyTickets gave the ticket id.",
       inputSchema: z.object({
         ticketId: z.string().min(1).describe("The ticket id exactly as returned by getMyTickets."),
       }),

@@ -21,8 +21,39 @@ export interface AssistantTicket {
   status: string;
   statusLabel: string;
   priority: string;
+  type: string;
+  agent: string;
+  created: string;
+  updated: string;
   lastMessage: string;
   lastMessageAt: string;
+  lastSender: string;
+  lastRole: "support" | "customer" | "";
+  unread: number;
+  messageCount: number;
+  open: boolean;
+}
+
+export type TicketStatusFilter = "all" | "open" | "closed";
+
+/** One ticket's full detail (the HD Ticket view behind /helpdesk/tickets). */
+export interface AssistantTicketDetail {
+  ticket: string;
+  subject: string;
+  type: string;
+  priority: string;
+  status: string;
+  statusLabel: string;
+  description: string;
+  department: string;
+  agent: string;
+  contactName: string;
+  contactEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string;
+  messageCount: number;
+  messages: AssistantTicketMessage[];
 }
 
 export interface AssistantTicketMessage {
@@ -104,12 +135,18 @@ function failureMessage(message: string): string {
   return message || "The ERP did not answer this request.";
 }
 
-export async function fetchMyTickets(sid: string, limit = 12): Promise<AssistantDataResult<AssistantTicket[]>> {
+export async function fetchMyTickets(
+  sid: string,
+  limit = 12,
+  status: TicketStatusFilter = "all"
+): Promise<AssistantDataResult<AssistantTicket[]>> {
   // The ERP reads GET query params here (`require_method("GET")`), exactly like
   // the help-desk page's own proxy — a POST is rejected with "Method not allowed".
   const pageSize = Math.min(Math.max(limit, 1), 25);
+  const statusesParam =
+    status === "open" ? "&statuses=open" : status === "closed" ? "&statuses=not_open" : "";
   const result = await callFrappe<{ conversations?: Row[] }>(
-    `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}`,
+    `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}${statusesParam}`,
     { sid }
   );
 
@@ -120,14 +157,27 @@ export async function fetchMyTickets(sid: string, limit = 12): Promise<Assistant
 
   const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
   const tickets = conversations.slice(0, limit).map((row): AssistantTicket => {
+    const role = str(row.lastSenderRole);
     return {
       ticket: str(row.ticketId) || str(row.name),
       subject: clip(str(row.subject), 120),
       status: str(row.status),
       statusLabel: str(row.statusLabel) || str(row.currentStatus) || str(row.status),
       priority: str(row.priority),
+      type: str(row.category) || str(row.ticketType),
+      agent: str(row.assignedAgent) || str(row.agent),
+      created: str(row.submittedAt) || str(row.createdAt),
+      updated: str(row.updatedAt) || str(row.lastMessageAt),
       lastMessage: clip(str(row.lastMessage), 180),
       lastMessageAt: str(row.lastMessageAt) || str(row.submittedAt),
+      lastSender: str(row.lastSender),
+      lastRole: role === "support" ? "support" : role === "customer" ? "customer" : "",
+      unread: num(row.unread),
+      messageCount: num(row.messageCount),
+      open:
+        typeof row.statusCategory === "string"
+          ? str(row.statusCategory).toLowerCase() === "open"
+          : !/closed|resolved/i.test(str(row.status)),
     };
   });
 
@@ -166,8 +216,17 @@ export async function fetchTicketThread(
           statusLabel:
             str(conversation.statusLabel) || str(conversation.currentStatus) || str(conversation.status),
           priority: str(conversation.priority),
+          type: str(conversation.category) || str(conversation.ticketType),
+          agent: str(conversation.assignedAgent) || str(conversation.agent),
+          created: str(conversation.submittedAt) || str(conversation.createdAt),
+          updated: str(conversation.updatedAt),
           lastMessage: "",
           lastMessageAt: "",
+          lastSender: "",
+          lastRole: "",
+          unread: 0,
+          messageCount: rows.length,
+          open: !/closed|resolved/i.test(str(conversation.status) || str(conversation.statusLabel)),
         }
       : null;
 
@@ -181,6 +240,69 @@ export async function fetchTicketThread(
   });
 
   return { ok: true, data: { ticket, messages } };
+}
+
+/**
+ * One ticket's full detail — the HD Ticket view behind /helpdesk/tickets:
+ * subject, type, priority, status, description, department, assigned agent,
+ * contact, created/updated/resolved dates, and its conversation messages.
+ * Scoped server-side to the signed-in customer (another customer's ticket 404s).
+ */
+export async function fetchMyTicketDetail(
+  sid: string,
+  ticketId: string
+): Promise<AssistantDataResult<AssistantTicketDetail>> {
+  const name = ticketId.trim().slice(0, 120);
+  if (!name) return { ok: false, reason: "upstream", message: "A ticket id is required." };
+
+  const result = await callFrappe<{ ticket?: Row; conversation?: Row; messages?: Row[]; currentStatus?: string }>(
+    `shikkha_os.api.v1.help_desk_messages.get_conversation?name=${encodeURIComponent(name)}&limit=40`,
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: "No ticket with that id." };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const payload = (result.data ?? {}) as Row;
+  const conv = (payload.ticket ?? payload.conversation ?? payload) as Row;
+  const id = str(conv.ticketId) || str(conv.id) || str(conv.name);
+  if (!id) return { ok: false, reason: "not_found", message: "No ticket with that id." };
+
+  const rows = Array.isArray(payload.messages) ? payload.messages : [];
+  const messages = rows.slice(-30).map((row): AssistantTicketMessage => {
+    return {
+      author:
+        str(row.author) === "support" ? "support" : str(row.authorRole) === "support" ? "support" : "customer",
+      at: str(row.createdAt) || str(row.at),
+      text: clip(str(row.body) || str(row.text), 600),
+    };
+  });
+
+  const contact = (conv.contact ?? {}) as Row;
+  return {
+    ok: true,
+    data: {
+      ticket: id,
+      subject: clip(str(conv.subject), 160),
+      type: str(conv.category) || str(conv.ticketType) || str(conv.type),
+      priority: str(conv.priority),
+      status: str(conv.status),
+      statusLabel: str(payload.currentStatus) || str(conv.statusLabel) || str(conv.currentStatus) || str(conv.status),
+      description: clip(str(conv.description), 800),
+      department: str(conv.department),
+      agent: str(conv.assignedAgent) || str(conv.agent),
+      contactName: str(contact.name) || str(conv.raisedByName),
+      contactEmail: str(contact.email) || str(conv.raisedBy),
+      createdAt: str(conv.createdAt) || str(conv.submittedAt),
+      updatedAt: str(conv.updatedAt),
+      resolvedAt: str(conv.resolvedAt),
+      messageCount: messages.length,
+      messages,
+    },
+  };
 }
 
 export async function fetchMyPayments(sid: string, limit = 20): Promise<AssistantDataResult<AssistantPayment[]>> {
