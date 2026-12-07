@@ -20,6 +20,7 @@ import {
   fetchMyStaffLeads,
   fetchMyStaffPayments,
   fetchMyStaffProposals,
+  fetchStaffSalesOrders,
   fetchMyStaffTasks,
   fetchStaffCustomers,
   fetchStaffSuppliers,
@@ -48,6 +49,11 @@ export function staffAssistantInstructions(): string {
     "- Never discuss other employees' records, other customers' accounts, credentials or internal payroll data.",
     "- In this ERP a 'Proposal' is stored as a Sales Order: treat the two words as the same document.",
     "  Use the employee's word ('proposal') in your answer.",
+    "- For proposal / sales-order questions across the desk (the /desk/selling/sales-order master, not just the",
+    "  employee's own), call getProposals — pass search (order id / customer) or status (Draft, To Deliver and Bill,",
+    "  Completed, Cancelled) to narrow. When the employee names ONE order id (like SAL-ORD-2026-00002), call",
+    "  getProposalDetail and quote its customer, dates, grand total, status and item lines exactly. Use",
+    "  getMyProposals only when they ask about proposals THEY created themselves.",
     "- The /userDashboard/leads page has FIVE views: All Leads, My Leads (leads you own), Assigned Tasks",
     "  (tasks assigned to you), Completed Tasks (status Done/Closed) and All Tasks. For lead questions use",
     "  getMyLeads (mine=false → All Leads, mine=true → My Leads; pass search for a name/organization/mobile and",
@@ -115,7 +121,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals, deskProposals] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -133,6 +139,7 @@ export async function buildStaffRecordsAnswer(
       fetchMyStaffJournalEntries(sid, 5),
       fetchStaffJournalEntries(sid, { limit: 6 }),
       fetchMyStaffProposals(sid, 5),
+      fetchStaffSalesOrders(sid, { limit: 6 }),
     ]);
 
   const lines: string[] = [];
@@ -371,6 +378,15 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
+    section("প্রস্তাবনা (ডেস্ক)", deskProposals, (rows) => {
+      const out = [`প্রস্তাবনা (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- ডেস্কে কোনো প্রস্তাবনা (sales order) পাওয়া যায়নি।");
+      for (const row of rows) {
+        out.push(`- ${row.id} — ${row.customerName || row.customer} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
+      }
+      return out;
+    });
+
     section("প্রস্তাবনা", proposals, (rows) => {
       const out = [`প্রস্তাবনা (${rows.length})`];
       if (!rows.length) out.push("- আপনি এখনো কোনো প্রস্তাবনা তৈরি করেননি।");
@@ -576,6 +592,15 @@ export async function buildStaffRecordsAnswer(
       if (row.billNo) bits.push(`bill: ${row.billNo}`);
       if (row.company) bits.push(row.company);
       out.push(bits.length ? `${head} (${bits.join(" · ")})` : head);
+    }
+    return out;
+  });
+
+  section("Proposals (desk)", deskProposals, (rows) => {
+    const out = [`Proposals (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No proposals (sales orders) found on the desk.");
+    for (const row of rows) {
+      out.push(`- ${row.id} — ${row.customerName || row.customer} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}`);
     }
     return out;
   });

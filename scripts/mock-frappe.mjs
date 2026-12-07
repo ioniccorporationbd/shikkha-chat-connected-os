@@ -1803,6 +1803,18 @@ const supplierDocs = [
   { name: "SUP-0005", supplier_name: "Sumon Traders", supplier_group: "Raw Material", supplier_type: "Individual", country: "Bangladesh", mobile_no: "01811000005", email_id: "sumon@traders.com", creation: "2026-10-29 16:20:00", modified: "2026-10-29 16:20:00" },
 ];
 
+// Desk-wide Sales Orders / proposals for the /desk/selling/sales-order master
+// and the staff assistant's proposal-details answers. Served on desk reads
+// (or_filters present, no owner filter) so the desk answer has stable data.
+const staffSalesOrderDocs = [
+  { name: "SAL-ORD-2026-00010", customer: "CUST-0003", customer_name: "Acme Ltd", transaction_date: "2026-12-04", delivery_date: "2026-12-12", grand_total: 5000, currency: "BDT", status: "Draft", docstatus: 0, company: "Shikkha Solutions", creation: "2026-12-04 09:10:00", modified: "2026-12-04 09:10:00", items: [{ item_code: "ITM-0008", item_name: "Sample Kit", qty: 1, rate: 5000, amount: 5000 }] },
+  { name: "SAL-ORD-2026-00009", customer: "CUST-0003", customer_name: "Acme Ltd", transaction_date: "2026-12-03", delivery_date: "2026-12-10", grand_total: 125000, currency: "BDT", status: "To Deliver and Bill", docstatus: 1, company: "Shikkha Solutions", creation: "2026-12-03 14:30:00", modified: "2026-12-03 14:30:00", items: [{ item_code: "ITM-0001", item_name: "Steel Frame", qty: 50, rate: 2000, amount: 100000 }, { item_code: "ITM-0005", item_name: "Bolts Pack", qty: 100, rate: 250, amount: 25000 }] },
+  { name: "SAL-ORD-2026-00004", customer: "CUST-0001", customer_name: "Nusrat Jahan", transaction_date: "2026-11-28", delivery_date: "2026-12-05", grand_total: 42000, currency: "BDT", status: "To Deliver and Bill", docstatus: 1, company: "Shikkha Solutions", creation: "2026-11-28 11:05:00", modified: "2026-11-28 11:05:00", items: [{ item_code: "ITM-0002", item_name: "Office Chair", qty: 3, rate: 12000, amount: 36000 }, { item_code: "ITM-0003", item_name: "Desk Lamp", qty: 3, rate: 2000, amount: 6000 }] },
+  { name: "SAL-ORD-2026-00003", customer: "CUST-0004", customer_name: "Global Traders", transaction_date: "2026-11-22", delivery_date: "2026-11-30", grand_total: 89000, currency: "BDT", status: "Completed", docstatus: 1, company: "Shikkha Solutions", creation: "2026-11-22 16:40:00", modified: "2026-11-22 16:40:00", items: [{ item_code: "ITM-0004", item_name: "Laptop Stand", qty: 89, rate: 1000, amount: 89000 }] },
+  { name: "SAL-ORD-2026-00002", customer: "CUST-0002", customer_name: "Rahim Uddin", transaction_date: "2026-11-18", delivery_date: "2026-11-25", grand_total: 15000, currency: "BDT", status: "To Deliver and Bill", docstatus: 1, company: "Shikkha Solutions", creation: "2026-11-18 10:20:00", modified: "2026-11-18 10:20:00", items: [{ item_code: "ITM-0006", item_name: "Printer Ink", qty: 10, rate: 1500, amount: 15000 }] },
+  { name: "SAL-ORD-2026-00001", customer: "CUST-0005", customer_name: "Sumaiya Akter", transaction_date: "2026-11-12", delivery_date: "2026-11-18", grand_total: 7500, currency: "BDT", status: "Cancelled", docstatus: 2, company: "Shikkha Solutions", creation: "2026-11-12 15:55:00", modified: "2026-11-12 15:55:00", items: [{ item_code: "ITM-0007", item_name: "Notebook Set", qty: 15, rate: 500, amount: 7500 }] },
+];
+
 // ---- Extra seeded receipts (Customer A) ------------------------------------
 // A larger, varied history so the portal's status / amount / posting-date
 // filters, the rows-per-page selector and the summary / chart can be exercised
@@ -6547,12 +6559,19 @@ const server = createServer(async (request, response) => {
       // Right-side history table on /userDashboard/sales-order — every order
       // the E2E run created through the mock insert/submit handlers.
       const ownerFiltered = (url.searchParams.get("filters") || "").includes('"owner"');
+      const orStr = url.searchParams.get("or_filters") || "";
+      const deskRead = !ownerFiltered && orStr.length > 0;
       const docs = [...MOCK_SALES_ORDERS.values()];
       if (ownerFiltered) {
         const known = new Set(docs.map((doc) => doc.name));
         for (const seed of STAFF_ASSISTANT_PROPOSAL_SEED) if (!known.has(seed.name)) docs.push(seed);
+      } else if (deskRead) {
+        // Desk assistant / sales-order master read — serve the stable desk seed
+        // so the proposal-details answer has data with no prior E2E inserts.
+        const known = new Set(docs.map((doc) => doc.name));
+        for (const seed of staffSalesOrderDocs) if (!known.has(seed.name)) docs.push(seed);
       }
-      const rows = docs.map((doc) => ({
+      let rows = docs.map((doc) => ({
         name: doc.name,
         customer: doc.customer || "",
         customer_name: doc.customer_name || doc.customer || "",
@@ -6565,6 +6584,27 @@ const server = createServer(async (request, response) => {
         company: doc.company || "",
         creation: doc.creation || `${doc.transaction_date || ""} 10:00:00`,
       }));
+      if (deskRead) {
+        try {
+          const orFilters = JSON.parse(orStr);
+          const needles = orFilters
+            .map((f) => Array.isArray(f) ? String(f[2] ?? "") : "")
+            .filter((s) => s.startsWith("%") || s.endsWith("%"))
+            .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+            .filter(Boolean);
+          if (needles.length) {
+            rows = rows.filter((r) =>
+              needles.some((n) =>
+                [r.name, r.customer, r.customer_name]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(n))
+              )
+            );
+          }
+        } catch { /* ignore malformed filters */ }
+        const limit = Number(url.searchParams.get("limit_page_length")) || 0;
+        if (limit > 0) rows = rows.slice(0, limit);
+      }
       ok(response, rows);
       return;
     }
@@ -6675,7 +6715,7 @@ const server = createServer(async (request, response) => {
     }
     if (dt === "Sales Order") {
       const name = url.searchParams.get("name") || "";
-      const doc = MOCK_SALES_ORDERS.get(name);
+      const doc = MOCK_SALES_ORDERS.get(name) || staffSalesOrderDocs.find((e) => e.name === name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
         return;

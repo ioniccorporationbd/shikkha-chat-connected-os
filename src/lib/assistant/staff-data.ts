@@ -231,6 +231,35 @@ export interface StaffDeskJournalEntryDetail extends StaffDeskJournalEntry {
   accounts: StaffJournalAccountLine[];
 }
 
+/** Desk-wide Sales Order / Proposal (`/desk/selling/sales-order`). */
+export interface StaffDeskProposal {
+  id: string;
+  date: string;
+  deliveryDate: string;
+  amount: number;
+  currency: string;
+  status: string;
+  docstatus: number;
+  customer: string;
+  customerName: string;
+  company: string;
+}
+
+export interface StaffDeskProposalItem {
+  itemCode: string;
+  itemName: string;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+
+export interface StaffDeskProposalDetail extends StaffDeskProposal {
+  created: string;
+  modified: string;
+  itemsCount: number;
+  items: StaffDeskProposalItem[];
+}
+
 export interface StaffProposal {
   id: string;
   date: string;
@@ -1347,6 +1376,129 @@ export async function fetchStaffJournalEntryDetail(
     userRemark: clip(str(doc.user_remark), 160),
     modified: str(doc.modified),
     accounts,
+  };
+  return { ok: true, data: detail };
+}
+
+function proposalStatus(status: string, docstatus: number): string {
+  if (docstatus === 2) return "Cancelled";
+  const s = (status || "").trim();
+  if (s) return s;
+  return docstatus === 1 ? "Submitted" : "Draft";
+}
+
+/**
+ * Desk-wide Sales Orders / Proposals (`/desk/selling/sales-order`, permission
+ * scoped). Reads `frappe.client.get_list` on the Sales Order doctype across the
+ * whole desk — no `owner = me` filter, unlike fetchMyStaffProposals. Pass search
+ * (order id / customer) to narrow; `status` filters after the read.
+ *
+ * A catch-all or_filter is always sent so a desk read is distinguishable from
+ * the owner-scoped panel read that must keep its behaviour.
+ */
+export async function fetchStaffSalesOrders(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffDeskProposal[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = [
+    "name",
+    "customer",
+    "customer_name",
+    "transaction_date",
+    "delivery_date",
+    "grand_total",
+    "currency",
+    "status",
+    "docstatus",
+    "company",
+    "creation",
+  ];
+  const params = new URLSearchParams();
+  params.set("doctype", "Sales Order");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "transaction_date desc, creation desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "customer", "customer_name"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (!or.length) or.push(["name", "like", "%"]); // catch-all marker for desk reads
+  params.set("or_filters", JSON.stringify(or));
+
+  const wantStatus = opts.status?.trim();
+  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  let proposals = rows.map((row): StaffDeskProposal => {
+    const docstatus = num(row.docstatus);
+    return {
+      id: str(row.name),
+      date: str(row.transaction_date),
+      deliveryDate: str(row.delivery_date),
+      amount: num(row.grand_total),
+      currency: str(row.currency) || "BDT",
+      status: proposalStatus(str(row.status), docstatus),
+      docstatus,
+      customer: str(row.customer),
+      customerName: clip(str(row.customer_name) || str(row.customer), 80),
+      company: str(row.company),
+    };
+  });
+  if (wantStatus) {
+    const target = wantStatus.toLowerCase();
+    proposals = proposals.filter((p) => p.status.toLowerCase().includes(target) || String(p.docstatus) === wantStatus);
+  }
+  return { ok: true, data: proposals.slice(0, limit) };
+}
+
+/** Full detail of ONE desk sales order / proposal (header + item lines). */
+export async function fetchStaffSalesOrderDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffDeskProposalDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A Sales Order id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "Sales Order");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Sales Order ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const docstatus = num(doc.docstatus);
+  const itemsRaw = Array.isArray(doc.items) ? (doc.items as Record<string, unknown>[]) : [];
+  const items = itemsRaw.map((it): StaffDeskProposalItem => ({
+    itemCode: str(it.item_code),
+    itemName: clip(str(it.item_name) || str(it.item_code), 80),
+    qty: num(it.qty),
+    rate: num(it.rate),
+    amount: num(it.amount),
+  }));
+  const detail: StaffDeskProposalDetail = {
+    id: str(doc.name) || trimmed,
+    date: str(doc.transaction_date),
+    deliveryDate: str(doc.delivery_date),
+    amount: num(doc.grand_total),
+    currency: str(doc.currency) || "BDT",
+    status: proposalStatus(str(doc.status), docstatus),
+    docstatus,
+    customer: str(doc.customer),
+    customerName: clip(str(doc.customer_name) || str(doc.customer), 80),
+    company: str(doc.company),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+    itemsCount: items.length,
+    items,
   };
   return { ok: true, data: detail };
 }

@@ -26,6 +26,8 @@ import {
   fetchStaffCustomerDetail,
   fetchStaffSuppliers,
   fetchStaffSupplierDetail,
+  fetchStaffSalesOrders,
+  fetchStaffSalesOrderDetail,
   fetchStaffExpenseClaimDetail,
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
@@ -616,6 +618,76 @@ export function createStaffAssistantTools(sid: string) {
         };
       },
     }),
+
+    getProposals: tool({
+      description:
+        "The desk-wide Sales Order / proposal master (the /desk/selling/sales-order page) — every Sales Order the signed-in user may Read, not just their own. Returns id, date, delivery date, amount, status, customer. Use it for questions about proposals, sales orders, order details or delivery/billing status across the desk. Pass search (order id / customer) to narrow, status to filter, or an id to getProposalDetail.",
+      inputSchema: z.object({
+        search: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Optional text to match an order by id or customer (like the desk list search)."),
+        status: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Optional status filter, e.g. Draft, To Deliver and Bill, Completed, Cancelled."),
+        limit: z.number().int().min(1).max(20).optional().describe("How many proposals to return (default 8)."),
+      }),
+      execute: async ({ search, status, limit }) => {
+        const result = await fetchStaffSalesOrders(sid, { search, status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          status: status || null,
+          proposals: result.data.map((row) => ({
+            id: row.id,
+            date: row.date,
+            delivery_date: row.deliveryDate || undefined,
+            amount: formatMoney(row.amount, row.currency),
+            status: row.status,
+            draft: row.docstatus === 0,
+            customer: row.customerName || row.customer || undefined,
+          })),
+        };
+      },
+    }),
+
+    getProposalDetail: tool({
+      description:
+        "Full detail of ONE sales order / proposal from the desk /desk/selling/sales-order page (frappe.client.get on Sales Order): id, customer, date, delivery date, grand total, status, company, created/modified and the item lines (item code, name, qty, rate, amount). Use it when the employee names a specific order id (like SAL-ORD-2026-00002).",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The Sales Order id, e.g. SAL-ORD-2026-00002."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffSalesOrderDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          customer: d.customerName || d.customer || undefined,
+          date: d.date || undefined,
+          delivery_date: d.deliveryDate || undefined,
+          grand_total: formatMoney(d.amount, d.currency),
+          status: d.status,
+          draft: d.docstatus === 0,
+          company: d.company || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+          items_count: d.itemsCount,
+          items: d.items.map((it) => ({
+            item_code: it.itemCode,
+            item_name: it.itemName || undefined,
+            qty: it.qty,
+            rate: formatMoney(it.rate, d.currency),
+            amount: formatMoney(it.amount, d.currency),
+          })),
+        };
+      },
+    }),
+
   };
 }
 
