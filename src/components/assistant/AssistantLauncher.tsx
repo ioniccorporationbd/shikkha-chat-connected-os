@@ -11,9 +11,13 @@
  * the server).
  *
  * It is self-gating and mount-once:
- *   - renders only when the route is exactly `/` or `/clientDashboard`
- *     (stays out of the help-desk conversation composer and every form), and
- *   - renders for every visitor on those routes (auth is not required to *see*
+ *   - a signed-in System User sees it on EVERY route (the whole dashboard, the
+ *     public site, ticket threads, wizards) except the auth pages (/login,
+ *     /register) and its own full-page chat (/…/assistant);
+ *   - guests and Website/client users see it only on an exact allow-list: the
+ *     public home page (`/`) and both dashboards' panels (stays out of the
+ *     help-desk conversation composer and every form), and
+ *   - it renders for every visitor on those routes (auth is not required to *see*
  *     the icon). A guest who asks a question is answered with a "please log in
  *     first" message that shows the absolute login link + a clickable button;
  *     a signed-in user's chat is proxied to the session-scoped endpoint, and any
@@ -161,16 +165,17 @@ export default function AssistantLauncher() {
   // else's chat.
   const currentUserKey = authUser?.email ?? "guest";
 
-  // Show the fixed "AI assistant" launcher on the public home page (/) and across
-  // BOTH dashboards: the client panels (dashboard, payment entry, service build,
-  // sales order, help desk) and the staff/system-user panels (dashboard, leads,
-  // create-customer, check-in-out, expense-claim, payment-entry, journal-entry,
-  // sales-order, help-desk). We match these routes EXACTLY (with an optional
-  // trailing slash) — never their sub-pages or each dashboard's own `/assistant`
-  // panel — so the bubble never floats over the help-desk ticket conversation
-  // composer or a multi-step wizard. Auth is NOT required to *see* the icon; the
-  // chat endpoint still enforces the session server-side, and any error is surfaced
-  // to the console + ERP Error Log.
+  // Who sees the floating "AI assistant" launcher:
+  //   • A signed-in System User sees it on EVERY route — the whole dashboard, the
+  //     public site, ticket threads, wizards, anywhere — so the assistant is always
+  //     one tap away on any page they land on. The only exceptions are the auth
+  //     pages (/login, /register) and the assistant's own full-page chat
+  //     (/…/assistant), where the bubble would duplicate the page itself.
+  //   • Everyone else (guests and Website/client users) keeps the original exact
+  //     allow-list: the public home page + both dashboards' panels.
+  // Matching is EXACT (optional trailing slash) for the allow-list; the System-User
+  // rule is deliberately route-wide. Auth is still enforced server-side by the chat
+  // endpoint, and any error is surfaced to the console + ERP Error Log.
   const CLIENT_PANEL_ROUTES = [
     CLIENT_DASHBOARD_PATH,
     `${CLIENT_DASHBOARD_PATH}/payment-entry`,
@@ -193,7 +198,13 @@ export default function AssistantLauncher() {
   const onHome = pathname === "/";
   const onClientPanel = CLIENT_PANEL_ROUTES.includes(routeKey);
   const onStaffPanel = STAFF_PANEL_ROUTES.includes(routeKey);
-  const shouldRender = onHome || onClientPanel || onStaffPanel;
+  // Routes where the floating bubble should never appear, regardless of role: the
+  // auth screens (no session to chat against) and the assistant's own /…/assistant
+  // full-page chat (the bubble would sit on top of the page's own composer).
+  const isAuthRoute = /^\/(login|register)(\/|$)/.test(routeKey);
+  const isAssistantPage = /\/assistant$/.test(routeKey);
+  const staffAnywhere = isStaffUser && !isAuthRoute && !isAssistantPage;
+  const shouldRender = staffAnywhere || onHome || onClientPanel || onStaffPanel;
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);
