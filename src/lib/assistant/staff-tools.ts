@@ -23,6 +23,9 @@ import {
   fetchMyStaffProposals,
   fetchMyStaffTasks,
   fetchStaffCustomers,
+  fetchStaffCustomerDetail,
+  fetchStaffSuppliers,
+  fetchStaffSupplierDetail,
   fetchStaffExpenseClaimDetail,
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
@@ -218,6 +221,86 @@ export function createStaffAssistantTools(sid: string) {
             email: row.email || undefined,
             created: row.created || undefined,
           })),
+        };
+      },
+    }),
+
+    getSuppliers: tool({
+      description:
+        "The Supplier master the desk /desk/supplier list shows — every Supplier the signed-in user may Read, read straight from the Supplier doctype. Returns id, name, supplier group, supplier type, country, mobile, email and created date. Use it for questions about suppliers / vendors, supplier details, a specific supplier (pass search with their name/mobile), counts and contact info.",
+      inputSchema: z.object({
+        search: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Optional text to match a supplier by name, id, mobile or email (like the desk list search)."),
+        limit: z.number().int().min(1).max(25).optional().describe("How many suppliers to return (default 10)."),
+      }),
+      execute: async ({ search, limit }) => {
+        const result = await fetchStaffSuppliers(sid, { search, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          search: search || null,
+          suppliers: result.data.map((row) => ({
+            id: row.id,
+            name: row.name,
+            supplier_group: row.group || undefined,
+            supplier_type: row.type || undefined,
+            country: row.country || undefined,
+            mobile: row.mobile || undefined,
+            email: row.email || undefined,
+            created: row.created || undefined,
+          })),
+        };
+      },
+    }),
+
+    getSupplierDetail: tool({
+      description:
+        "Full detail of ONE supplier from the desk /desk/supplier page (frappe.client.get on Supplier): name, supplier group, supplier type, country, mobile, email, created/modified. Use it when the employee names a specific supplier id (like SUP-0001).",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The supplier id, e.g. SUP-0001."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffSupplierDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          name: d.name,
+          supplier_group: d.group || undefined,
+          supplier_type: d.type || undefined,
+          country: d.country || undefined,
+          mobile: d.mobile || undefined,
+          email: d.email || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
+        };
+      },
+    }),
+
+    getCustomerDetail: tool({
+      description:
+        "Full detail of ONE customer from the desk /desk/selling/customer page (frappe.client.get on Customer): name, customer group, territory, customer type, country, mobile, email, created/modified. Use it when the employee names a specific customer id (like CUST-0001). For a list of customers use getCustomers instead.",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The customer id, e.g. CUST-0001."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffCustomerDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          name: d.name,
+          customer_group: d.group || undefined,
+          territory: d.territory || undefined,
+          customer_type: d.type || undefined,
+          country: d.country || undefined,
+          mobile: d.mobile || undefined,
+          email: d.email || undefined,
+          created: d.created || undefined,
+          modified: d.modified || undefined,
         };
       },
     }),

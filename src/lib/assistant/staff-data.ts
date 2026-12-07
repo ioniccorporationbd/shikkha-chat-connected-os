@@ -574,6 +574,32 @@ export interface StaffCustomerRecord {
   created: string;
 }
 
+/** A Supplier row from the desk `supplier` list (Supplier master). */
+export interface StaffSupplierRecord {
+  id: string;
+  name: string;
+  group: string;
+  type: string;
+  country: string;
+  mobile: string;
+  email: string;
+  created: string;
+}
+
+/** Full single-record view for a Customer or Supplier (frappe.client.get). */
+export interface StaffContactDetail {
+  id: string;
+  name: string;
+  group: string;
+  territory: string;
+  type: string;
+  country: string;
+  mobile: string;
+  email: string;
+  created: string;
+  modified: string;
+}
+
 /**
  * The Customer master the desk `selling/customer` list shows — read straight
  * from the Customer doctype with the caller's own Read permission via the core
@@ -638,6 +664,120 @@ export async function fetchStaffCustomers(
     };
   });
   return { ok: true, data: customers };
+}
+
+/**
+ * The Supplier master the desk `supplier` list shows — read straight from the
+ * Supplier doctype with the caller's own Read permission via the core
+ * `frappe.client.get_list` method (list columns only). Pass search to narrow by
+ * id / supplier name / mobile / email (the desk list search).
+ */
+export async function fetchStaffSuppliers(
+  sid: string,
+  opts: { limit?: number; search?: string } = {}
+): Promise<AssistantDataResult<StaffSupplierRecord[]>> {
+  const limit = Math.min(Math.max(1, opts.limit ?? 10), 25);
+  const params = new URLSearchParams();
+  params.set("doctype", "Supplier");
+  params.set(
+    "fields",
+    JSON.stringify([
+      "name",
+      "supplier_name",
+      "supplier_group",
+      "supplier_type",
+      "country",
+      "mobile_no",
+      "email_id",
+      "creation",
+    ])
+  );
+  params.set("order_by", "modified desc");
+  params.set("limit_page_length", String(limit));
+  const search = (opts.search ?? "").trim();
+  if (search) {
+    const like = `%${search}%`;
+    params.set(
+      "or_filters",
+      JSON.stringify([
+        ["name", "like", like],
+        ["supplier_name", "like", like],
+        ["mobile_no", "like", like],
+        ["email_id", "like", like],
+      ])
+    );
+  }
+
+  const result = await callFrappe<unknown>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const rows = Array.isArray(result.data) ? (result.data as StaffRow[]) : [];
+  const suppliers = rows.slice(0, limit).map((row): StaffSupplierRecord => {
+    return {
+      id: str(row.name),
+      name: clip(str(row.supplier_name) || str(row.name), 80),
+      group: clip(str(row.supplier_group), 60),
+      type: clip(str(row.supplier_type), 40),
+      country: clip(str(row.country), 40),
+      mobile: str(row.mobile_no),
+      email: str(row.email_id),
+      created: str(row.creation),
+    };
+  });
+  return { ok: true, data: suppliers };
+}
+
+function contactDetailFrom(doc: StaffRow, name: string): StaffContactDetail {
+  return {
+    id: str(doc.name) || name,
+    name: clip(str(doc.customer_name) || str(doc.supplier_name) || str(doc.name) || name, 80),
+    group: clip(str(doc.customer_group) || str(doc.supplier_group), 60),
+    territory: clip(str(doc.territory), 60),
+    type: clip(str(doc.customer_type) || str(doc.supplier_type), 40),
+    country: clip(str(doc.country), 40),
+    mobile: str(doc.mobile_no),
+    email: str(doc.email_id),
+    created: str(doc.creation),
+    modified: str(doc.modified),
+  };
+}
+
+/** Full detail of ONE customer (`/desk/selling/customer` record) by id. */
+export async function fetchStaffCustomerDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffContactDetail>> {
+  return fetchStaffContactDetail(sid, "Customer", name);
+}
+
+/** Full detail of ONE supplier (`/desk/supplier` record) by id. */
+export async function fetchStaffSupplierDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffContactDetail>> {
+  return fetchStaffContactDetail(sid, "Supplier", name);
+}
+
+async function fetchStaffContactDetail(
+  sid: string,
+  doctype: "Customer" | "Supplier",
+  name: string
+): Promise<AssistantDataResult<StaffContactDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: `A ${doctype} id is required.` };
+  const params = new URLSearchParams();
+  params.set("doctype", doctype);
+  params.set("name", trimmed);
+  const result = await callFrappe<StaffRow>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `${doctype} ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  return { ok: true, data: contactDetailFrom((result.data ?? {}) as StaffRow, trimmed) };
 }
 
 /** Check-in / check-out state (`/userDashboard/check-in-out` — `checkin.status`). */

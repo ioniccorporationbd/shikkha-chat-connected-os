@@ -22,6 +22,7 @@ import {
   fetchMyStaffProposals,
   fetchMyStaffTasks,
   fetchStaffCustomers,
+  fetchStaffSuppliers,
   fetchStaffExpenseClaims,
   fetchStaffJournalEntries,
   fetchStaffOverview,
@@ -63,6 +64,10 @@ export function staffAssistantInstructions(): string {
     "  pass search (name / mobile / email) when the user names a specific customer. It reads the Customer",
     "  doctype directly and returns id, name, group, territory, type, mobile, email. Quote those fields exactly.",
     "  Use getMyCustomers only when the user asks about customers THEY created themselves.",
+    "- For questions about suppliers / vendors or supplier details (the desk /desk/supplier master), call getSuppliers —",
+    "  pass search (name / mobile / email) when the user names a specific supplier. It reads the Supplier doctype",
+    "  directly and returns id, name, supplier group, supplier type, country, mobile, email. Quote those fields exactly.",
+    "  When the user names ONE supplier id (like SUP-0001), call getSupplierDetail; for one customer id call getCustomerDetail.",
     "- For expense claims on the desk page /desk/expenses/expense-claim, call getExpenseClaims — it lists",
     "  every claim the employee can see there with claimed / sanctioned / reimbursed amounts, status and",
     "  approval status; pass search (claim id / employee name) or status (Draft / Submitted / Approved / Paid)",
@@ -110,7 +115,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, suppliers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -119,6 +124,7 @@ export async function buildStaffRecordsAnswer(
       fetchMyStaffTasks(sid, { limit: 8 }),
       fetchStaffCustomers(sid, { limit: 6 }),
       fetchMyStaffCustomers(sid, 5),
+      fetchStaffSuppliers(sid, { limit: 6 }),
       fetchMyAttendance(sid),
       fetchMyStaffClaims(sid, 5),
       fetchStaffExpenseClaims(sid, { limit: 6 }),
@@ -243,6 +249,17 @@ export async function buildStaffRecordsAnswer(
       if (!rows.length) out.push("- কোনো কাস্টমার পাওয়া যায়নি।");
       for (const row of rows) {
         const meta = [row.group, row.territory].filter(Boolean).join(", ");
+        const tail = [meta, row.mobile].filter(Boolean).join(" · ");
+        out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
+      }
+      return out;
+    });
+
+    section("সরবরাহকারী (ডেস্ক)", suppliers, (rows) => {
+      const out = [`সরবরাহকারী (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- কোনো সরবরাহকারী পাওয়া যায়নি।");
+      for (const row of rows) {
+        const meta = [row.group, row.type, row.country].filter(Boolean).join(", ");
         const tail = [meta, row.mobile].filter(Boolean).join(" · ");
         out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
       }
@@ -441,6 +458,17 @@ export async function buildStaffRecordsAnswer(
     if (!rows.length) out.push("- No customers found.");
     for (const row of rows) {
       const meta = [row.group, row.territory].filter(Boolean).join(", ");
+      const tail = [meta, row.mobile].filter(Boolean).join(" · ");
+      out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
+    }
+    return out;
+  });
+
+  section("Suppliers (desk)", suppliers, (rows) => {
+    const out = [`Suppliers (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No suppliers found.");
+    for (const row of rows) {
+      const meta = [row.group, row.type, row.country].filter(Boolean).join(", ");
       const tail = [meta, row.mobile].filter(Boolean).join(" · ");
       out.push(`- ${row.name} [${row.id}]${tail ? ` — ${tail}` : ""}`);
     }

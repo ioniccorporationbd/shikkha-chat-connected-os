@@ -1784,6 +1784,25 @@ const journalEntryDocs = [
   },
 ];
 
+// Customer / Supplier single-record masters for frappe.client.get (the desk
+// customer & supplier detail lookups). The Customer list master above and the
+// Supplier list branch below both mirror this data.
+const customerDocs = [
+  { name: "CUST-0001", customer_name: "Nusrat Jahan", customer_group: "Individual", territory: "Bangladesh", customer_type: "Individual", country: "Bangladesh", mobile_no: "01711000001", email_id: "nusrat@example.com", creation: "2026-10-02 10:00:00", modified: "2026-10-02 10:00:00" },
+  { name: "CUST-0002", customer_name: "Rahim Uddin", customer_group: "Individual", territory: "Bangladesh", customer_type: "Individual", country: "Bangladesh", mobile_no: "01711000002", email_id: "rahim@example.com", creation: "2026-10-08 11:30:00", modified: "2026-10-08 11:30:00" },
+  { name: "CUST-0003", customer_name: "Acme Ltd", customer_group: "Commercial", territory: "Dhaka", customer_type: "Company", country: "Bangladesh", mobile_no: "01711000003", email_id: "info@acme.com", creation: "2026-10-15 09:15:00", modified: "2026-10-15 09:15:00" },
+  { name: "CUST-0004", customer_name: "Global Traders", customer_group: "Commercial", territory: "Chattogram", customer_type: "Company", country: "Bangladesh", mobile_no: "01711000004", email_id: "sales@globaltraders.com", creation: "2026-10-21 14:45:00", modified: "2026-10-21 14:45:00" },
+  { name: "CUST-0005", customer_name: "Sumaiya Akter", customer_group: "Individual", territory: "Sylhet", customer_type: "Individual", country: "Bangladesh", mobile_no: "01711000005", email_id: "sumaiya@example.com", creation: "2026-10-28 16:20:00", modified: "2026-10-28 16:20:00" },
+];
+
+const supplierDocs = [
+  { name: "SUP-0001", supplier_name: "Acme Supplies", supplier_group: "Raw Material", supplier_type: "Company", country: "Bangladesh", mobile_no: "01811000001", email_id: "acme@supplies.com", creation: "2026-10-03 10:00:00", modified: "2026-10-03 10:00:00" },
+  { name: "SUP-0002", supplier_name: "Delta Traders", supplier_group: "Local", supplier_type: "Company", country: "Bangladesh", mobile_no: "01811000002", email_id: "delta@traders.com", creation: "2026-10-09 11:30:00", modified: "2026-10-09 11:30:00" },
+  { name: "SUP-0003", supplier_name: "Global Components Ltd", supplier_group: "Import", supplier_type: "Company", country: "Bangladesh", mobile_no: "01811000003", email_id: "info@globalcomp.com", creation: "2026-10-16 09:15:00", modified: "2026-10-16 09:15:00" },
+  { name: "SUP-0004", supplier_name: "Rahim Enterprise", supplier_group: "Local", supplier_type: "Company", country: "Bangladesh", mobile_no: "01811000004", email_id: "rahim@enterprise.com", creation: "2026-10-22 14:45:00", modified: "2026-10-22 14:45:00" },
+  { name: "SUP-0005", supplier_name: "Sumon Traders", supplier_group: "Raw Material", supplier_type: "Individual", country: "Bangladesh", mobile_no: "01811000005", email_id: "sumon@traders.com", creation: "2026-10-29 16:20:00", modified: "2026-10-29 16:20:00" },
+];
+
 // ---- Extra seeded receipts (Customer A) ------------------------------------
 // A larger, varied history so the portal's status / amount / posting-date
 // filters, the rows-per-page selector and the summary / chart can be exercised
@@ -6264,6 +6283,34 @@ const server = createServer(async (request, response) => {
       ok(response, rows.slice(0, limit));
       return;
     }
+    if (dt === "Supplier") {
+      // Feeds the staff assistant's "supplier details" answer from the same
+      // Supplier master the desk /desk/supplier list shows.
+      let rows = supplierDocs;
+      const orRaw = url.searchParams.get("or_filters");
+      if (orRaw) {
+        try {
+          const orFilters = JSON.parse(orRaw);
+          const needles = orFilters
+            .map((f) => Array.isArray(f) ? String(f[2] ?? "") : "")
+            .filter((s) => s.startsWith("%") || s.endsWith("%"))
+            .map((s) => s.replace(/^%+|%+$/g, "").toLowerCase())
+            .filter(Boolean);
+          if (needles.length) {
+            rows = supplierDocs.filter((s) =>
+              needles.some((n) =>
+                [s.name, s.supplier_name, s.mobile_no, s.email_id]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(n))
+              )
+            );
+          }
+        } catch { /* ignore malformed filters */ }
+      }
+      const limit = Number(url.searchParams.get("limit_page_length")) || 10;
+      ok(response, rows.slice(0, limit));
+      return;
+    }
     if (dt === "Expense Claim") {
       // Feeds the staff assistant's desk expense-claim answers from the same
       // Expense Claim records the desk /desk/expenses/expense-claim list shows.
@@ -6661,6 +6708,26 @@ const server = createServer(async (request, response) => {
       const doc = journalEntryDocs.find((e) => e.name === name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Journal Entry ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    if (dt === "Supplier") {
+      const name = url.searchParams.get("name") || "";
+      const doc = supplierDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Supplier ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    if (dt === "Customer") {
+      const name = url.searchParams.get("name") || "";
+      const doc = customerDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Customer ${name} not found.`, "Not Found");
         return;
       }
       ok(response, doc);
