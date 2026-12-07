@@ -23,6 +23,7 @@ import {
   fetchMyStaffTasks,
   fetchStaffCustomers,
   fetchStaffExpenseClaims,
+  fetchStaffJournalEntries,
   fetchStaffOverview,
   fetchStaffPaymentEntries,
   COMPLETED_TASK_STATUSES,
@@ -75,6 +76,12 @@ export function staffAssistantInstructions(): string {
     "  employee names ONE entry's details (by id like ACC-PAY-2026-00045), call getPaymentEntryDetail and quote its",
     "  header fields and reference allocation rows (doctype, name, total/outstanding/allocated) exactly.",
     "  Use getMyPayments only when they ask about payment entries THEY created themselves from /userDashboard/payment-entry.",
+    "- For journal entries on the desk page /desk/expenses/journal-entry, call getJournalEntries — it lists",
+    "  every journal entry the employee can see there with voucher type, title, remark, total debit/credit, status",
+    "  and company; pass search (entry id / title / remark / cheque no) or status (Draft / Submitted / Cancelled) to",
+    "  narrow. When the employee names ONE journal entry's details (by id like ACC-JV-2026-00058), call",
+    "  getJournalEntryDetail and quote its header fields and every account line (account, debit, credit, party) exactly.",
+    "  Use getMyJournalEntries only when they ask about journal entries THEY created themselves from /userDashboard/journal-entry.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, 12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the employee wants an action,",
     "  point them to the relevant panel (Leads, Create Customer, Check In/Out, Expense Claim,",
@@ -103,7 +110,7 @@ export async function buildStaffRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, deskClaims, payments, deskPayments, journals, proposals] =
+  const [overview, contact, leads, myLeads, taskBoard, customerBook, customers, attendance, claims, deskClaims, payments, deskPayments, journals, deskJournals, proposals] =
     await Promise.all([
       fetchStaffOverview(sid),
       fetchMyStaffContact(sid),
@@ -118,6 +125,7 @@ export async function buildStaffRecordsAnswer(
       fetchMyStaffPayments(sid, 5),
       fetchStaffPaymentEntries(sid, { limit: 6 }),
       fetchMyStaffJournalEntries(sid, 5),
+      fetchStaffJournalEntries(sid, { limit: 6 }),
       fetchMyStaffProposals(sid, 5),
     ]);
 
@@ -332,6 +340,20 @@ export async function buildStaffRecordsAnswer(
       return out;
     });
 
+    section("জার্নাল এন্ট্রি (ডেস্ক)", deskJournals, (rows) => {
+      const out = [`জার্নাল এন্ট্রি (ডেস্ক) — ${rows.length}`];
+      if (!rows.length) out.push("- ডেস্কে কোনো জার্নাল এন্ট্রি পাওয়া যায়নি।");
+      for (const row of rows) {
+        const head = `- ${row.id} — ${row.date} — ${row.voucherType || "Journal Entry"} — ${formatMoney(row.totalDebit, row.currency)}${row.title ? ` — ${row.title}` : ""} — ${row.status}`;
+        const bits: string[] = [];
+        if (row.chequeNo) bits.push(`চেক: ${row.chequeNo}`);
+        if (row.billNo) bits.push(`বিল: ${row.billNo}`);
+        if (row.company) bits.push(row.company);
+        out.push(bits.length ? `${head} (${bits.join(" · ")})` : head);
+      }
+      return out;
+    });
+
     section("প্রস্তাবনা", proposals, (rows) => {
       const out = [`প্রস্তাবনা (${rows.length})`];
       if (!rows.length) out.push("- আপনি এখনো কোনো প্রস্তাবনা তৈরি করেননি।");
@@ -512,6 +534,20 @@ export async function buildStaffRecordsAnswer(
       out.push(
         `- ${row.id} — ${row.date} — ${formatMoney(row.amount, "BDT")} — ${row.docstatus === 1 ? "Submitted" : "Draft"}${row.title ? ` — ${row.title}` : ""}`
       );
+    }
+    return out;
+  });
+
+  section("Journal entries (desk)", deskJournals, (rows) => {
+    const out = [`Journal entries (desk) — ${rows.length}`];
+    if (!rows.length) out.push("- No journal entries found on the desk.");
+    for (const row of rows) {
+      const head = `- ${row.id} — ${row.date} — ${row.voucherType || "Journal Entry"} — ${formatMoney(row.totalDebit, row.currency)}${row.title ? ` — ${row.title}` : ""} — ${row.status}`;
+      const bits: string[] = [];
+      if (row.chequeNo) bits.push(`cheque: ${row.chequeNo}`);
+      if (row.billNo) bits.push(`bill: ${row.billNo}`);
+      if (row.company) bits.push(row.company);
+      out.push(bits.length ? `${head} (${bits.join(" · ")})` : head);
     }
     return out;
   });

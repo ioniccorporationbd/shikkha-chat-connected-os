@@ -197,6 +197,40 @@ export interface StaffJournalEntry {
   docstatus: number;
 }
 
+/** One account line inside a desk journal entry (debit/credit/party). */
+export interface StaffJournalAccountLine {
+  account: string;
+  debit: number;
+  credit: number;
+  partyType: string;
+  party: string;
+}
+
+/** Desk-wide journal entry (`/desk/expenses/journal-entry`). */
+export interface StaffDeskJournalEntry {
+  id: string;
+  date: string;
+  voucherType: string;
+  title: string;
+  remark: string;
+  totalDebit: number;
+  totalCredit: number;
+  amount: number;
+  currency: string;
+  status: string;
+  docstatus: number;
+  company: string;
+  chequeNo: string;
+  billNo: string;
+  accountsCount: number;
+}
+
+export interface StaffDeskJournalEntryDetail extends StaffDeskJournalEntry {
+  userRemark: string;
+  modified: string;
+  accounts: StaffJournalAccountLine[];
+}
+
 export interface StaffProposal {
   id: string;
   date: string;
@@ -1037,6 +1071,144 @@ export async function fetchMyStaffJournalEntries(
       };
     });
   return { ok: true, data: entries };
+}
+
+/** Draft / Submitted / Cancelled from docstatus (Journal Entry has no status field). */
+function journalEntryStatus(docstatus: number): string {
+  if (docstatus === 2) return "Cancelled";
+  if (docstatus === 1) return "Submitted";
+  return "Draft";
+}
+
+/**
+ * Desk-wide Journal Entries (`/desk/expenses/journal-entry`, permission-scoped).
+ * Reads `frappe.client.get_list` on the Journal Entry doctype across the whole
+ * desk (no `owner = me` filter, unlike fetchMyStaffJournalEntries). Pass search
+ * (entry id / title / remark / cheque no) to narrow the OR search; `status`
+ * (Draft / Submitted / Cancelled) is applied after the read from docstatus.
+ *
+ * A catch-all or_filter is always sent so the mock (and the desk read) are
+ * distinguishable from the owner-scoped panel read that must stay unchanged.
+ */
+export async function fetchStaffJournalEntries(
+  sid: string,
+  opts: { limit?: number; search?: string; status?: string } = {}
+): Promise<AssistantDataResult<StaffDeskJournalEntry[]>> {
+  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 20);
+  const fields = [
+    "name",
+    "posting_date",
+    "voucher_type",
+    "title",
+    "remark",
+    "total_debit",
+    "total_credit",
+    "docstatus",
+    "company",
+    "cheque_no",
+    "bill_no",
+    "creation",
+  ];
+  const params = new URLSearchParams();
+  params.set("doctype", "Journal Entry");
+  params.set("fields", JSON.stringify(fields));
+  params.set("order_by", "posting_date desc, creation desc");
+
+  const or: unknown[][] = [];
+  const search = opts.search?.trim();
+  if (search) {
+    for (const field of ["name", "title", "remark", "cheque_no"]) or.push([field, "like", `%${search}%`]);
+  }
+  if (!or.length) or.push(["name", "like", "%"]); // catch-all marker for desk reads
+  params.set("or_filters", JSON.stringify(or));
+
+  const wantStatus = opts.status?.trim();
+  params.set("limit_page_length", String(wantStatus ? Math.min(limit * 3, 60) : limit));
+
+  const result = await callFrappe<Record<string, unknown>[]>(`frappe.client.get_list?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const rows = Array.isArray(result.data) ? result.data : [];
+  let entries = rows.map((row): StaffDeskJournalEntry => {
+    const debit = num(row.total_debit);
+    const credit = num(row.total_credit);
+    const docstatus = num(row.docstatus);
+    return {
+      id: str(row.name),
+      date: str(row.posting_date),
+      voucherType: str(row.voucher_type),
+      title: clip(str(row.title), 120),
+      remark: clip(str(row.remark), 160),
+      totalDebit: debit,
+      totalCredit: credit,
+      amount: debit || credit,
+      currency: "BDT",
+      status: journalEntryStatus(docstatus),
+      docstatus,
+      company: str(row.company),
+      chequeNo: str(row.cheque_no),
+      billNo: str(row.bill_no),
+      accountsCount: Array.isArray(row.accounts) ? (row.accounts as unknown[]).length : 0,
+    };
+  });
+  if (wantStatus) {
+    const target = wantStatus.toLowerCase();
+    entries = entries.filter((e) => e.status.toLowerCase().includes(target) || String(e.docstatus) === wantStatus);
+  }
+  return { ok: true, data: entries.slice(0, limit) };
+}
+
+/** Full detail of ONE desk journal entry (header + account lines). */
+export async function fetchStaffJournalEntryDetail(
+  sid: string,
+  name: string
+): Promise<AssistantDataResult<StaffDeskJournalEntryDetail>> {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return { ok: false, reason: "validation", message: "A Journal Entry id is required." };
+  const params = new URLSearchParams();
+  params.set("doctype", "Journal Entry");
+  params.set("name", trimmed);
+  const result = await callFrappe<Record<string, unknown>>(`frappe.client.get?${params.toString()}`, { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 404) return { ok: false, reason: "not_found", message: `Journal Entry ${trimmed} was not found.` };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Record<string, unknown>;
+  const debit = num(doc.total_debit);
+  const credit = num(doc.total_credit);
+  const docstatus = num(doc.docstatus);
+  const accountsRaw = Array.isArray(doc.accounts) ? (doc.accounts as Record<string, unknown>[]) : [];
+  const accounts = accountsRaw.map((a): StaffJournalAccountLine => ({
+    account: str(a.account),
+    debit: num(a.debit_in_account_currency),
+    credit: num(a.credit_in_account_currency),
+    partyType: str(a.party_type),
+    party: str(a.party),
+  }));
+  const detail: StaffDeskJournalEntryDetail = {
+    id: str(doc.name) || trimmed,
+    date: str(doc.posting_date),
+    voucherType: str(doc.voucher_type),
+    title: clip(str(doc.title), 120),
+    remark: clip(str(doc.remark), 160),
+    totalDebit: debit,
+    totalCredit: credit,
+    amount: debit || credit,
+    currency: "BDT",
+    status: journalEntryStatus(docstatus),
+    docstatus,
+    company: str(doc.company),
+    chequeNo: str(doc.cheque_no),
+    billNo: str(doc.bill_no),
+    accountsCount: accounts.length,
+    userRemark: clip(str(doc.user_remark), 160),
+    modified: str(doc.modified),
+    accounts,
+  };
+  return { ok: true, data: detail };
 }
 
 /** Sales Orders (Proposal) created by this user (`/userDashboard/sales-order`). */

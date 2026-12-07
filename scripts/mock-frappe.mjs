@@ -1618,6 +1618,172 @@ const paymentEntries = [
   },
 ];
 
+// Desk journal entries (/desk/expenses/journal-entry) — the assistant's desk
+// read derives its list + detail from this store. Kept out of the owner-scoped
+// panel path (which keeps its own two seeded rows above). Desc by posting_date.
+const journalEntryDocs = [
+  {
+    name: "ACC-JV-2026-00062",
+    posting_date: "2026-12-03",
+    voucher_type: "Bank Entry",
+    title: "Bank charges",
+    remark: "Quarterly bank charges",
+    user_remark: "",
+    total_debit: 350,
+    total_credit: 350,
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    cheque_no: "CHQ-100234",
+    bill_no: "",
+    creation: "2026-12-03 10:10:00",
+    modified: "2026-12-03 10:12:00",
+    accounts: [
+      { account: "Bank Charges - MSL", debit_in_account_currency: 350, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Bank - MSL", debit_in_account_currency: 0, credit_in_account_currency: 350, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00061",
+    posting_date: "2026-12-02",
+    voucher_type: "Journal Entry",
+    title: "Depreciation December",
+    remark: "Monthly depreciation",
+    user_remark: "",
+    total_debit: 8500,
+    total_credit: 8500,
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "",
+    creation: "2026-12-02 09:00:00",
+    modified: "2026-12-02 09:05:00",
+    accounts: [
+      { account: "Depreciation - MSL", debit_in_account_currency: 8500, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Accumulated Depreciation - MSL", debit_in_account_currency: 0, credit_in_account_currency: 8500, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00060",
+    posting_date: "2026-12-01",
+    voucher_type: "Cash Entry",
+    title: "Petty cash top-up",
+    remark: "Replenish petty cash",
+    user_remark: "",
+    total_debit: 5000,
+    total_credit: 5000,
+    docstatus: 0,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "BILL-7781",
+    creation: "2026-12-01 14:30:00",
+    modified: "2026-12-01 14:30:00",
+    accounts: [
+      { account: "Petty Cash - MSL", debit_in_account_currency: 5000, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Cash - MSL", debit_in_account_currency: 0, credit_in_account_currency: 5000, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00059",
+    posting_date: "2026-11-30",
+    voucher_type: "Contra Entry",
+    title: "Cash to bank",
+    remark: "Deposit cash into bank",
+    user_remark: "",
+    total_debit: 20000,
+    total_credit: 20000,
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    cheque_no: "DEP-5567",
+    bill_no: "",
+    creation: "2026-11-30 16:45:00",
+    modified: "2026-11-30 16:50:00",
+    accounts: [
+      { account: "Bank - MSL", debit_in_account_currency: 20000, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Cash - MSL", debit_in_account_currency: 0, credit_in_account_currency: 20000, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00058",
+    posting_date: "2026-11-29",
+    voucher_type: "Journal Entry",
+    title: "Salary payable adjustment",
+    remark: "Adjust November salary payable",
+    user_remark: "",
+    total_debit: 45000,
+    total_credit: 45000,
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "",
+    creation: "2026-11-29 11:15:00",
+    modified: "2026-11-29 11:20:00",
+    accounts: [
+      { account: "Salary Expense - MSL", debit_in_account_currency: 45000, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Salary Payable - MSL", debit_in_account_currency: 0, credit_in_account_currency: 45000, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00057",
+    posting_date: "2026-11-28",
+    voucher_type: "Journal Entry",
+    title: "Bad debt write-off",
+    remark: "Write off unrecoverable receivable",
+    user_remark: "",
+    total_debit: 3000,
+    total_credit: 3000,
+    docstatus: 2,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "",
+    creation: "2026-11-28 15:40:00",
+    modified: "2026-11-28 17:00:00",
+    accounts: [
+      { account: "Bad Debts - MSL", debit_in_account_currency: 3000, credit_in_account_currency: 0, party_type: "Customer", party: "Nusrat Jahan" },
+      { account: "Debtors - MSL", debit_in_account_currency: 0, credit_in_account_currency: 3000, party_type: "Customer", party: "Nusrat Jahan" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00056",
+    posting_date: "2026-11-27",
+    voucher_type: "Journal Entry",
+    title: "Office supplies adjustment",
+    remark: "Reclassify office supplies",
+    user_remark: "",
+    total_debit: 2500,
+    total_credit: 2500,
+    docstatus: 1,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "",
+    creation: "2026-11-27 11:20:00",
+    modified: "2026-11-27 11:25:00",
+    accounts: [
+      { account: "Office Supplies - MSL", debit_in_account_currency: 2500, credit_in_account_currency: 0, party_type: "", party: "" },
+      { account: "Office Expenses - MSL", debit_in_account_currency: 0, credit_in_account_currency: 2500, party_type: "", party: "" },
+    ],
+  },
+  {
+    name: "ACC-JV-2026-00055",
+    posting_date: "2026-11-26",
+    voucher_type: "Journal Entry",
+    title: "Advance adjustment",
+    remark: "Adjust supplier advance",
+    user_remark: "",
+    total_debit: 1200,
+    total_credit: 1200,
+    docstatus: 0,
+    company: "Magnetic Solution Limited",
+    cheque_no: "",
+    bill_no: "",
+    creation: "2026-11-26 09:05:00",
+    modified: "2026-11-26 09:05:00",
+    accounts: [
+      { account: "Supplier Advance - MSL", debit_in_account_currency: 1200, credit_in_account_currency: 0, party_type: "Supplier", party: "Acme Supplies" },
+      { account: "Payable - MSL", debit_in_account_currency: 0, credit_in_account_currency: 1200, party_type: "Supplier", party: "Acme Supplies" },
+    ],
+  },
+];
+
 // ---- Extra seeded receipts (Customer A) ------------------------------------
 // A larger, varied history so the portal's status / amount / posting-date
 // filters, the rows-per-page selector and the summary / chart can be exercised
@@ -6356,35 +6522,83 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (dt === "Journal Entry") {
-      // Only the owner-filtered read (the staff AI Assistant) gets rows; the
-      // journal-entry panel's own unfiltered read keeps its previous empty
-      // behaviour so existing E2E expectations are untouched.
-      if (!(url.searchParams.get("filters") || "").includes('"owner"')) {
+      const filtersStr = url.searchParams.get("filters") || "";
+      const hasOwner = filtersStr.includes('"owner"');
+      const orStr = url.searchParams.get("or_filters") || "";
+
+      // Owner-scoped read (the /userDashboard journal-entry panel + own assistant
+      // section) keeps its two seeded rows so that panel stays unchanged.
+      if (hasOwner) {
+        ok(response, [
+          {
+            name: "ACC-JV-2026-00031",
+            posting_date: "2026-11-27",
+            voucher_type: "Journal Entry",
+            title: "Office supplies adjustment",
+            total_debit: 2500,
+            total_credit: 2500,
+            docstatus: 1,
+            creation: "2026-11-27 11:20:00",
+          },
+          {
+            name: "ACC-JV-2026-00032",
+            posting_date: "2026-11-28",
+            voucher_type: "Journal Entry",
+            title: "Advance adjustment",
+            total_debit: 1200,
+            total_credit: 1200,
+            docstatus: 0,
+            creation: "2026-11-28 09:05:00",
+          },
+        ]);
+        return;
+      }
+
+      // Truly unfiltered reads keep their previous empty behaviour.
+      if (!orStr) {
         ok(response, []);
         return;
       }
-      ok(response, [
-        {
-          name: "ACC-JV-2026-00031",
-          posting_date: "2026-11-27",
-          voucher_type: "Journal Entry",
-          title: "Office supplies adjustment",
-          total_debit: 2500,
-          total_credit: 2500,
-          docstatus: 1,
-          creation: "2026-11-27 11:20:00",
-        },
-        {
-          name: "ACC-JV-2026-00032",
-          posting_date: "2026-11-28",
-          voucher_type: "Journal Entry",
-          title: "Advance adjustment",
-          total_debit: 1200,
-          total_credit: 1200,
-          docstatus: 0,
-          creation: "2026-11-28 09:05:00",
-        },
-      ]);
+
+      // Desk-wide read (staff assistant): derive from journalEntryDocs, honour
+      // or_filters (search / voucher type) and limit_page_length.
+      let orFilters = [];
+      try {
+        orFilters = JSON.parse(orStr) || [];
+      } catch {
+        orFilters = [];
+      }
+      const limitRaw = Number(url.searchParams.get("limit_page_length"));
+      const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 0;
+
+      const likeCell = (v) => String(v == null ? "" : v).toLowerCase();
+      const matchOne = (row, f) => {
+        if (!Array.isArray(f) || f.length < 3) return false;
+        const [field, op, rawVal] = f;
+        const cell = likeCell(row[field]);
+        const needle = likeCell(rawVal).replace(/%/g, "");
+        if (op === "=") return cell === needle;
+        return cell.includes(needle);
+      };
+
+      const summary = journalEntryDocs.map((e) => ({
+        name: e.name,
+        posting_date: e.posting_date,
+        voucher_type: e.voucher_type,
+        title: e.title,
+        remark: e.remark,
+        total_debit: e.total_debit,
+        total_credit: e.total_credit,
+        docstatus: e.docstatus,
+        company: e.company,
+        cheque_no: e.cheque_no,
+        bill_no: e.bill_no,
+        creation: e.creation,
+      }));
+      const filtered = orFilters.length
+        ? summary.filter((row) => orFilters.some((f) => matchOne(row, f)))
+        : summary;
+      ok(response, limit ? filtered.slice(0, limit) : filtered);
       return;
     }
 
@@ -6437,6 +6651,16 @@ const server = createServer(async (request, response) => {
       const doc = paymentEntries.find((e) => e.name === name);
       if (!doc) {
         failure(response, 404, "DoesNotExistError", `Payment Entry ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
+    if (dt === "Journal Entry") {
+      const name = url.searchParams.get("name") || "";
+      const doc = journalEntryDocs.find((e) => e.name === name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Journal Entry ${name} not found.`, "Not Found");
         return;
       }
       ok(response, doc);

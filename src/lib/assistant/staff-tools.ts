@@ -26,6 +26,8 @@ import {
   fetchStaffExpenseClaimDetail,
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
+  fetchStaffJournalEntries,
+  fetchStaffJournalEntryDetail,
   fetchStaffOverview,
   fetchStaffPaymentEntries,
   fetchStaffPaymentEntryDetail,
@@ -426,7 +428,7 @@ export function createStaffAssistantTools(sid: string) {
 
     getMyJournalEntries: tool({
       description:
-        "List Journal Entries this employee created (the /userDashboard/journal-entry page): id, date, voucher type, title/remark, total debit, status. Use it for journal or accounting-entry questions.",
+        "List Journal Entries this employee created themselves (the /userDashboard/journal-entry page): id, date, voucher type, title/remark, total debit, status. Use it only for journals the user made personally. For the desk-wide list (all journal entries on /desk/expenses/journal-entry) use getJournalEntries instead.",
       inputSchema: z.object({
         limit: z.number().int().min(1).max(30).optional().describe("How many entries to return (default 8)."),
       }),
@@ -442,6 +444,68 @@ export function createStaffAssistantTools(sid: string) {
             title: row.title,
             total_debit: formatMoney(row.amount, "BDT"),
             status: row.docstatus === 1 ? "Submitted" : "Draft",
+          })),
+        };
+      },
+    }),
+
+    getJournalEntries: tool({
+      description:
+        "List journal entries exactly as the desk page /desk/expenses/journal-entry shows them (frappe.client.get_list on the Journal Entry doctype, permission-scoped): id, posting date, voucher type, title, remark, total debit/credit, status and company. Use this for 'journal entries / accounting entries / journal vouchers on the desk' questions. Pass search (entry id / title / remark / cheque no) or status (Draft / Submitted / Cancelled) to narrow. When the employee names ONE journal entry's details (by id like ACC-JV-2026-00058), call getJournalEntryDetail instead.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(30).optional().describe("How many journal entries to return (default 8)."),
+        search: z.string().optional().describe("Free-text search over entry id, title, remark or cheque no."),
+        status: z.enum(["Draft", "Submitted", "Cancelled"]).optional().describe("Filter by document status."),
+      }),
+      execute: async ({ limit, search, status }) => {
+        const result = await fetchStaffJournalEntries(sid, { limit: limit ?? 8, search, status });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          count: result.data.length,
+          entries: result.data.map((row) => ({
+            id: row.id,
+            date: row.date,
+            voucher_type: row.voucherType,
+            title: row.title,
+            remark: row.remark,
+            total_debit: formatMoney(row.totalDebit, row.currency),
+            total_credit: formatMoney(row.totalCredit, row.currency),
+            status: row.status,
+            company: row.company,
+          })),
+        };
+      },
+    }),
+
+    getJournalEntryDetail: tool({
+      description:
+        "Full detail of ONE journal entry from the desk (frappe.client.get on Journal Entry): posting date, voucher type, title, remarks, total debit/credit, status, company, cheque/bill no, and every account line (account, debit, credit, party). Use it when the employee asks for the details of a specific journal entry id.",
+      inputSchema: z.object({
+        name: z.string().trim().min(1).describe("The journal entry id, e.g. ACC-JV-2026-00058."),
+      }),
+      execute: async ({ name }) => {
+        const result = await fetchStaffJournalEntryDetail(sid, name);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const d = result.data;
+        return {
+          id: d.id,
+          date: d.date,
+          voucher_type: d.voucherType,
+          title: d.title,
+          remark: d.remark,
+          user_remark: d.userRemark,
+          total_debit: formatMoney(d.totalDebit, d.currency),
+          total_credit: formatMoney(d.totalCredit, d.currency),
+          status: d.status,
+          company: d.company,
+          cheque_no: d.chequeNo,
+          bill_no: d.billNo,
+          account_lines: d.accounts.map((a) => ({
+            account: a.account,
+            debit: formatMoney(a.debit, d.currency),
+            credit: formatMoney(a.credit, d.currency),
+            party_type: a.partyType,
+            party: a.party,
           })),
         };
       },
