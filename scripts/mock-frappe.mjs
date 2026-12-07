@@ -6294,7 +6294,9 @@ const server = createServer(async (request, response) => {
   }
 
   if (method === "frappe.auth.get_logged_user") {
-    ok(response, "tamim@ioniccorporation.com");
+    // Resolve the caller from their session cookie (like real Frappe), so a
+    // Website User asking "who am I / my profile" sees their OWN identity.
+    ok(response, userFor(request) || "tamim@ioniccorporation.com");
     return;
   }
 
@@ -6995,6 +6997,40 @@ const server = createServer(async (request, response) => {
         return;
       }
       ok(response, doc);
+      return;
+    }
+    if (dt === "User") {
+      const name = url.searchParams.get("name") || "";
+      const me = userFor(request);
+      // Mirror real Frappe: a user may only read their OWN User document.
+      if (!me) {
+        failure(response, 401, "AuthenticationError", "Not permitted to read User.", "Not Permitted");
+        return;
+      }
+      if (name && name !== me) {
+        failure(response, 403, "PermissionError", "You can only view your own user profile.", "Forbidden");
+        return;
+      }
+      const account = DEMO_USERS[me];
+      const p = (account && account.profile) || {};
+      ok(response, {
+        name: p.name || me,
+        full_name: p.full_name || "",
+        email: p.email || me,
+        user_type: p.user_type || "Website User",
+        enabled: 1,
+        time_zone: p.time_zone || "",
+        language: p.language || "",
+        user_image: p.user_image || "",
+        last_login: "2026-12-07 08:36:38",
+        mobile_no: "",
+        phone: "",
+        gender: "",
+        birth_date: "",
+        location: "",
+        bio: "",
+        roles: Array.isArray(p.roles) ? p.roles.map((role) => ({ role })) : [],
+      });
       return;
     }
     if (dt === "Supplier") {

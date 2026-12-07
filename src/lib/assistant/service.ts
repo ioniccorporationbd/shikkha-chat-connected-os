@@ -18,11 +18,13 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 
 import {
+  fetchMyCustomerProfile,
   fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyServiceBuild,
   fetchMyTickets,
+  fetchMyUserProfile,
   formatMoney,
   type AssistantDataResult,
 } from "@/lib/assistant/data";
@@ -224,6 +226,12 @@ export function assistantInstructions(): string {
     "- The customer's 'Service Build' panel lists their Sales Invoices (bills) with status and outstanding",
     "  amount. For ANY question about service build, invoices, bills or amounts due, use getMyServiceBuild",
     "  (and getServiceBuildInvoice for one invoice's line items) — never guess an invoice id or amount.",
+    "- For ANY question the customer asks about THEMSELVES — their own name, email, phone/mobile, account",
+    "  status, language or time zone — call getMyUserProfile (the signed-in user's own User record). For",
+    "  their own customer details (customer id, customer group, territory, customer type, contact",
+    "  email/mobile) call getMyCustomerProfile. Both ALWAYS return the signed-in user's own records and",
+    "  can never read another person's — if a tool says not_linked, say the account has no Customer",
+    "  profile linked yet.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, ৳12,500.00 BDT, dates as given).",
     "- You cannot create, submit, pay, cancel or change anything. If the customer wants an action,",
     "  point them to the relevant panel (Help Desk for tickets, Payments for paying, Proposals for orders).",
@@ -257,7 +265,9 @@ export async function buildRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
-  const [overview, tickets, payments, proposals, serviceBuild] = await Promise.all([
+  const [userProfile, customerProfile, overview, tickets, payments, proposals, serviceBuild] = await Promise.all([
+    fetchMyUserProfile(sid),
+    fetchMyCustomerProfile(sid),
     fetchMyOverview(sid),
     fetchMyTickets(sid, 5),
     fetchMyPayments(sid, 5),
@@ -271,6 +281,38 @@ export async function buildRecordsAnswer(
 
   if (bangla) {
     lines.push("আপনার একাউন্টের তথ্য থেকে সংক্ষিপ্ত উত্তর:");
+    if (userProfile.ok) {
+      const p = userProfile.data;
+      lines.push("", `প্রোফাইল — ${p.fullName || p.name}`);
+      if (p.email) lines.push(`- ইমেইল: ${p.email}`);
+      if (p.mobile) lines.push(`- মোবাইল: ${p.mobile}`);
+      if (p.phone) lines.push(`- ফোন: ${p.phone}`);
+      if (p.userType) lines.push(`- ইউজার টাইপ: ${p.userType}`);
+      lines.push(`- একাউন্ট: ${p.enabled ? "সক্রিয়" : "নিষ্ক্রিয়"}`);
+      if (p.timeZone) lines.push(`- টাইম জোন: ${p.timeZone}${p.language ? ` · ভাষা: ${p.language}` : ""}`);
+      if (p.roles.length) lines.push(`- ভূমিকা: ${p.roles.join(", ")}`);
+      if (p.lastLogin) lines.push(`- সর্বশেষ লগইন: ${p.lastLogin}`);
+    } else if (mismatch(userProfile)) {
+      lines.push("", "প্রোফাইল: এই একাউন্টের সাথে কোনো ইউজার রেকর্ড যুক্ত নেই।");
+    } else {
+      lines.push("", `প্রোফাইল: এখনই তথ্য আনা যায়নি (${clipReason(userProfile.message)})।`);
+    }
+    if (customerProfile.ok) {
+      const c = customerProfile.data;
+      lines.push("", `কাস্টমার — ${c.customerName || c.name}`);
+      if (c.name) lines.push(`- কাস্টমার আইডি: ${c.name}`);
+      if (c.group) lines.push(`- গ্রুপ: ${c.group}`);
+      if (c.territory) lines.push(`- টেরিটরি: ${c.territory}`);
+      if (c.type) lines.push(`- টাইপ: ${c.type}`);
+      if (c.country) lines.push(`- দেশ: ${c.country}`);
+      if (c.mobile) lines.push(`- মোবাইল: ${c.mobile}`);
+      if (c.email) lines.push(`- ইমেইল: ${c.email}`);
+      if (c.since) lines.push(`- কাস্টমার শুরুর তারিখ: ${c.since}`);
+    } else if (mismatch(customerProfile)) {
+      lines.push("", "কাস্টমার: এই একাউন্টের সাথে কোনো কাস্টমার প্রোফাইল যুক্ত নেই।");
+    } else {
+      lines.push("", `কাস্টমার: এখনই তথ্য আনা যায়নি (${clipReason(customerProfile.message)})।`);
+    }
     if (overview.ok) {
       lines.push("", `সারসংক্ষেপ — ${overview.data.name}`);
       for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);
@@ -341,6 +383,38 @@ export async function buildRecordsAnswer(
   }
 
   lines.push("Here is a short summary from your account records:");
+  if (userProfile.ok) {
+    const p = userProfile.data;
+    lines.push("", `Profile — ${p.fullName || p.name}`);
+    if (p.email) lines.push(`- Email: ${p.email}`);
+    if (p.mobile) lines.push(`- Mobile: ${p.mobile}`);
+    if (p.phone) lines.push(`- Phone: ${p.phone}`);
+    if (p.userType) lines.push(`- User type: ${p.userType}`);
+    lines.push(`- Account: ${p.enabled ? "Enabled" : "Disabled"}`);
+    if (p.timeZone) lines.push(`- Time zone: ${p.timeZone}${p.language ? ` · Language: ${p.language}` : ""}`);
+    if (p.roles.length) lines.push(`- Roles: ${p.roles.join(", ")}`);
+    if (p.lastLogin) lines.push(`- Last login: ${p.lastLogin}`);
+  } else if (mismatch(userProfile)) {
+    lines.push("", "Profile: no user record is linked to this account.");
+  } else {
+    lines.push("", `Profile: could not be loaded just now (${clipReason(userProfile.message)}).`);
+  }
+  if (customerProfile.ok) {
+    const c = customerProfile.data;
+    lines.push("", `Customer — ${c.customerName || c.name}`);
+    if (c.name) lines.push(`- Customer id: ${c.name}`);
+    if (c.group) lines.push(`- Group: ${c.group}`);
+    if (c.territory) lines.push(`- Territory: ${c.territory}`);
+    if (c.type) lines.push(`- Type: ${c.type}`);
+    if (c.country) lines.push(`- Country: ${c.country}`);
+    if (c.mobile) lines.push(`- Mobile: ${c.mobile}`);
+    if (c.email) lines.push(`- Email: ${c.email}`);
+    if (c.since) lines.push(`- Customer since: ${c.since}`);
+  } else if (mismatch(customerProfile)) {
+    lines.push("", "Customer: no Customer profile is linked to this account yet.");
+  } else {
+    lines.push("", `Customer: could not be loaded just now (${clipReason(customerProfile.message)}).`);
+  }
   if (overview.ok) {
     lines.push("", `Overview — ${overview.data.name}`);
     for (const stat of overview.data.stats.slice(0, 4)) lines.push(`- ${stat.label}: ${stat.value}`);

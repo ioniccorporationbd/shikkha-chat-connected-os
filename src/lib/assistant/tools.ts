@@ -13,11 +13,13 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import {
+  fetchMyCustomerProfile,
   fetchMyOverview,
   fetchMyPayments,
   fetchMyProposals,
   fetchMyServiceBuild,
   fetchMyTickets,
+  fetchMyUserProfile,
   fetchServiceBuildInvoice,
   fetchTicketThread,
   formatMoney,
@@ -37,6 +39,51 @@ export function createAssistantTools(sid: string) {
           roles: result.data.roles,
           stats: result.data.stats,
           last_sign_in: result.data.lastActivity || undefined,
+        };
+      },
+    }),
+
+    getMyUserProfile: tool({
+      description:
+        "The signed-in customer's OWN ERP user profile — the /desk/setup/user record: full name, login email, mobile / phone, user type, account status (enabled), time zone, language, last login, and roles. Use it for ANY question the customer asks about THEMSELVES as a user — 'my name', 'my email', 'my phone/mobile number', 'my account status', 'when did I last log in', 'my language or time zone'. It ALWAYS returns the signed-in user's own record; it can never read another person's profile.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await fetchMyUserProfile(sid);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const p = result.data;
+        return {
+          name: p.fullName || p.name,
+          email: p.email || undefined,
+          mobile: p.mobile || undefined,
+          phone: p.phone || undefined,
+          user_type: p.userType || undefined,
+          account_enabled: p.enabled,
+          time_zone: p.timeZone || undefined,
+          language: p.language || undefined,
+          last_login: p.lastLogin || undefined,
+          roles: p.roles.length ? p.roles : undefined,
+        };
+      },
+    }),
+
+    getMyCustomerProfile: tool({
+      description:
+        "The signed-in customer's OWN Customer master record — the /desk/setup/customer page: customer id, customer name, customer group, territory, customer type, country, contact mobile and email, and since when they have been a customer. Use it for questions like 'my customer profile / my account details / my customer id / my customer group / my territory'. It ALWAYS returns the customer linked to the signed-in user; it can never read another customer's record.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const result = await fetchMyCustomerProfile(sid);
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const c = result.data;
+        return {
+          customer_id: c.name,
+          customer_name: c.customerName || undefined,
+          customer_group: c.group || undefined,
+          territory: c.territory || undefined,
+          customer_type: c.type || undefined,
+          country: c.country || undefined,
+          mobile: c.mobile || undefined,
+          email: c.email || undefined,
+          customer_since: c.since || undefined,
         };
       },
     }),

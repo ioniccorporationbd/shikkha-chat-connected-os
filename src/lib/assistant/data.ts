@@ -426,3 +426,163 @@ export async function fetchServiceBuildInvoice(
     },
   };
 }
+
+/**
+ * The signed-in user's own ERP `User` document — the record the desk page
+ * `/desk/setup/user` edits. Identity comes from the session `sid` only
+ * (`frappe.auth.get_logged_user`); the browser never supplies a User name, so a
+ * Website User can read their OWN user record and nothing else. Frappe itself
+ * also refuses a User reading any document but their own, a second wall.
+ */
+export interface AssistantUserProfile {
+  name: string;
+  fullName: string;
+  email: string;
+  mobile: string;
+  phone: string;
+  userType: string;
+  enabled: boolean;
+  lastLogin: string;
+  timeZone: string;
+  language: string;
+  gender: string;
+  birthDate: string;
+  location: string;
+  bio: string;
+  roles: string[];
+  image: string;
+}
+
+/**
+ * The `Customer` master record linked to the signed-in user — the record the
+ * desk page `/desk/setup/customer` edits. The linked customer is resolved
+ * server-side from the session (the same `sales_invoice.list_mine` linkage the
+ * portal panels use), never from browser input, so one customer can never read
+ * another customer's profile.
+ */
+export interface AssistantCustomerProfile {
+  name: string;
+  customerName: string;
+  group: string;
+  territory: string;
+  type: string;
+  country: string;
+  mobile: string;
+  email: string;
+  since: string;
+}
+
+/** The signed-in user's own email (their `User` id) — from the session `sid` only. */
+async function loggedUserEmail(sid: string): Promise<AssistantDataResult<string>> {
+  const result = await callFrappe<unknown>("frappe.auth.get_logged_user", { sid });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const email = typeof result.data === "string" ? result.data.trim() : "";
+  if (!email || email === "Guest") {
+    return { ok: false, reason: "not_signed_in", message: "Please sign in." };
+  }
+  return { ok: true, data: email };
+}
+
+/** The signed-in user's own `User` profile (`/desk/setup/user`). */
+export async function fetchMyUserProfile(sid: string): Promise<AssistantDataResult<AssistantUserProfile>> {
+  const who = await loggedUserEmail(sid);
+  if (!who.ok) return who;
+  const email = who.data;
+
+  const params = new URLSearchParams();
+  params.set("doctype", "User");
+  params.set("name", email);
+  const result = await callFrappe<Row>(`frappe.client.get?${params.toString()}`, { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403) return { ok: false, reason: "not_linked", message: "Your user profile could not be read." };
+    if (result.status === 404) return { ok: false, reason: "not_linked", message: "No user profile is linked to this account." };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const doc = (result.data ?? {}) as Row;
+  const roleRows = Array.isArray(doc.roles) ? doc.roles : Array.isArray(doc.has_role) ? (doc.has_role as unknown[]) : [];
+  const roles = roleRows
+    .map((entry) => (entry && typeof entry === "object" ? str((entry as Row).role) : str(entry)))
+    .filter((role) => role.length > 0);
+
+  return {
+    ok: true,
+    data: {
+      name: str(doc.name) || email,
+      fullName: str(doc.full_name),
+      email: str(doc.email) || email,
+      mobile: str(doc.mobile_no),
+      phone: str(doc.phone),
+      userType: str(doc.user_type),
+      enabled: doc.enabled === 1 || doc.enabled === true || doc.enabled === "1",
+      lastLogin: str(doc.last_login),
+      timeZone: str(doc.time_zone),
+      language: str(doc.language),
+      gender: str(doc.gender),
+      birthDate: str(doc.birth_date),
+      location: clip(str(doc.location), 120),
+      bio: clip(str(doc.bio), 200),
+      roles,
+      image: str(doc.user_image),
+    },
+  };
+}
+
+/** The `Customer` record linked to the signed-in user (`/desk/setup/customer`). */
+export async function fetchMyCustomerProfile(
+  sid: string
+): Promise<AssistantDataResult<AssistantCustomerProfile>> {
+  // Resolve WHICH customer is the caller's from the session-scoped invoice
+  // endpoint — never from browser input.
+  const link = await callFrappe<{ linked?: boolean; customer?: Row }>(
+    "shikkha_os.api.v1.sales_invoice.list_mine?language=en",
+    { sid }
+  );
+  if (!link.ok) {
+    if (link.status === 401) return { ok: false, reason: "not_signed_in", message: link.message };
+    return { ok: false, reason: "upstream", message: failureMessage(link.message) };
+  }
+  const customerRow = (link.data?.customer ?? {}) as Row;
+  const customerName = str(customerRow.name);
+  const fallbackLabel = clip(str(customerRow.customer_name) || customerName, 80);
+  if (link.data?.linked === false || !customerName) {
+    return { ok: false, reason: "not_linked", message: "No Customer is linked to this account yet." };
+  }
+
+  // Full Customer master doc — the /desk/setup/customer record.
+  const params = new URLSearchParams();
+  params.set("doctype", "Customer");
+  params.set("name", customerName);
+  const result = await callFrappe<Row>(`frappe.client.get?${params.toString()}`, { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    // Not being allowed to read the whole Customer doc is not fatal: the linked
+    // id + name still answer "who is my customer profile".
+    return {
+      ok: true,
+      data: { name: customerName, customerName: fallbackLabel, group: "", territory: "", type: "", country: "", mobile: "", email: "", since: "" },
+    };
+  }
+
+  const doc = (result.data ?? {}) as Row;
+  return {
+    ok: true,
+    data: {
+      name: str(doc.name) || customerName,
+      customerName: clip(str(doc.customer_name) || fallbackLabel, 80),
+      group: str(doc.customer_group),
+      territory: str(doc.territory),
+      type: str(doc.customer_type),
+      country: str(doc.country),
+      mobile: str(doc.mobile_no),
+      email: str(doc.email_id),
+      since: str(doc.creation),
+    },
+  };
+}
