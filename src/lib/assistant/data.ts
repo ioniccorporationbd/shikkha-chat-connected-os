@@ -279,12 +279,18 @@ export async function fetchMyPaymentEntries(
   const live = all.filter((row) => Number(row.docstatus) !== 2);
 
   const amountOf = (row: Row): number => num(row.paid_amount) || num(row.received_amount) || num(row.amount);
+  const statusText = (row: Row): string => str(row.display_status || row.status).trim().toLowerCase();
+  // "paid" means the Payment Entry's STATUS field is literally "Submitted" — the
+  // same value the desk /desk/accounts/payment-entry list shows in its Status
+  // column. Fall back to docstatus 1 only when no status text is returned at all.
+  const isSubmitted = (row: Row): boolean =>
+    statusText(row) === "submitted" || (statusText(row) === "" && Number(row.docstatus) === 1);
 
   const chosen =
     status === "paid"
-      ? live.filter((row) => Number(row.docstatus) === 1)
+      ? live.filter(isSubmitted)
       : status === "draft"
-        ? live.filter((row) => Number(row.docstatus) === 0)
+        ? live.filter((row) => statusText(row) === "draft" || Number(row.docstatus) === 0)
         : live;
 
   const rows = chosen.slice(0, limit).map((row): AssistantPaymentEntry => {
@@ -307,7 +313,7 @@ export async function fetchMyPaymentEntries(
     };
   });
 
-  const paidRows = live.filter((row) => Number(row.docstatus) === 1);
+  const paidRows = live.filter(isSubmitted);
   const currency = str(paidRows[0]?.currency) || str(live[0]?.currency) || "BDT";
   const paidTotal = paidRows.reduce((sum, row) => sum + amountOf(row), 0);
 

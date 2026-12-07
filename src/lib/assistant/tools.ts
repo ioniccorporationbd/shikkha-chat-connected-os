@@ -157,12 +157,12 @@ export function createAssistantTools(sid: string) {
 
     getMyPaymentEntries: tool({
       description:
-        "List the signed-in customer's OWN Payment Entries — the ERP Payment Entry records behind the /desk/accounts/payment-entry page. Each entry has id, date, payment type, party name, amount, currency, status, mode of payment, reference no and company. Use it for ANY payment-entry question: 'my payment entries', 'my payments', 'how much did I pay', 'my submitted/paid payments'. IMPORTANT: a 'paid' payment entry means Status is SUBMITTED (docstatus 1) — pass status:'paid' to return only submitted entries; status:'draft' returns drafts; 'all' (default) returns both. These are always the signed-in user's own entries, never another customer's.",
+        "List the signed-in customer's OWN Payment Entries — the ERP Payment Entry records behind the /desk/accounts/payment-entry page. Each entry has id, date, payment type, party name, amount, currency, status, mode of payment, reference no and company. Use it for ANY payment-entry question: 'my payment entries', 'my payments', 'how much did I pay', 'my submitted/paid payments'. IMPORTANT: a 'paid' payment entry means its STATUS field is SUBMITTED — pass status:'paid' to return only entries whose Status is Submitted; status:'draft' returns drafts; 'all' (default) returns both. These are always the signed-in user's own entries, never another customer's.",
       inputSchema: z.object({
         status: z
           .enum(["all", "paid", "draft"])
           .optional()
-          .describe("Filter: 'paid' = only Submitted (docstatus 1), 'draft' = only Draft, 'all' = both (default)."),
+          .describe("Filter: 'paid' = only entries whose Status is Submitted, 'draft' = only Draft, 'all' = both (default)."),
         limit: z.number().int().min(1).max(50).optional().describe("How many entries to return (default 20)."),
       }),
       execute: async ({ status, limit }) => {
