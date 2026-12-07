@@ -40,6 +40,7 @@ import {
   fetchStaffExpenseClaimDetail,
   fetchStaffExpenseClaims,
   fetchStaffLeadDetail,
+  fetchStaffLeadTasksAndNotes,
   fetchStaffJournalEntries,
   fetchStaffJournalEntryDetail,
   fetchStaffOverview,
@@ -140,6 +141,59 @@ export function createStaffAssistantTools(sid: string) {
           created: result.data.created,
           modified: result.data.modified,
           fields: result.data.fields,
+        };
+      },
+    }),
+
+    getLeadTasksForLead: tool({
+      description:
+        "The TASKS that belong to ONE specific lead — the Tasks tab (#tasks) of the lead page /crm/leads/<lead-id>. Pass the lead id (e.g. 'CRM-LEAD-2026-00021'). Returns each linked CRM Task's id, title, description, status, priority, assignee and due date. Use it when the user asks 'what tasks are on this lead', 'tasks of lead X', 'show the tasks for CRM-LEAD-...' — i.e. tasks attached to ONE lead. This is NOT the global tasks board; use getLeadTasks for the cross-lead Assigned/All/Completed board.",
+      inputSchema: z.object({
+        lead: z.string().trim().min(1).describe("The lead id, e.g. CRM-LEAD-2026-00021."),
+        language: z.enum(["bn", "en"]).optional().describe("Language for lead name labels (default bn)."),
+      }),
+      execute: async ({ lead, language }) => {
+        const result = await fetchStaffLeadTasksAndNotes(sid, lead, language ?? "bn");
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          lead: result.data.id,
+          name: result.data.name || undefined,
+          count: result.data.tasks.length,
+          tasks: result.data.tasks.map((task) => ({
+            id: task.id,
+            title: task.title,
+            status: task.status || undefined,
+            priority: task.priority || undefined,
+            assigned_to: task.assignedLabel || task.assignedTo || undefined,
+            due_date: task.dueDate || undefined,
+            description: task.description || undefined,
+          })),
+        };
+      },
+    }),
+
+    getLeadNotesForLead: tool({
+      description:
+        "The NOTES that belong to ONE specific lead — the Notes tab (#notes) of the lead page /crm/leads/<lead-id>. Pass the lead id (e.g. 'CRM-LEAD-2026-00021'). Returns each linked CRM Note's id, title, body/content, author, updated time and pinned flag. Use it when the user asks 'what notes are on this lead', 'notes of lead X', 'show the notes for CRM-LEAD-...' — i.e. notes attached to ONE lead. This is NOT the desk-wide notes list; use getCrmNotes for the CRM /crm/notes/view/list master.",
+      inputSchema: z.object({
+        lead: z.string().trim().min(1).describe("The lead id, e.g. CRM-LEAD-2026-00021."),
+        language: z.enum(["bn", "en"]).optional().describe("Language for lead name labels (default bn)."),
+      }),
+      execute: async ({ lead, language }) => {
+        const result = await fetchStaffLeadTasksAndNotes(sid, lead, language ?? "bn");
+        if (!result.ok) return { error: result.reason, message: result.message };
+        return {
+          lead: result.data.id,
+          name: result.data.name || undefined,
+          count: result.data.notes.length,
+          notes: result.data.notes.map((note) => ({
+            id: note.id,
+            title: note.title || undefined,
+            body: note.body || undefined,
+            author: note.author || undefined,
+            updated: note.updated || undefined,
+            pinned: note.pinned || undefined,
+          })),
         };
       },
     }),

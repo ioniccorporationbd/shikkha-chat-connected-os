@@ -711,6 +711,43 @@ function crmLeadFields(row, t, ownerName) {
 // --- CRM tasks (mirrors `add_lead_task` / `get_task_options`) -------------- //
 // Keyed by lead so a created task shows up when the sheet reloads.
 const crmLeadTasks = new Map();
+// Seed the #tasks tab of the lead used throughout the CRM docs/demos so the
+// detail page (and the assistant's per-lead task view) has real rows.
+crmLeadTasks.set("CRM-LEAD-2026-00021", [
+  {
+    name: "CRM-TASK-2026-00021-01",
+    title: "Send revised quotation",
+    status: "Todo",
+    priority: "High",
+    assigned_to: "tamim@ioniccorporation.com",
+    assigned_label: "Mohammed Tamim Hasan",
+    due_date: "2026-12-09",
+    description: "Share the revised quotation for the 40-seat demo batch.",
+    at: "2026-12-05 09:30:00",
+  },
+  {
+    name: "CRM-TASK-2026-00021-02",
+    title: "Confirm campus visit date",
+    status: "In Progress",
+    priority: "Medium",
+    assigned_to: "sabina@ionicorporation.com",
+    assigned_label: "Sabina Akter",
+    due_date: "2026-12-11",
+    description: "Confirm the on-site visit with the parents' committee.",
+    at: "2026-12-06 11:00:00",
+  },
+  {
+    name: "CRM-TASK-2026-00021-03",
+    title: "Collect trial feedback",
+    status: "Done",
+    priority: "Low",
+    assigned_to: "tamim@ioniccorporation.com",
+    assigned_label: "Mohammed Tamim Hasan",
+    due_date: "2026-12-07",
+    description: "Feedback collected after the trial; pricing objection noted.",
+    at: "2026-12-07 16:20:00",
+  },
+]);
 let crmLeadTaskCounter = 1;
 // Calls logged via the Calls tab, newest first per lead (mirrors CRM Call Log).
 const crmLeadCalls = new Map();
@@ -7930,7 +7967,6 @@ const server = createServer(async (request, response) => {
     }
 
     const account = DEMO_USERS[usr];
-
     if (!account || pwd !== account.password) {
       failure(response, 401, "AuthenticationError", "Invalid email or password.", "Sign In Failed");
       return;

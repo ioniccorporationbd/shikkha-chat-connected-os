@@ -579,6 +579,108 @@ export async function fetchStaffLeadDetail(
   };
 }
 
+export interface StaffLeadTaskRow {
+  id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  assignedTo: string;
+  assignedLabel: string;
+  dueDate: string;
+  at: string;
+}
+
+export interface StaffLeadNoteRow {
+  id: string;
+  title: string;
+  body: string;
+  author: string;
+  updated: string;
+  pinned: boolean;
+  at: string;
+}
+
+export interface StaffLeadActivity {
+  id: string;
+  name: string;
+  tasks: StaffLeadTaskRow[];
+  notes: StaffLeadNoteRow[];
+}
+
+/**
+ * One lead's TASKS and NOTES — the `#tasks` and `#notes` tabs of the lead page
+ * (`/crm/leads/<name>`): the same `leads.lead_detail` payload the Data tab uses,
+ * reading its `tasks` (CRM Task rows linked to this lead) and `notes` (CRM Note
+ * rows linked to this lead). `frappe.has_permission` decides visibility — a lead
+ * the caller may not read comes back as `not_found`, so nothing is ever widened.
+ */
+export async function fetchStaffLeadTasksAndNotes(
+  sid: string,
+  name: string,
+  language = "bn"
+): Promise<AssistantDataResult<StaffLeadActivity>> {
+  const leadName = (name ?? "").trim();
+  if (!leadName) return { ok: false, reason: "validation", message: "A lead name is required." };
+
+  const query = new URLSearchParams({ name: leadName, language });
+  const result = await callFrappe<{
+    lead?: StaffRow & { owner_name?: string };
+    tasks?: StaffRow[];
+    notes?: StaffRow[];
+  }>(`shikkha_os.api.v1.leads.lead_detail?${query.toString()}`, { sid });
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.status === 404) {
+      return { ok: false, reason: "not_found", message: failureMessage(result.message) };
+    }
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  const lead = result.data?.lead;
+  if (!lead) return { ok: false, reason: "not_found", message: "The lead was not found." };
+
+  const taskRows = Array.isArray(result.data?.tasks) ? result.data.tasks : [];
+  const noteRows = Array.isArray(result.data?.notes) ? result.data.notes : [];
+
+  const tasks = taskRows.slice(0, 100).map(
+    (row): StaffLeadTaskRow => ({
+      id: str(row.task) || str(row.name),
+      title: clip(str(row.title), 140),
+      description: clip(str(row.description), 500),
+      status: str(row.status),
+      priority: str(row.priority),
+      assignedTo: str(row.assigned_to),
+      assignedLabel: clip(str(row.assigned_label), 80),
+      dueDate: str(row.due_date),
+      at: str(row.at),
+    })
+  );
+
+  const notes = noteRows.slice(0, 100).map(
+    (row): StaffLeadNoteRow => ({
+      id: str(row.note) || str(row.name),
+      title: clip(str(row.title), 140),
+      body: clip(str(row.body), 2000),
+      author: clip(str(row.actor), 80),
+      updated: str(row.updated) || str(row.at),
+      pinned: Boolean(num(row.pinned)),
+      at: str(row.at),
+    })
+  );
+
+  return {
+    ok: true,
+    data: {
+      id: str(lead.name),
+      name: clip(str(lead.lead_name), 80),
+      tasks,
+      notes,
+    },
+  };
+}
+
 export interface StaffTask {
   id: string;
   title: string;

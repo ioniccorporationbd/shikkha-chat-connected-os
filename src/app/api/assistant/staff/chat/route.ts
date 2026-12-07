@@ -100,6 +100,20 @@ export async function POST(request: Request) {
     );
   }
 
+  // Staff-only: this assistant exposes desk-wide data (CRM leads, tasks, notes,
+  // invoices …). A Website User (portal customer) must never reach it — otherwise
+  // one customer could read another's / the sales desk's data. Gate on the live
+  // ERP user profile, not on anything the browser sends.
+  const viewer = (session.data as { user?: { user_type?: unknown; is_admin?: unknown } } | undefined)
+    ?.user;
+  const isSystemUser = viewer?.user_type === "System User" || viewer?.is_admin === true;
+  if (!isSystemUser) {
+    return Response.json(
+      { error: "forbidden", message: "This assistant is available to staff (System Users) only." },
+      { status: 403 }
+    );
+  }
+
   const body = (await request.json().catch(() => null)) as ChatBody | null;
   const messages = trimMessages(body?.messages);
   if (!messages || !messages.length) {
