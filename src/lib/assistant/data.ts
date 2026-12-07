@@ -488,6 +488,140 @@ export async function fetchMyServiceBuild(
   };
 }
 
+/** One row of the customer's own Sales Invoice list (desk /accounts/sales-invoice). */
+export interface AssistantServiceInvoiceRow {
+  id: string;
+  customer: string;
+  customerName: string;
+  date: string;
+  dueDate: string;
+  status: string; // Paid / Unpaid / Overdue / Return / Draft (verbatim desk status)
+  docstatus: number;
+  grandTotal: number;
+  paid: number;
+  outstanding: number;
+  currency: string;
+  project: string;
+  reference: string;
+  isReturn: boolean;
+}
+
+export interface AssistantServiceInvoices {
+  rows: AssistantServiceInvoiceRow[];
+  summary: { count: number; grandTotal: number; paid: number; outstanding: number; currency: string };
+}
+
+/** `paid` / `unpaid` (any money still owed, incl. overdue) / `overdue` / `return` / `draft` / `all`. */
+export type ServiceBuildStatusFilter = "all" | "paid" | "unpaid" | "overdue" | "return" | "draft";
+
+/**
+ * The signed-in customer's own **Sales Invoice** records — the documents the desk
+ * page `/desk/accounts/sales-invoice` lists, and what the Service Build panel is
+ * built from. Owned by the session `sid` (the same `sales_invoice.list_mine`
+ * linkage), so a website user can never read another customer's invoices.
+ *
+ * The optional `status` filter mirrors the desk Status column:
+ *  - "paid"    → fully paid (Status Paid, or submitted with nothing outstanding)
+ *  - "unpaid"  → any invoice that still has money outstanding (Unpaid / Overdue)
+ *  - "overdue" → Status Overdue
+ *  - "return"  → credit-note / return invoices
+ *  - "draft"   → draft invoices
+ *  - "all"     → every non-cancelled invoice
+ */
+export async function fetchMyServiceInvoices(
+  sid: string,
+  options: { limit?: number; status?: ServiceBuildStatusFilter } = {}
+): Promise<AssistantDataResult<AssistantServiceInvoices>> {
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+  const status = options.status ?? "all";
+
+  const result = await callFrappe<{ linked?: boolean; customer?: Row; invoices?: Row[] }>(
+    "shikkha_os.api.v1.sales_invoice.list_mine?language=en",
+    { sid }
+  );
+
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+
+  if (result.data?.linked === false) {
+    return { ok: false, reason: "not_linked", message: "No Customer is linked to this account yet." };
+  }
+
+  const customerRow = (result.data?.customer ?? {}) as Row;
+  const customerName = clip(str(customerRow.customer_name) || str(customerRow.name), 80);
+
+  const raw = Array.isArray(result.data?.invoices) ? result.data.invoices : [];
+  // Cancelled (docstatus 2) invoices are never part of a customer's history.
+  const live = raw.filter((row) => Number(row.docstatus) !== 2).map((row) => {
+    const grandTotal = num(row.grand_total) || num(row.amount);
+    const outstanding = Math.max(num(row.effective_outstanding) || num(row.outstanding_amount), 0);
+    const paid = Math.max(Math.round((grandTotal - outstanding) * 100) / 100, 0);
+    return {
+      id: str(row.name),
+      customer: str(row.customer),
+      customerName: clip(str(row.customer_name) || customerName, 80),
+      date: str(row.posting_date),
+      dueDate: str(row.due_date),
+      status: str(row.display_status) || str(row.status),
+      docstatus: num(row.docstatus),
+      grandTotal,
+      paid,
+      outstanding,
+      currency: str(row.currency) || "BDT",
+      project: clip(str(row.project), 60),
+      reference: clip(str(row.po_no), 60),
+      isReturn: Number(row.is_return) === 1,
+    } as AssistantServiceInvoiceRow;
+  });
+
+  const statusText = (row: AssistantServiceInvoiceRow): string => row.status.trim().toLowerCase();
+  const matches = (row: AssistantServiceInvoiceRow): boolean => {
+    switch (status) {
+      case "paid":
+        return statusText(row) === "paid" || (row.docstatus === 1 && row.outstanding <= 0.005);
+      case "unpaid":
+        return row.docstatus === 1 && row.outstanding > 0.005;
+      case "overdue":
+        return statusText(row) === "overdue";
+      case "return":
+        return row.isReturn || statusText(row).includes("return") || statusText(row).includes("credit");
+      case "draft":
+        return row.docstatus === 0 || statusText(row) === "draft";
+      default:
+        return true;
+    }
+  };
+
+  const chosen = live.filter(matches);
+  const rows = chosen.slice(0, limit);
+  const currency = str(rows[0]?.currency) || str(live[0]?.currency) || "BDT";
+  const totals = rows.reduce(
+    (acc, row) => {
+      acc.grandTotal += row.grandTotal;
+      acc.paid += row.paid;
+      acc.outstanding += row.outstanding;
+      return acc;
+    },
+    { grandTotal: 0, paid: 0, outstanding: 0 }
+  );
+
+  return {
+    ok: true,
+    data: {
+      rows,
+      summary: {
+        count: rows.length,
+        grandTotal: Math.round(totals.grandTotal * 100) / 100,
+        paid: Math.round(totals.paid * 100) / 100,
+        outstanding: Math.round(totals.outstanding * 100) / 100,
+        currency,
+      },
+    },
+  };
+}
+
 /** One own Service Build invoice, with its billed line items. */
 export async function fetchServiceBuildInvoice(
   sid: string,

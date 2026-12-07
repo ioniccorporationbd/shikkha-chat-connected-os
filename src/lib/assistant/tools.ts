@@ -19,6 +19,7 @@ import {
   fetchMyPayments,
   fetchMyProposals,
   fetchMyServiceBuild,
+  fetchMyServiceInvoices,
   fetchMyTickets,
   fetchMyUserProfile,
   fetchServiceBuildInvoice,
@@ -243,6 +244,44 @@ export function createAssistantTools(sid: string) {
             reference: inv.reference || undefined,
             is_return: inv.isReturn || undefined,
             draft: inv.docstatus === 0,
+          })),
+        };
+      },
+    }),
+
+    getMyServiceInvoices: tool({
+      description:
+        "List the signed-in customer's OWN Service Build invoices — the ERP Sales Invoices behind the /desk/accounts/sales-invoice page. Each row has id, customer, posting date, due date, grand total, amount paid, outstanding, status (Paid / Unpaid / Overdue / Return / Draft), project and reference, plus a summary. Use it for ANY invoice / bill / service-build question, especially FILTERED ones: 'my unpaid invoices' (status:'unpaid' = any invoice still owing money, incl. overdue), 'my paid invoices' (status:'paid'), 'overdue invoices' (status:'overdue'), 'my returns / credit notes' (status:'return'), 'my draft invoices' (status:'draft'), or 'all my invoices' (default). Always the signed-in user's own invoices, never another customer's.",
+      inputSchema: z.object({
+        status: z
+          .enum(["all", "paid", "unpaid", "overdue", "return", "draft"])
+          .optional()
+          .describe("Filter by invoice status: 'paid', 'unpaid' (still owes money, incl. overdue), 'overdue', 'return', 'draft', or 'all' (default)."),
+        limit: z.number().int().min(1).max(50).optional().describe("How many invoices to return (default 20)."),
+      }),
+      execute: async ({ status, limit }) => {
+        const result = await fetchMyServiceInvoices(sid, { status, limit });
+        if (!result.ok) return { error: result.reason, message: result.message };
+        const s = result.data.summary;
+        return {
+          count: s.count,
+          summary: {
+            grand_total: formatMoney(s.grandTotal, s.currency),
+            paid: formatMoney(s.paid, s.currency),
+            outstanding: formatMoney(s.outstanding, s.currency),
+          },
+          invoices: result.data.rows.map((inv) => ({
+            id: inv.id,
+            customer: inv.customerName || undefined,
+            date: inv.date,
+            due_date: inv.dueDate || undefined,
+            status: inv.status,
+            grand_total: formatMoney(inv.grandTotal, inv.currency),
+            paid: formatMoney(inv.paid, inv.currency),
+            outstanding: formatMoney(inv.outstanding, inv.currency),
+            project: inv.project || undefined,
+            reference: inv.reference || undefined,
+            is_return: inv.isReturn || undefined,
           })),
         };
       },
