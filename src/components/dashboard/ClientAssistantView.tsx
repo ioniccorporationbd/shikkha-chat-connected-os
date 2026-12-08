@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
+import Image from "next/image";
 import { FiCpu, FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
@@ -267,8 +268,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-[var(--color-primary)]">
-              <FiCpu size={16} />
+            <span className="flex h-7 w-11 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 ring-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]">
+              <Image src="/images/logo.png" alt="Shikkha Chat" width={100} height={40} priority className="h-4 w-auto object-contain" />
             </span>
             <h2 className="text-[15px] font-semibold">{copy.heading}</h2>
             {status?.mockMode ? (
@@ -324,8 +325,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         >
           {showEmpty ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[color-mix(in_srgb,#7c3aed_12%,var(--color-white))] text-[#7c3aed]">
-                <FiCpu size={18} />
+              <span className="flex h-12 w-20 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-[color-mix(in_srgb,var(--color-primary)_12%,transparent)]">
+                <Image src="/images/logo.png" alt="Shikkha Chat" width={160} height={64} priority className="h-7 w-auto object-contain" />
               </span>
               <h3 className="text-[13.5px] font-semibold">{copy.emptyTitle}</h3>
               <p className="max-w-md text-[12px] text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">
@@ -510,7 +511,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
                 disabled={disabled || (!draft.trim() && attachments.length === 0)}
                 title={copy.send}
                 aria-label={copy.send}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-white transition disabled:opacity-45"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#DF0513] text-white transition disabled:opacity-45"
               >
                 <FiSend size={15} />
               </button>

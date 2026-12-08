@@ -31,6 +31,7 @@
  * `reportClientError`, exactly like the dashboard panel.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
@@ -58,11 +59,11 @@ const LOGIN_MESSAGE_ID = "login-required";
 
 /** WhatsApp Web palette — kept local so the widget never borrows the brand tokens. */
 const WA = {
-  header: "#075E54",
-  headerDark: "#054c44",
-  accent: "#00A884",
-  launcher: "#25D366",
-  launcherDark: "#1DA851",
+  header: "#0B0B0B",
+  headerDark: "#000000",
+  accent: "#DF0513",
+  launcher: "#DF0513",
+  launcherDark: "#A8030E",
   chatBg: "#ECE5DD",
   incoming: "#FFFFFF",
   outgoing: "#DCF8C6",
@@ -471,7 +472,7 @@ export default function AssistantLauncher() {
           <span className="text-[13.5px] font-bold tracking-wide">{widget.launcher}</span>
           <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70 opacity-60" />
-            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-[#25D366] bg-white" />
+            <span className="relative inline-flex h-3.5 w-3.5 rounded-full border-2 border-[#DF0513] bg-white" />
           </span>
         </button>
       ) : null}
@@ -489,11 +490,15 @@ export default function AssistantLauncher() {
             className="flex shrink-0 items-center gap-3 px-3 py-2.5 text-white"
             style={{ backgroundColor: WA.header }}
           >
-            <span
-              className="flex h-10 w-10 items-center justify-center rounded-full"
-              style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
-            >
-              <FiCpu size={20} />
+            <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-xl bg-white px-1.5 shadow-sm">
+              <Image
+                src="/images/logo.png"
+                alt="Shikkha Chat"
+                width={140}
+                height={56}
+                priority
+                className="h-5 w-auto object-contain"
+              />
             </span>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="flex items-center gap-2">
@@ -551,11 +556,15 @@ export default function AssistantLauncher() {
               </div>
             ) : showEmpty ? (
               <div className="mx-auto my-4 flex max-w-[300px] flex-col items-center gap-3 text-center">
-                <span
-                  className="flex h-12 w-12 items-center justify-center rounded-full text-white"
-                  style={{ backgroundColor: WA.accent }}
-                >
-                  <FiCpu size={22} />
+                <span className="flex h-12 w-20 items-center justify-center rounded-xl bg-white px-2 shadow-sm">
+                  <Image
+                    src="/images/logo.png"
+                    alt="Shikkha Chat"
+                    width={160}
+                    height={64}
+                    priority
+                    className="h-7 w-auto object-contain"
+                  />
                 </span>
                 <div>
                   <h3 className="text-[14px] font-semibold text-[#173d34]">{widget.welcomeTitle}</h3>
