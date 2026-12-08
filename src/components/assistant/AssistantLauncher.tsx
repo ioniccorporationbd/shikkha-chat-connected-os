@@ -34,7 +34,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+import { FiCpu, FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -43,6 +43,7 @@ import { getJson } from "@/lib/api/http";
 import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
+import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
 const CLIENT_CHAT_API = "/api/assistant/chat";
@@ -222,6 +223,11 @@ export default function AssistantLauncher() {
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [attachError, setAttachError] = useState("");
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport,
@@ -354,9 +360,34 @@ export default function AssistantLauncher() {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  function addFiles(list: FileList | null) {
+    if (!list || list.length === 0) return;
+    let error = "";
+    const next = [...attachments];
+    for (const file of Array.from(list)) {
+      if (next.length >= MAX_ATTACHMENTS) {
+        error = copy.attachTooMany;
+        break;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        error = copy.attachTooBig;
+        continue;
+      }
+      next.push(file);
+    }
+    setAttachments(next);
+    setAttachError(error);
+    setAttachMenuOpen(false);
+  }
+
+  function removeAttachment(index: number) {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
+    setAttachError("");
+  }
+
   async function submit(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if ((!trimmed && attachments.length === 0) || busy) return;
     setDraft("");
 
     // Auth source of truth that flips the instant a visitor signs in: the store is
@@ -395,11 +426,24 @@ export default function AssistantLauncher() {
         parts: [{ type: "text", text: body }],
       };
       setMessages((prev) => [...prev, guestQuestion, loginReply]);
+      setAttachments([]);
+      setAttachError("");
       inputRef.current?.focus();
       return;
     }
 
-    void sendMessage({ text: trimmed });
+    let files: FileUIPart[] = [];
+    if (attachments.length) {
+      try {
+        files = await buildFileParts(attachments);
+      } catch {
+        setAttachError(copy.attachFailed);
+        return;
+      }
+    }
+    setAttachments([]);
+    setAttachError("");
+    void sendMessage({ text: trimmed, files });
     inputRef.current?.focus();
   }
 
@@ -533,7 +577,8 @@ export default function AssistantLauncher() {
             ) : (
               messages.map((message) => {
                 const text = textOf(message);
-                if (!text) return null;
+                const files = attachmentPartsOf(message);
+                if (!text && files.length === 0) return null;
                 const isUser = message.role === "user";
                 return (
                   <div
@@ -556,6 +601,29 @@ export default function AssistantLauncher() {
                         borderTopLeftRadius: isUser ? undefined : 4,
                       }}
                     >
+                      {files.length ? (
+                        <div className={`mb-1 flex flex-wrap gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}>
+                          {files.map((file, index) =>
+                            (file.mediaType || "").startsWith("image/") ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={index}
+                                src={file.url}
+                                alt={file.filename || "attachment"}
+                                className="h-24 w-24 rounded-lg object-cover"
+                              />
+                            ) : (
+                              <span
+                                key={index}
+                                className="inline-flex max-w-[200px] items-center gap-1 rounded-lg bg-black/5 px-2 py-1 text-[11.5px]"
+                              >
+                                <FiFile size={12} />
+                                <span className="truncate">{file.filename || "file"}</span>
+                              </span>
+                            )
+                          )}
+                        </div>
+                      ) : null}
                       {text}
                       {message.id === LOGIN_MESSAGE_ID && !isUser ? (
                         <div className="mt-2">
@@ -599,6 +667,35 @@ export default function AssistantLauncher() {
             <p className="mx-3 mb-1 text-[10px] text-[#667781]">{configError}</p>
           ) : null}
 
+          {/* Selected attachments + errors. */}
+          {attachments.length || attachError ? (
+            <div className="shrink-0 px-2.5 pb-1 pt-2" style={{ backgroundColor: WA.inputBg }}>
+              {attachments.length ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {attachments.map((file, index) => (
+                    <span
+                      key={`${file.name}-${index}`}
+                      className="inline-flex max-w-[220px] items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11.5px] text-[#111b21] shadow-sm"
+                    >
+                      {file.type.startsWith("image/") ? <FiImage size={12} /> : <FiFile size={12} />}
+                      <span className="truncate">{file.name}</span>
+                      <span className="shrink-0 text-[#667781]">{formatBytes(file.size)}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(index)}
+                        aria-label={copy.remove}
+                        className="shrink-0 rounded-full p-0.5 hover:bg-[#ef4444]/10 hover:text-[#b91c1c]"
+                      >
+                        <FiX size={12} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {attachError ? <p className="mt-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
+            </div>
+          ) : null}
+
           {/* Composer. */}
           <form
             className="flex shrink-0 items-end gap-2 px-2.5 py-2.5"
@@ -608,6 +705,67 @@ export default function AssistantLauncher() {
               submit(draft);
             }}
           >
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((open) => !open)}
+                disabled={disabled}
+                title={copy.attach}
+                aria-label={copy.attach}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#54656f] shadow-sm transition hover:text-[#075E54] disabled:opacity-50"
+              >
+                <FiPlus size={18} />
+              </button>
+              {attachMenuOpen ? (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={copy.attach}
+                    onClick={() => setAttachMenuOpen(false)}
+                    className="fixed inset-0 z-10 cursor-default bg-transparent"
+                  />
+                  <div className="absolute bottom-[52px] left-0 z-20 w-60 overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
+                    >
+                      <FiImage size={15} /> {copy.attachPhotos}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
+                    >
+                      <FiFile size={15} /> {copy.attachFiles}
+                      <span className="ml-auto text-[10.5px] font-normal text-[#667781]">{copy.uploadFromComputer}</span>
+                    </button>
+                  </div>
+                </>
+              ) : null}
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+            </div>
             <textarea
               ref={inputRef}
               value={draft}
@@ -639,7 +797,7 @@ export default function AssistantLauncher() {
             ) : (
               <button
                 type="submit"
-                disabled={disabled || !draft.trim()}
+                disabled={disabled || (!draft.trim() && attachments.length === 0)}
                 title={copy.send}
                 aria-label={copy.send}
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"
