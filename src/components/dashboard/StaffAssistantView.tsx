@@ -493,7 +493,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
               placeholder={copy.placeholder}
               aria-label={copy.placeholder}
               data-no-translate
-              className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
+              className="ai-composer-textarea max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
             />
             {busy ? (
               <button

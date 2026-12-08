@@ -782,7 +782,7 @@ export default function AssistantLauncher() {
                 placeholder={copy.placeholder}
                 aria-label={copy.placeholder}
                 data-no-translate
-                className="max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
+                className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
               />
               {busy ? (
                 <button

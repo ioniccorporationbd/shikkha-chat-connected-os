@@ -375,6 +375,18 @@ canvas {
   box-shadow: none;
 }
 
+/* AI assistant composers (staff/client full-page + floating launcher).
+   The unlayered :focus-visible rule above (action-red 2px box, H-05) beats the
+   Tailwind `outline-none` utility because utilities live in @layer and lose to
+   unlayered CSS — so a focused assistant text field drew a red box that reads
+   as an error. The rounded composer shell (focus-within border / shadow) is the
+   focus indicator; the field itself carries none. Same rationale as H-09. */
+.ai-composer-textarea:focus,
+.ai-composer-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 /* H-07 — Text-only triggers (e.g. the truncated ticket subject).
    Same problem as H-06, but a 1px ink box around a run of text reads as a
    border, so the indicator here is a plain background tint added inline. */
