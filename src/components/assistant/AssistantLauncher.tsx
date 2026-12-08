@@ -698,114 +698,116 @@ export default function AssistantLauncher() {
 
           {/* Composer. */}
           <form
-            className="flex shrink-0 items-end gap-2 px-2.5 py-2.5"
+            className="shrink-0 px-2.5 py-2.5"
             style={{ backgroundColor: WA.inputBg }}
             onSubmit={(event) => {
               event.preventDefault();
               submit(draft);
             }}
           >
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setAttachMenuOpen((open) => !open)}
+            <div className="flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm">
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAttachMenuOpen((open) => !open)}
+                  disabled={disabled}
+                  title={copy.attach}
+                  aria-label={copy.attach}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
+                >
+                  <FiPlus size={18} />
+                </button>
+                {attachMenuOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={copy.attach}
+                      onClick={() => setAttachMenuOpen(false)}
+                      className="fixed inset-0 z-10 cursor-default bg-transparent"
+                    />
+                    <div className="absolute bottom-[52px] left-0 z-20 w-60 overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
+                      >
+                        <FiImage size={15} /> {copy.attachPhotos}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
+                      >
+                        <FiFile size={15} /> {copy.attachFiles}
+                        <span className="ml-auto text-[10.5px] font-normal text-[#667781]">{copy.uploadFromComputer}</span>
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    addFiles(event.target.files);
+                    event.target.value = "";
+                  }}
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(event) => {
+                    addFiles(event.target.files);
+                    event.target.value = "";
+                  }}
+                />
+              </div>
+              <textarea
+                ref={inputRef}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    submit(draft);
+                  }
+                }}
+                rows={1}
                 disabled={disabled}
-                title={copy.attach}
-                aria-label={copy.attach}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#54656f] shadow-sm transition hover:text-[#075E54] disabled:opacity-50"
-              >
-                <FiPlus size={18} />
-              </button>
-              {attachMenuOpen ? (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={copy.attach}
-                    onClick={() => setAttachMenuOpen(false)}
-                    className="fixed inset-0 z-10 cursor-default bg-transparent"
-                  />
-                  <div className="absolute bottom-[52px] left-0 z-20 w-60 overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-lg">
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                    >
-                      <FiImage size={15} /> {copy.attachPhotos}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                    >
-                      <FiFile size={15} /> {copy.attachFiles}
-                      <span className="ml-auto text-[10.5px] font-normal text-[#667781]">{copy.uploadFromComputer}</span>
-                    </button>
-                  </div>
-                </>
-              ) : null}
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(event) => {
-                  addFiles(event.target.files);
-                  event.target.value = "";
-                }}
+                placeholder={copy.placeholder}
+                aria-label={copy.placeholder}
+                data-no-translate
+                className="max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
               />
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(event) => {
-                  addFiles(event.target.files);
-                  event.target.value = "";
-                }}
-              />
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={() => void stop()}
+                  title={copy.stop}
+                  aria-label={copy.stop}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+                  style={{ backgroundColor: "#ef4444" }}
+                >
+                  <FiSquare size={14} />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={disabled || (!draft.trim() && attachments.length === 0)}
+                  title={copy.send}
+                  aria-label={copy.send}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"
+                  style={{ backgroundColor: WA.accent }}
+                >
+                  <FiSend size={16} />
+                </button>
+              )}
             </div>
-            <textarea
-              ref={inputRef}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  submit(draft);
-                }
-              }}
-              rows={1}
-              disabled={disabled}
-              placeholder={copy.placeholder}
-              aria-label={copy.placeholder}
-              data-no-translate
-              className="max-h-24 min-h-[44px] w-full resize-none rounded-2xl bg-white px-4 py-2.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
-            />
-            {busy ? (
-              <button
-                type="button"
-                onClick={() => void stop()}
-                title={copy.stop}
-                aria-label={copy.stop}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
-                style={{ backgroundColor: "#ef4444" }}
-              >
-                <FiSquare size={15} />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={disabled || (!draft.trim() && attachments.length === 0)}
-                title={copy.send}
-                aria-label={copy.send}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"
-                style={{ backgroundColor: WA.accent }}
-              >
-                <FiSend size={17} />
-              </button>
-            )}
           </form>
         </section>
       ) : null}

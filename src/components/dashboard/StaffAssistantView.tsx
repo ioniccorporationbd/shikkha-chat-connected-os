@@ -408,109 +408,115 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
         {attachError ? <p className="mt-1 px-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
 
         <form
-          className="mt-3 flex items-end gap-2 border-t border-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] pt-3"
+          className="mt-3"
           onSubmit={(event) => {
             event.preventDefault();
             void submit(draft);
           }}
         >
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setAttachMenuOpen((open) => !open)}
+          <div className="flex items-end gap-1.5 rounded-[26px] border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setAttachMenuOpen((open) => !open)}
+                disabled={disabled}
+                title={copy.attach}
+                aria-label={copy.attach}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_9%,transparent)] disabled:opacity-50"
+              >
+                <FiPlus size={18} />
+              </button>
+              {attachMenuOpen ? (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={copy.attach}
+                    onClick={() => setAttachMenuOpen(false)}
+                    className="fixed inset-0 z-10 cursor-default bg-transparent"
+                  />
+                  <div className="absolute bottom-[46px] left-0 z-20 w-60 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] bg-[var(--color-white)] p-1.5 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
+                    >
+                      <FiImage size={15} /> {copy.attachPhotos}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
+                    >
+                      <FiFile size={15} /> {copy.attachFiles}
+                      <span className="ml-auto text-[10.5px] font-normal text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
+                        {copy.uploadFromComputer}
+                      </span>
+                    </button>
+                  </div>
+                </>
+              ) : null}
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+            </div>
+            <textarea
+              ref={inputRef}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void submit(draft);
+                }
+              }}
+              rows={1}
               disabled={disabled}
-              title={copy.attach}
-              aria-label={copy.attach}
-              className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_7%,transparent)] disabled:opacity-50"
-            >
-              <FiPlus size={18} />
-            </button>
-            {attachMenuOpen ? (
-              <>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  aria-label={copy.attach}
-                  onClick={() => setAttachMenuOpen(false)}
-                  className="fixed inset-0 z-10 cursor-default bg-transparent"
-                />
-                <div className="absolute bottom-[46px] left-0 z-20 w-60 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] bg-[var(--color-white)] p-1.5 shadow-lg">
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
-                  >
-                    <FiImage size={15} /> {copy.attachPhotos}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
-                  >
-                    <FiFile size={15} /> {copy.attachFiles}
-                    <span className="ml-auto text-[10.5px] font-normal text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
-                      {copy.uploadFromComputer}
-                    </span>
-                  </button>
-                </div>
-              </>
-            ) : null}
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(event) => {
-                addFiles(event.target.files);
-                event.target.value = "";
-              }}
+              placeholder={copy.placeholder}
+              aria-label={copy.placeholder}
+              data-no-translate
+              className="max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
             />
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              hidden
-              onChange={(event) => {
-                addFiles(event.target.files);
-                event.target.value = "";
-              }}
-            />
+            {busy ? (
+              <button
+                type="button"
+                onClick={() => void stop()}
+                title={copy.stop}
+                aria-label={copy.stop}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ef4444] text-white transition"
+              >
+                <FiSquare size={13} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={disabled || (!draft.trim() && attachments.length === 0)}
+                title={copy.send}
+                aria-label={copy.send}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-white transition disabled:opacity-45"
+              >
+                <FiSend size={15} />
+              </button>
+            )}
           </div>
-          <textarea
-            ref={inputRef}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void submit(draft);
-              }
-            }}
-            rows={1}
-            disabled={disabled}
-            placeholder={copy.placeholder}
-            aria-label={copy.placeholder}
-            data-no-translate
-            className="max-h-28 min-h-[42px] w-full resize-none rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-3.5 py-2.5 text-[13px] outline-none transition focus:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)] disabled:opacity-60"
-          />
-          {busy ? (
-            <button
-              type="button"
-              onClick={() => void stop()}
-              className="inline-flex h-[42px] items-center gap-1.5 rounded-2xl border border-[color-mix(in_srgb,#ef4444_30%,transparent)] px-3.5 text-[12px] font-semibold text-[#b91c1c]"
-            >
-              <FiSquare size={12} /> {copy.stop}
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={disabled || (!draft.trim() && attachments.length === 0)}
-              className="inline-flex h-[42px] items-center gap-1.5 rounded-2xl bg-[var(--color-primary)] px-4 text-[12px] font-semibold text-white transition disabled:opacity-45"
-            >
-              <FiSend size={13} /> {copy.send}
-            </button>
-          )}
         </form>
         <p className="mt-1.5 px-1 text-[10.5px] text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)]">
           {copy.disclaimer}
