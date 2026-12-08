@@ -179,36 +179,6 @@ export function assistantModel(): LanguageModel | null {
 }
 
 /**
- * A VISION-capable model for answering about attached images, or `null` when
- * the configured provider cannot see images. DeepSeek (and other OpenAI-shaped
- * text-only endpoints) return null — those models cannot read image pixels; only
- * Gemini and real OpenAI (gpt-4o family) support vision here. When this returns
- * non-null the routes send the raw image to it (ChatGPT-like answers); when null
- * they fall back to server-side OCR + a text model.
- */
-export function assistantVisionModel(): { id: string; model: LanguageModel } | null {
-  if (providerName() === "google") {
-    const apiKey = googleKey();
-    if (!apiKey) return null;
-    const provider = createGoogleGenerativeAI({ apiKey });
-    const configured = envModelId();
-    const visionId = /gemini/i.test(configured) ? configured : GOOGLE_DEFAULT_MODEL_ID;
-    return { id: visionId, model: provider(visionId) };
-  }
-
-  // OpenAI-compatible: vision only on the real OpenAI endpoint (gpt-4o family).
-  const apiKey = envKey();
-  if (!apiKey) return null;
-  const baseUrl = envBaseUrl();
-  const isRealOpenAi = !baseUrl || /api\.openai\.com/i.test(baseUrl);
-  if (!isRealOpenAi) return null; // DeepSeek / Groq / other text-only endpoints
-  const provider = createOpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
-  const configured = envModelId(baseUrl);
-  const visionId = /gpt-4o|gpt-4\.1|gpt-4-turbo|o3|o4/i.test(configured) ? configured : "gpt-4o-mini";
-  return { id: visionId, model: provider(visionId) };
-}
-
-/**
  * Short, key-free digest of a provider failure for the customer-facing note
  * (status code + provider message), e.g. `401 · Incorrect API key provided`.
  */

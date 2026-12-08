@@ -30,7 +30,6 @@ import {
   assistantConfig,
   assistantMockMode,
   assistantModelChain,
-  assistantVisionModel,
   providerErrorReason,
 } from "@/lib/assistant/service";
 import {
@@ -138,11 +137,7 @@ export async function POST(request: Request) {
   // about the attachment content — in demo mode AND for any text-only model.
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const attachedFiles = lastUser ? attachmentPartsOf(lastUser) : [];
-  // A vision-capable provider (Gemini / gpt-4o) reads the image directly and
-  // answers like ChatGPT. A text-only provider (DeepSeek) cannot see pixels, so
-  // we OCR the image locally and fold the extracted text into the prompt instead.
-  const vision = !assistantMockMode() && attachedFiles.length ? assistantVisionModel() : null;
-  let insights = attachedFiles.length && !vision ? await analyzeAttachmentParts(attachedFiles) : [];
+  const insights = attachedFiles.length ? await analyzeAttachmentParts(attachedFiles) : [];
 
   // Demo/CI mode: no provider key needed; streams an answer built from the
   // caller's own records (or the attachment analysis) through the same data layer.
@@ -165,7 +160,7 @@ export async function POST(request: Request) {
     return createUIMessageStreamResponse({ stream });
   }
 
-  const chain = vision ? [{ id: vision.id, model: vision.model }] : assistantModelChain();
+  const chain = assistantModelChain();
   if (!chain.length) {
     return Response.json(
       { error: "not_configured", message: "The AI assistant has no model configured." },
@@ -174,11 +169,9 @@ export async function POST(request: Request) {
   }
 
   const question = lastUserText(collapsed.messages);
-  // Vision path: hand the ORIGINAL messages (with image/file parts) to the
-  // multimodal model. Text path: fold the OCR/file analysis into the prompt.
   const analysisText = insights.length ? attachmentInsightsToText(insights) : "";
   const modelMessages = analysisText ? appendTextToLastUser(collapsed.messages, analysisText) : collapsed.messages;
-  const history = await convertToModelMessages(vision ? messages : modelMessages);
+  const history = await convertToModelMessages(modelMessages);
 
   // Stream manually so a provider failure can never leave an empty bubble:
   // if the model errors before writing any text, the deterministic records
@@ -261,9 +254,6 @@ export async function POST(request: Request) {
         const note = /[\u0980-\u09FF]/.test(question)
           ? `নোট: AI মডেলের সাথে সংযোগ করা যায়নি${reason ? ` (${reason})` : ""}, তাই আপনার নিজের রেকর্ড থেকে সরাসরি উত্তর দেওয়া হলো।`
           : `Note: the AI model could not be reached${reason ? ` (${reason})` : ""}, so this answer came directly from your own records.`;
-        if (attachedFiles.length && !insights.length) {
-          insights = await analyzeAttachmentParts(attachedFiles).catch(() => []);
-        }
         const answer = attachedFiles.length
           ? buildAttachmentAnswer(insights, question)
           : await buildStaffRecordsAnswer(sid, question, { note }).catch(() => "");
