@@ -35,7 +35,13 @@ import {
   providerErrorReason,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
-import { collapseAttachmentsForModel } from "@/lib/assistant/attachments";
+import { attachmentPartsOf, collapseAttachmentsForModel } from "@/lib/assistant/attachments";
+import {
+  analyzeAttachmentParts,
+  appendTextToLastUser,
+  attachmentInsightsToText,
+  buildAttachmentAnswer,
+} from "@/lib/assistant/analyze";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
@@ -108,10 +114,18 @@ export async function POST(request: Request) {
   // them; a compact text note naming the attachments is folded in instead.
   const collapsed = collapseAttachmentsForModel(messages);
 
+  // Analyse any attached photos/files on the server (image OCR + dimensions, or
+  // text-file reading) so the assistant can answer about the attachment itself.
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const attachedFiles = lastUser ? attachmentPartsOf(lastUser) : [];
+  const insights = attachedFiles.length ? await analyzeAttachmentParts(attachedFiles) : [];
+
   // Demo/CI mode: no provider key needed; streams an answer built from the
-  // caller's own records through the same data layer the tools use.
+  // caller's own records (or the attachment analysis) through the same data layer.
   if (assistantMockMode()) {
-    const answer = await mockAssistantAnswer(sid, lastUserText(collapsed.messages));
+    const answer = attachedFiles.length
+      ? buildAttachmentAnswer(insights, lastUserText(collapsed.messages))
+      : await mockAssistantAnswer(sid, lastUserText(collapsed.messages));
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         const id = `mock-${Date.now()}`;
@@ -136,7 +150,9 @@ export async function POST(request: Request) {
   }
 
   const question = lastUserText(collapsed.messages);
-  const history = await convertToModelMessages(collapsed.messages);
+  const analysisText = insights.length ? attachmentInsightsToText(insights) : "";
+  const modelMessages = analysisText ? appendTextToLastUser(collapsed.messages, analysisText) : collapsed.messages;
+  const history = await convertToModelMessages(modelMessages);
 
   // Stream manually (instead of proxying `toUIMessageStream`) so a provider
   // failure can never leave the customer with an empty bubble: if the model
@@ -224,7 +240,9 @@ export async function POST(request: Request) {
         const note = /[\u0980-\u09FF]/.test(question)
           ? `নোট: AI মডেলের সাথে সংযোগ করা যায়নি${reason ? ` (${reason})` : ""}, তাই আপনার নিজের রেকর্ড থেকে সরাসরি উত্তর দেওয়া হলো।`
           : `Note: the AI model could not be reached${reason ? ` (${reason})` : ""}, so this answer came directly from your own records.`;
-        const answer = await buildRecordsAnswer(sid, question, { note }).catch(() => "");
+        const answer = attachedFiles.length
+          ? buildAttachmentAnswer(insights, question)
+          : await buildRecordsAnswer(sid, question, { note }).catch(() => "");
         const fallback = answer || note;
 
         textStart();
