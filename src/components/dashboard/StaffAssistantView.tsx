@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import Image from "next/image";
-import { FiCpu, FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
+import { FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
@@ -83,7 +83,7 @@ function Bubble({ role, text, files, copy }: { role: "user" | "assistant"; text:
             : "border-[color-mix(in_srgb,#7c3aed_28%,transparent)] bg-[color-mix(in_srgb,#7c3aed_10%,var(--color-white))]"
         } text-[color-mix(in_srgb,var(--color-primary)_75%,transparent)]`}
       >
-        {isUser ? <FiUser size={13} /> : <FiCpu size={13} />}
+        {isUser ? <FiUser size={13} /> : <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={28} height={28} className="h-6 w-6 rounded-full object-cover" />}
       </span>
       <div className={`max-w-[85%] ${isUser ? "text-right" : "text-left"}`}>
         <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_48%,transparent)]">

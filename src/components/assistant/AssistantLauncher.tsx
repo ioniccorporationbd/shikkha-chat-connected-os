@@ -35,7 +35,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiCpu, FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+import { FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -466,8 +466,8 @@ export default function AssistantLauncher() {
             background: `linear-gradient(135deg, ${WA.launcher} 0%, ${WA.launcherDark} 100%)`,
           }}
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20">
-            <FiCpu size={18} />
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
+            <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={72} height={72} priority className="h-9 w-9 object-cover" />
           </span>
           <span className="text-[13.5px] font-bold tracking-wide">{widget.launcher}</span>
           <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5">
@@ -595,11 +595,8 @@ export default function AssistantLauncher() {
                     className={`mb-2 flex w-full items-end gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}
                   >
                     {!isUser ? (
-                      <span
-                        className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
-                        style={{ backgroundColor: WA.accent }}
-                      >
-                        <FiCpu size={12} />
+                      <span className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm">
+                        <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={48} height={48} className="h-6 w-6 object-cover" />
                       </span>
                     ) : null}
                     <div
@@ -653,11 +650,8 @@ export default function AssistantLauncher() {
 
             {chatStatus === "submitted" ? (
               <div className="mb-2 flex items-end gap-1.5 justify-start">
-                <span
-                  className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white"
-                  style={{ backgroundColor: WA.accent }}
-                >
-                  <FiCpu size={12} />
+                <span className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm">
+                  <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={48} height={48} className="h-6 w-6 object-cover" />
                 </span>
                 <div className="rounded-2xl rounded-tl-[4px] bg-white px-3 py-2.5 shadow-sm">
                   <TypingDots />
