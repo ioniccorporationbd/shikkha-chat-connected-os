@@ -35,6 +35,7 @@ import {
   providerErrorReason,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
+import { collapseAttachmentsForModel } from "@/lib/assistant/attachments";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
 
 export const runtime = "nodejs";
@@ -103,10 +104,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid_payload", message: "No messages." }, { status: 400 });
   }
 
+  // Strip raw file parts (data URLs) before either the model or the mock sees
+  // them; a compact text note naming the attachments is folded in instead.
+  const collapsed = collapseAttachmentsForModel(messages);
+
   // Demo/CI mode: no provider key needed; streams an answer built from the
   // caller's own records through the same data layer the tools use.
   if (assistantMockMode()) {
-    const answer = await mockAssistantAnswer(sid, lastUserText(messages));
+    const answer = await mockAssistantAnswer(sid, lastUserText(collapsed.messages));
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         const id = `mock-${Date.now()}`;
@@ -130,8 +135,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const question = lastUserText(messages);
-  const history = await convertToModelMessages(messages);
+  const question = lastUserText(collapsed.messages);
+  const history = await convertToModelMessages(collapsed.messages);
 
   // Stream manually (instead of proxying `toUIMessageStream`) so a provider
   // failure can never leave the customer with an empty bubble: if the model

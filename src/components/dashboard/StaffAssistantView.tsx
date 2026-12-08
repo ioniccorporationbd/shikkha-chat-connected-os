@@ -15,11 +15,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiCpu, FiRefreshCw, FiSend, FiSquare, FiUser } from "react-icons/fi";
+import { FiCpu, FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { staffAssistantCopyFor as clientAssistantCopyFor, type StaffAssistantCopy as ClientAssistantCopy } from "@/lib/assistant/messages";
+import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 
 type AssistantStatus = {
   configured: boolean;
@@ -50,7 +51,27 @@ function TypingDots() {
   );
 }
 
-function Bubble({ role, text, copy }: { role: "user" | "assistant"; text: string; copy: ClientAssistantCopy }) {
+function FilePartChip({ file }: { file: FileUIPart }) {
+  const isImage = (file.mediaType || "").startsWith("image/");
+  if (isImage) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={file.url}
+        alt={file.filename || "attachment"}
+        className="h-20 w-20 rounded-xl border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] object-cover"
+      />
+    );
+  }
+  return (
+    <span className="inline-flex max-w-[200px] items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_6%,var(--color-white))] px-2 py-1.5 text-[11px] text-[color-mix(in_srgb,var(--color-primary)_80%,transparent)]">
+      <FiFile size={12} />
+      <span className="truncate">{file.filename || "file"}</span>
+    </span>
+  );
+}
+
+function Bubble({ role, text, files, copy }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy }) {
   const isUser = role === "user";
   return (
     <div className={`flex w-full gap-2.5 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
@@ -67,15 +88,24 @@ function Bubble({ role, text, copy }: { role: "user" | "assistant"; text: string
         <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_48%,transparent)]">
           {isUser ? copy.you : copy.assistant}
         </div>
-        <div
-          className={`whitespace-pre-wrap rounded-2xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
-            isUser
-              ? "border-[color-mix(in_srgb,var(--color-primary)_22%,transparent)] bg-[var(--color-primary)] text-white"
-              : "border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] text-[color-mix(in_srgb,var(--color-primary)_88%,transparent)]"
-          }`}
-        >
-          {text}
-        </div>
+        {files && files.length ? (
+          <div className={`mb-1.5 flex flex-wrap gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}>
+            {files.map((file, index) => (
+              <FilePartChip key={index} file={file} />
+            ))}
+          </div>
+        ) : null}
+        {text ? (
+          <div
+            className={`whitespace-pre-wrap rounded-2xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
+              isUser
+                ? "border-[color-mix(in_srgb,var(--color-primary)_22%,transparent)] bg-[var(--color-primary)] text-white"
+                : "border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] text-[color-mix(in_srgb,var(--color-primary)_88%,transparent)]"
+            }`}
+          >
+            {text}
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -90,6 +120,11 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const [attachments, setAttachments] = useState<File[]>([]);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [attachError, setAttachError] = useState("");
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/assistant/staff/chat" }),
@@ -184,12 +219,45 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
-  function submit(text: string) {
+  async function submit(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if ((!trimmed && attachments.length === 0) || busy) return;
     setDraft("");
-    void sendMessage({ text: trimmed });
+    setAttachError("");
+    try {
+      const files = attachments.length ? await buildFileParts(attachments) : [];
+      setAttachments([]);
+      void sendMessage({ text: trimmed, files });
+    } catch {
+      setAttachError(copy.attachFailed);
+      return;
+    }
     inputRef.current?.focus();
+  }
+
+  function addFiles(list: FileList | null) {
+    const incoming = list ? Array.from(list) : [];
+    if (!incoming.length) return;
+    let error = "";
+    const next = [...attachments];
+    for (const file of incoming) {
+      if (next.length >= MAX_ATTACHMENTS) {
+        error = copy.attachTooMany;
+        break;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        error = copy.attachTooBig;
+        continue;
+      }
+      next.push(file);
+    }
+    setAttachments(next);
+    setAttachError(error);
+    setAttachMenuOpen(false);
+  }
+
+  function removeAttachment(index: number) {
+    setAttachments((prev) => prev.filter((_, i) => i !== index));
   }
 
   const disabled = status !== null && !status.configured;
@@ -270,7 +338,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
                     key={suggestion}
                     type="button"
                     disabled={disabled}
-                    onClick={() => submit(suggestion)}
+                    onClick={() => void submit(suggestion)}
                     className="rounded-full border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] px-3 py-1.5 text-[11.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_78%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)] disabled:opacity-50"
                   >
                     {suggestion}
@@ -281,12 +349,14 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
           ) : (
             messages.map((message) => {
               const text = textOf(message);
-              if (!text) return null;
+              const files = attachmentPartsOf(message);
+              if (!text && files.length === 0) return null;
               return (
                 <Bubble
                   key={message.id}
                   role={message.role === "user" ? "user" : "assistant"}
                   text={text}
+                  files={files}
                   copy={copy}
                 />
               );
@@ -311,13 +381,102 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
           </p>
         ) : null}
 
+        {attachments.length ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {attachments.map((file, index) => (
+              <span
+                key={`${file.name}-${index}`}
+                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_6%,var(--color-white))] px-2 py-1 text-[11px] text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)]"
+              >
+                {file.type.startsWith("image/") ? <FiImage size={12} /> : <FiFile size={12} />}
+                <span className="truncate">{file.name}</span>
+                <span className="shrink-0 text-[color-mix(in_srgb,var(--color-primary)_50%,transparent)]">
+                  {formatBytes(file.size)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeAttachment(index)}
+                  aria-label={copy.remove}
+                  className="shrink-0 rounded-full p-0.5 hover:bg-[color-mix(in_srgb,#ef4444_12%,transparent)] hover:text-[#b91c1c]"
+                >
+                  <FiX size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {attachError ? <p className="mt-1 px-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
+
         <form
           className="mt-3 flex items-end gap-2 border-t border-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] pt-3"
           onSubmit={(event) => {
             event.preventDefault();
-            submit(draft);
+            void submit(draft);
           }}
         >
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setAttachMenuOpen((open) => !open)}
+              disabled={disabled}
+              title={copy.attach}
+              aria-label={copy.attach}
+              className="inline-flex h-[42px] w-[42px] items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_7%,transparent)] disabled:opacity-50"
+            >
+              <FiPlus size={18} />
+            </button>
+            {attachMenuOpen ? (
+              <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={copy.attach}
+                  onClick={() => setAttachMenuOpen(false)}
+                  className="fixed inset-0 z-10 cursor-default bg-transparent"
+                />
+                <div className="absolute bottom-[46px] left-0 z-20 w-60 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] bg-[var(--color-white)] p-1.5 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
+                  >
+                    <FiImage size={15} /> {copy.attachPhotos}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
+                  >
+                    <FiFile size={15} /> {copy.attachFiles}
+                    <span className="ml-auto text-[10.5px] font-normal text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
+                      {copy.uploadFromComputer}
+                    </span>
+                  </button>
+                </div>
+              </>
+            ) : null}
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(event.target.files);
+                event.target.value = "";
+              }}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(event.target.files);
+                event.target.value = "";
+              }}
+            />
+          </div>
           <textarea
             ref={inputRef}
             value={draft}
@@ -325,7 +484,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                submit(draft);
+                void submit(draft);
               }
             }}
             rows={1}
@@ -346,7 +505,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
           ) : (
             <button
               type="submit"
-              disabled={disabled || !draft.trim()}
+              disabled={disabled || (!draft.trim() && attachments.length === 0)}
               className="inline-flex h-[42px] items-center gap-1.5 rounded-2xl bg-[var(--color-primary)] px-4 text-[12px] font-semibold text-white transition disabled:opacity-45"
             >
               <FiSend size={13} /> {copy.send}

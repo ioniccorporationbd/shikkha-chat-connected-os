@@ -26,6 +26,15 @@ export interface ClientAssistantCopy {
   notConfiguredTitle: string;
   notConfiguredBody: string;
   sessionExpired: string;
+  attach: string;
+  attachPhotos: string;
+  attachFiles: string;
+  uploadFromComputer: string;
+  remove: string;
+  attachments: string;
+  attachTooMany: string;
+  attachTooBig: string;
+  attachFailed: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -53,6 +62,15 @@ const BN: ClientAssistantCopy = {
   notConfiguredTitle: "এআই অ্যাসিস্ট্যান্ট এখনো চালু হয়নি",
   notConfiguredBody: "সার্ভারে AI মডেল কনফিগার করা হলে এই চ্যাট কাজ করবে।",
   sessionExpired: "সেশন শেষ হয়েছে — আবার লগইন করুন।",
+  attach: "ফাইল সংযুক্ত করুন",
+  attachPhotos: "ছবি ও ফাইল যোগ করুন",
+  attachFiles: "ফাইল যুক্ত করুন",
+  uploadFromComputer: "কম্পিউটার থেকে আপলোড",
+  remove: "সরান",
+  attachments: "সংযুক্তি",
+  attachTooMany: "সর্বোচ্চ ৫টি ফাইল সংযুক্ত করা যায়।",
+  attachTooBig: "ফাইলটি ১০ MB-এর কম হতে হবে।",
+  attachFailed: "ফাইল সংযুক্ত করা যায়নি — আবার চেষ্টা করুন।",
 };
 
 const EN: ClientAssistantCopy = {
@@ -80,6 +98,15 @@ const EN: ClientAssistantCopy = {
   notConfiguredTitle: "The AI assistant is not available yet",
   notConfiguredBody: "Once an AI model is configured on the server, this chat will start working.",
   sessionExpired: "Your session expired — please sign in again.",
+  attach: "Attach files",
+  attachPhotos: "Add photos & files",
+  attachFiles: "Add files",
+  uploadFromComputer: "Upload from computer",
+  remove: "Remove",
+  attachments: "Attachments",
+  attachTooMany: "You can attach up to 5 files.",
+  attachTooBig: "File must be under 10 MB.",
+  attachFailed: "Could not attach the file — please try again.",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -122,6 +149,15 @@ const STAFF_BN: StaffAssistantCopy = {
   notConfiguredTitle: "এআই অ্যাসিস্ট্যান্ট এখনো চালু হয়নি",
   notConfiguredBody: "সার্ভারে AI মডেল কনফিগার করা হলে এই চ্যাট কাজ করবে।",
   sessionExpired: "সেশন শেষ হয়েছে — আবার লগইন করুন।",
+  attach: "ফাইল সংযুক্ত করুন",
+  attachPhotos: "ছবি ও ফাইল যোগ করুন",
+  attachFiles: "ফাইল যুক্ত করুন",
+  uploadFromComputer: "কম্পিউটার থেকে আপলোড",
+  remove: "সরান",
+  attachments: "সংযুক্তি",
+  attachTooMany: "সর্বোচ্চ ৫টি ফাইল সংযুক্ত করা যায়।",
+  attachTooBig: "ফাইলটি ১০ MB-এর কম হতে হবে।",
+  attachFailed: "ফাইল সংযুক্ত করা যায়নি — আবার চেষ্টা করুন।",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -151,6 +187,15 @@ const STAFF_EN: StaffAssistantCopy = {
   notConfiguredTitle: "The AI assistant is not available yet",
   notConfiguredBody: "Once an AI model is configured on the server, this chat will start working.",
   sessionExpired: "Your session expired — please sign in again.",
+  attach: "Attach files",
+  attachPhotos: "Add photos & files",
+  attachFiles: "Add files",
+  uploadFromComputer: "Upload from computer",
+  remove: "Remove",
+  attachments: "Attachments",
+  attachTooMany: "You can attach up to 5 files.",
+  attachTooBig: "File must be under 10 MB.",
+  attachFailed: "Could not attach the file — please try again.",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {
