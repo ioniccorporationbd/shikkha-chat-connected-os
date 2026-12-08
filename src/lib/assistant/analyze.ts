@@ -41,6 +41,14 @@ export type AttachmentInsight = {
   words?: number;
 };
 
+/**
+ * Appended to the model's SYSTEM instructions whenever the user attached files,
+ * so a text-only model (DeepSeek et al.) answers FROM the server-extracted
+ * content instead of disclaiming that it cannot read images/files.
+ */
+export const ATTACHMENT_DIRECTIVE =
+  "The user attached file(s) in this turn. You have ALREADY read them on the server — the extracted content (OCR text / file text / metadata) is included in the user's message. Answer using that content directly and quote the key fields (names, amounts, dates, numbers, totals). NEVER say you cannot see, open, or read images or files, never say you lack image-reading capability, and never reply by listing what you can do instead. If an image shows no machine-readable text, say the image appears to contain no readable text (likely a photo or graphic), state its type and size, and ask what the user needs.";
+
 function parseDataUrl(url: string): { mediaType: string; buffer: Buffer } | null {
   const match = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(url || "");
   if (!match) return null;
@@ -105,27 +113,96 @@ function extFor(mediaType: string, format?: string): string {
   return "png";
 }
 
-/** OCR an image buffer with the system `tesseract`; empty string when absent. */
-async function runOcr(buffer: Buffer, ext: string): Promise<string> {
+/**
+ * OCR an image buffer with the system `tesseract`; empty string when absent.
+ * Real receipts/screenshots need help: we pre-process (grayscale + normalise +
+ * upscale small images + sharpen via sharp when available) and sweep several
+ * Tesseract page-segmentation modes, keeping whichever yields the most text.
+ * Language auto-includes Bangla (`eng+ben`) when that pack is installed.
+ */
+type OcrVariant = { buffer: Buffer; ext: string };
+
+let _ocrLangs: Promise<string> | null = null;
+
+function detectOcrLangs(): Promise<string> {
+  if (_ocrLangs) return _ocrLangs;
+  _ocrLangs = (async () => {
+    const explicit = (process.env.TESSERACT_LANG || "").trim();
+    if (explicit) return explicit;
+    const bin = process.env.TESSERACT_BIN || "tesseract";
+    try {
+      const listed = await new Promise<string>((resolve) => {
+        execFile(bin, ["--list-langs"], { timeout: 8000 }, (_err, stdout) => resolve(stdout ? String(stdout) : ""));
+      });
+      const langs = new Set(listed.split(/\s+/).map((s) => s.trim()).filter(Boolean));
+      if (langs.has("ben")) return "eng+ben";
+      return "eng";
+    } catch {
+      return "eng";
+    }
+  })();
+  return _ocrLangs;
+}
+
+function alnumCount(text: string): number {
+  return (String(text).match(/[A-Za-z0-9\u0980-\u09FF]/g) || []).length;
+}
+
+/** Grayscale + contrast-normalise + upscale + sharpen for better OCR. */
+async function preprocessForOcr(buf: Buffer): Promise<OcrVariant | null> {
+  try {
+    const mod: any = await import("sharp");
+    const sharp = mod.default ?? mod;
+    const meta = await sharp(buf).metadata();
+    const w = Number(meta.width) || 0;
+    let img = sharp(buf).rotate().grayscale().normalize();
+    if (w && w < 1600) img = img.resize({ width: Math.min(w * 2, 2400), withoutEnlargement: false });
+    img = img.sharpen();
+    const out: Buffer = await img.png().toBuffer();
+    return { buffer: out, ext: "png" };
+  } catch {
+    return null;
+  }
+}
+
+async function tesseractOnce(buffer: Buffer, ext: string, lang: string, psm: number): Promise<string> {
   const bin = process.env.TESSERACT_BIN || "tesseract";
-  const lang = process.env.TESSERACT_LANG || "eng";
   const tmp = path.join(
     os.tmpdir(),
     `assist-ocr-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
   );
   try {
     await fs.writeFile(tmp, buffer);
-    const out = await new Promise<string>((resolve) => {
-      execFile(bin, [tmp, "stdout", "-l", lang], { timeout: OCR_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 }, (_err, stdout) => {
-        resolve(stdout ? String(stdout) : "");
-      });
+    return await new Promise<string>((resolve) => {
+      execFile(
+        bin,
+        [tmp, "stdout", "-l", lang, "--psm", String(psm)],
+        { timeout: OCR_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 },
+        (_err, stdout) => resolve(stdout ? String(stdout) : "")
+      );
     });
-    return out;
   } catch {
     return "";
   } finally {
     await fs.unlink(tmp).catch(() => undefined);
   }
+}
+
+async function runOcr(buffer: Buffer, ext: string): Promise<string> {
+  const lang = await detectOcrLangs();
+  const variants: OcrVariant[] = [];
+  const pre = await preprocessForOcr(buffer);
+  if (pre) variants.push(pre);
+  variants.push({ buffer, ext });
+  let best = "";
+  for (const v of variants) {
+    for (const psm of [6, 4, 3]) {
+      const text = tidy(await tesseractOnce(v.buffer, v.ext, lang, psm));
+      if (alnumCount(text) > alnumCount(best)) best = text;
+      if (alnumCount(best) >= 40) return best; // good enough, stop early
+    }
+  }
+  return best;
 }
 
 function tidy(text: string, max = TEXT_PREVIEW_CHARS): string {
@@ -202,7 +279,7 @@ export function attachmentInsightsToText(insights: AttachmentInsight[]): string 
     if (it.kind === "image") {
       const dims = it.width && it.height ? `${it.width}x${it.height}px` : "size unknown";
       lines.push(`- Image "${it.name}" (${it.mediaType}, ${dims}, ${kb(it.bytes)}).`);
-      lines.push(it.text ? `  Visible text in the image (OCR): "${it.text}"` : "  No readable text detected in the image.");
+      lines.push(it.text ? `  Visible text in the image (OCR): "${it.text}"` : "  No readable text detected in the image (likely a photo, scan or graphic rather than a text screenshot).");
     } else if (it.kind === "text") {
       lines.push(`- File "${it.name}" (${it.mediaType}, ${it.lines} lines, ${it.words} words).`);
       lines.push(`  Content: "${it.text}"`);
@@ -210,7 +287,9 @@ export function attachmentInsightsToText(insights: AttachmentInsight[]): string 
       lines.push(`- File "${it.name}" (${it.mediaType}, ${kb(it.bytes)}) — not a text or image file.`);
     }
   }
-  lines.push("[Use this extracted content to answer the user's question; quote the visible text where relevant.]");
+  lines.push(
+    "[You HAVE already read the user's attached file(s): the extracted content above IS the file and was produced for you on the server. Answer directly using it — quote the key fields (names, amounts, dates, numbers, totals). NEVER say you cannot see, open, or read images or files, never say you lack image-reading capability, and never list what you can do instead. If an image says 'No readable text detected', tell the user the image appears to contain no machine-readable text (likely a photo or graphic), state its type/size, and ask what they need — do not disclaim any inability.]"
+  );
   return lines.join("\n");
 }
 

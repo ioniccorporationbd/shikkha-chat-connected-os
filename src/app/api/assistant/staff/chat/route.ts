@@ -40,6 +40,7 @@ import {
 import { createStaffAssistantTools } from "@/lib/assistant/staff-tools";
 import { attachmentPartsOf, collapseAttachmentsForModel } from "@/lib/assistant/attachments";
 import {
+  ATTACHMENT_DIRECTIVE,
   analyzeAttachmentParts,
   appendTextToLastUser,
   attachmentInsightsToText,
@@ -198,7 +199,8 @@ export async function POST(request: Request) {
           try {
             const result = streamText({
               model: candidate.model,
-              instructions: staffAssistantInstructions(),
+              instructions:
+                staffAssistantInstructions() + (insights.length ? "\n\n" + ATTACHMENT_DIRECTIVE : ""),
               messages: history,
               tools: createStaffAssistantTools(sid),
               stopWhen: isStepCount(6),
