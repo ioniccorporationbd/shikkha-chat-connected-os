@@ -180,11 +180,18 @@ export function assistantModel(): LanguageModel | null {
 
 /**
  * A VISION-capable model for answering about attached images, or `null` when
- * the configured provider cannot see images. DeepSeek (and other OpenAI-shaped
- * text-only endpoints) return null — those models cannot read image pixels; only
- * Gemini and real OpenAI (gpt-4o family) support vision here. When this returns
- * non-null the routes send the raw image to it (ChatGPT-like answers); when null
- * they fall back to server-side OCR + a text model.
+ * the configured provider cannot see images. When this returns non-null the
+ * routes send the raw image bytes to it (ChatGPT-like answers); when null they
+ * fall back to server-side OCR + a text model.
+ *
+ * Vision-capable providers handled here:
+ *  - Google Gemini (gemini-* family).
+ *  - Real OpenAI (gpt-4o / gpt-4.1 / o-series).
+ *  - DeepSeek: `deepseek-flash` / `deepseek-chat` advertise
+ *    input_modalities ["text","image"] (V4.1-Flash) and read images directly;
+ *    only the "-pro"/reasoner variants are text-only, so those are remapped to
+ *    a vision-capable id instead of dropping the image.
+ * Other OpenAI-shaped endpoints (Groq, etc.) have no vision → null → OCR.
  */
 export function assistantVisionModel(): { id: string; model: LanguageModel } | null {
   if (providerName() === "google") {
@@ -196,16 +203,49 @@ export function assistantVisionModel(): { id: string; model: LanguageModel } | n
     return { id: visionId, model: provider(visionId) };
   }
 
-  // OpenAI-compatible: vision only on the real OpenAI endpoint (gpt-4o family).
   const apiKey = envKey();
   if (!apiKey) return null;
   const baseUrl = envBaseUrl();
-  const isRealOpenAi = !baseUrl || /api\.openai\.com/i.test(baseUrl);
-  if (!isRealOpenAi) return null; // DeepSeek / Groq / other text-only endpoints
-  const provider = createOpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
   const configured = envModelId(baseUrl);
+
+  // DeepSeek: multimodal. Route the image to a vision-capable id (deepseek-flash
+  // / deepseek-chat). A text-only configured variant ("-pro"/reasoner) is
+  // remapped to deepseek-flash rather than losing the attachment.
+  if (/deepseek/i.test(baseUrl)) {
+    const override = (process.env.AI_VISION_MODEL || "").trim();
+    const visionId =
+      override || (/v4-pro|reasoner/i.test(configured) ? "deepseek-flash" : configured || "deepseek-flash");
+    return { id: visionId, model: createOpenAI({ apiKey, baseURL: baseUrl })(visionId) };
+  }
+
+  // Other non-OpenAI endpoints: no vision, fall back to OCR.
+  const isRealOpenAi = !baseUrl || /api\.openai\.com/i.test(baseUrl);
+  if (!isRealOpenAi) return null;
+  const provider = createOpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
   const visionId = /gpt-4o|gpt-4\.1|gpt-4-turbo|o3|o4/i.test(configured) ? configured : "gpt-4o-mini";
   return { id: visionId, model: provider(visionId) };
+}
+
+/**
+ * Request options for a vision (image-attachment) turn. `deepseek-flash` is a
+ * REASONING model: its reasoning_tokens count against `max_output_tokens`, so a
+ * small cap (the 900/1000 used for text turns) is consumed entirely by thinking
+ * and the answer comes back empty. Give the vision turn a generous cap and ask
+ * for low reasoning effort to leave room for the visible answer.
+ */
+export function assistantVisionRequestOptions(): {
+  maxOutputTokens: number;
+  providerOptions?: Record<string, Record<string, string>>;
+} {
+  const baseUrl = envBaseUrl();
+  if (/deepseek/i.test(baseUrl)) {
+    return {
+      maxOutputTokens: 3200,
+      providerOptions: { openai: { reasoningEffort: "low" } },
+    };
+  }
+  // Real OpenAI / Gemini flash: a comfortable cap is enough (no reasoning burn).
+  return { maxOutputTokens: 2200 };
 }
 
 /**
