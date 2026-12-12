@@ -31,6 +31,7 @@ import {
   assistantMockMode,
   assistantModelChain,
   assistantVisionModel,
+  assistantVisionRequestOptions,
   buildRecordsAnswer,
   mockAssistantAnswer,
   providerErrorReason,
@@ -185,6 +186,11 @@ export async function POST(request: Request) {
 
       let lastError: unknown = null;
 
+      // Reasoning-model + vision: a text-turn's small cap (900) is swallowed by
+      // reasoning tokens and returns an empty answer. When this turn carries an
+      // image, use a generous cap (+ low effort) so the visible answer fits.
+      const visionOpts = vision ? assistantVisionRequestOptions() : null;
+
       try {
         // Try the configured model first, then a known-good default: a typo'd
         // or unavailable model id must not cost the customer their answer.
@@ -196,7 +202,8 @@ export async function POST(request: Request) {
               messages: history,
               tools: createAssistantTools(sid),
               stopWhen: isStepCount(6),
-              maxOutputTokens: 900,
+              maxOutputTokens: visionOpts?.maxOutputTokens ?? 900,
+              ...(visionOpts?.providerOptions ? { providerOptions: visionOpts.providerOptions } : {}),
             });
 
             for await (const part of result.fullStream) {

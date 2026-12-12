@@ -31,6 +31,7 @@ import {
   assistantMockMode,
   assistantModelChain,
   assistantVisionModel,
+  assistantVisionRequestOptions,
   providerErrorReason,
 } from "@/lib/assistant/service";
 import {
@@ -201,6 +202,11 @@ export async function POST(request: Request) {
 
       let lastError: unknown = null;
 
+      // Reasoning-model + vision: a text-turn's small cap (1000) is swallowed by
+      // reasoning tokens and returns an empty answer. When this turn carries an
+      // image, use a generous cap (+ low effort) so the visible answer fits.
+      const visionOpts = vision ? assistantVisionRequestOptions() : null;
+
       try {
         for (const candidate of chain) {
           try {
@@ -211,7 +217,8 @@ export async function POST(request: Request) {
               messages: history,
               tools: createStaffAssistantTools(sid),
               stopWhen: isStepCount(6),
-              maxOutputTokens: 1000,
+              maxOutputTokens: visionOpts?.maxOutputTokens ?? 1000,
+              ...(visionOpts?.providerOptions ? { providerOptions: visionOpts.providerOptions } : {}),
             });
 
             for await (const part of result.fullStream) {
