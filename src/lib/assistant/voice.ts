@@ -111,7 +111,51 @@ export function speechInputSupported(): boolean {
 }
 
 export function speechOutputSupported(): boolean {
-  return typeof window !== "undefined" && "speechSynthesis" in window;
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as { speechSynthesis?: unknown; Audio?: unknown };
+  return typeof w.speechSynthesis !== "undefined" || typeof w.Audio === "function";
+}
+
+/**
+ * Split text into small chunks for the network TTS endpoint (which caps the
+ * query length). Breaks on sentence boundaries first, then words, never
+ * mid-word, so each chunk stays natural.
+ */
+function chunkForTts(text: string, maxLen: number): string[] {
+  const clean = (text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+
+  const chunks: string[] = [];
+  const sentences = clean.match(/[^.!?।]+[.!?।]*\s*/g) ?? [clean];
+  let current = "";
+  const flush = () => {
+    if (current.trim()) chunks.push(current.trim());
+    current = "";
+  };
+  for (const sentenceRaw of sentences) {
+    const sentence = sentenceRaw.trim();
+    if (!sentence) continue;
+    if (sentence.length > maxLen) {
+      // Sentence too long — break on words.
+      flush();
+      let line = "";
+      for (const word of sentence.split(" ")) {
+        if ((line + " " + word).trim().length > maxLen && line) {
+          chunks.push(line.trim());
+          line = word;
+        } else {
+          line = (line + " " + word).trim();
+        }
+      }
+      if (line.trim()) chunks.push(line.trim());
+      continue;
+    }
+    if ((current + " " + sentence).trim().length > maxLen) flush();
+    current = (current + " " + sentence).trim();
+  }
+  flush();
+  return chunks;
 }
 
 export type SpeechInputState = {
@@ -270,73 +314,234 @@ export type SpeechOutputState = {
   stop: () => void;
 };
 
-function pickVoice(lang: string): SpeechSynthesisVoice | null {
-  if (!("speechSynthesis" in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
+function voiceFromList(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | null {
   if (!voices.length) return null;
-  const primary = lang.split("-")[0].toLowerCase();
+  const target = lang.toLowerCase();
+  const primary = target.split("-")[0];
   return (
-    voices.find((voice) => voice.lang?.toLowerCase() === lang.toLowerCase()) ??
+    // Exact tag (bn-BD), then any same-language tag (bn-*), then — for Bangla —
+    // a voice whose name says Bangla/Bengali even if its lang tag is generic.
+    voices.find((voice) => voice.lang?.toLowerCase() === target) ??
     voices.find((voice) => voice.lang?.toLowerCase().startsWith(primary)) ??
+    (primary === "bn"
+      ? voices.find((voice) => /bangla|bengali/i.test(voice.name))
+      : undefined) ??
     null
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Voice availability                                                  */
+/*                                                                     */
+/* `speechSynthesis.getVoices()` is EMPTY until the browser finishes    */
+/* loading the voice list, then fires `voiceschanged`. If we speak on   */
+/* the first answer before that, no voice matches and Chrome reads the  */
+/* text with the DEFAULT (often English) voice — the exact "Bangla      */
+/* answer spoken in English" bug. So we cache the voices and wait for   */
+/* them before the first utterance.                                     */
+/* ------------------------------------------------------------------ */
+
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesPromise: Promise<SpeechSynthesisVoice[]> | null = null;
+
+function refreshVoices(): SpeechSynthesisVoice[] {
+  if (!("speechSynthesis" in window)) return [];
+  try {
+    const list = window.speechSynthesis.getVoices();
+    if (list && list.length) cachedVoices = list;
+  } catch {
+    /* ignore */
+  }
+  return cachedVoices;
+}
+
+function ensureVoices(timeoutMs = 2000): Promise<SpeechSynthesisVoice[]> {
+  if (!("speechSynthesis" in window)) return Promise.resolve([]);
+  refreshVoices();
+  if (cachedVoices.length) return Promise.resolve(cachedVoices);
+  if (voicesPromise) return voicesPromise;
+  voicesPromise = new Promise<SpeechSynthesisVoice[]>((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      try {
+        window.speechSynthesis.removeEventListener("voiceschanged", onChange);
+      } catch {
+        /* ignore */
+      }
+      resolve(refreshVoices());
+    };
+    const onChange = () => {
+      if (refreshVoices().length) done();
+    };
+    try {
+      window.speechSynthesis.addEventListener("voiceschanged", onChange);
+    } catch {
+      /* older browsers — rely on the timeout */
+    }
+    // Re-read once more in case they loaded synchronously after subscribe.
+    if (refreshVoices().length) done();
+    else setTimeout(done, timeoutMs);
+  });
+  return voicesPromise;
 }
 
 export function useSpeechOutput(language: string): SpeechOutputState {
   const [speaking, setSpeaking] = useState(false);
   const langRef = useRef(language);
   langRef.current = language;
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const queueRef = useRef<string[]>([]);
+  const cancelledRef = useRef(false);
 
-  const stop = useCallback(() => {
-    if (!("speechSynthesis" in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      /* ignore */
+  const cancelAll = useCallback(() => {
+    cancelledRef.current = true;
+    queueRef.current = [];
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
     }
-    setSpeaking(false);
+    const audio = audioRef.current;
+    if (audio) {
+      try {
+        audio.pause();
+      } catch {
+        /* ignore */
+      }
+      audioRef.current = null;
+    }
   }, []);
 
-  const speak = useCallback((text: string) => {
-    if (!("speechSynthesis" in window)) return;
-    const clean = (text || "").trim();
-    if (!clean) return;
-    try {
-      window.speechSynthesis.cancel();
-    } catch {
-      /* ignore */
+  const stop = useCallback(() => {
+    cancelAll();
+    setSpeaking(false);
+  }, [cancelAll]);
+
+  // Speak purely with the browser's speechSynthesis (offline). Used when a
+  // native voice for the language exists, and as the last-resort fallback.
+  const speakNative = useCallback((clean: string, lang: string) => {
+    if (!("speechSynthesis" in window)) {
+      setSpeaking(false);
+      return;
     }
-    // Read the answer in ITS OWN language, not the dashboard's: a Bangla answer
-    // is spoken with a Bangla voice even on an English UI, and English answers
-    // stay English on a Bangla UI.
-    const lang = detectSpeechLang(clean, langRef.current);
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = lang;
-    const voice = pickVoice(lang);
-    if (voice) utterance.voice = voice;
     utterance.rate = 1;
     utterance.onend = () => setSpeaking(false);
     utterance.onerror = () => setSpeaking(false);
-    setSpeaking(true);
-    try {
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setSpeaking(false);
-    }
+    ensureVoices().then((voices) => {
+      const voice = voiceFromList(voices, lang);
+      if (voice) utterance.voice = voice;
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        setSpeaking(false);
+      }
+    });
+  }, []);
+
+  // Speak via a keyless network TTS (Google translate_tts). This is what makes
+  // a Bangla answer actually sound Bangla on machines (e.g. Windows Chrome)
+  // that have NO Bangla voice installed — the reported bug. Long text is split
+  // into small chunks (the endpoint caps the query length) and played in order.
+  const speakNetwork = useCallback(
+    (clean: string, tl: string, onFail: () => void) => {
+      const chunks = chunkForTts(clean, 180);
+      if (!chunks.length) {
+        onFail();
+        return;
+      }
+      cancelledRef.current = false;
+      queueRef.current = chunks.slice();
+      let failed = false;
+
+      const playNext = () => {
+        if (cancelledRef.current || failed) return;
+        const next = queueRef.current.shift();
+        if (!next) {
+          audioRef.current = null;
+          setSpeaking(false);
+          return;
+        }
+        const url =
+          "/api/assistant/tts?lang=" +
+          encodeURIComponent(tl) +
+          "&text=" +
+          encodeURIComponent(next);
+        const audio = new Audio(url);
+        audio.preload = "auto";
+        audio.onended = () => playNext();
+        audio.onerror = () => {
+          if (failed) return;
+          failed = true;
+          audioRef.current = null;
+          onFail();
+        };
+        audioRef.current = audio;
+        audio.play().catch(() => {
+          if (failed) return;
+          failed = true;
+          audioRef.current = null;
+          onFail();
+        });
+      };
+      playNext();
+    },
+    [],
+  );
+
+  const speak = useCallback(
+    (text: string) => {
+      const clean = (text || "").trim();
+      if (!clean) return;
+      cancelAll();
+      cancelledRef.current = false;
+      setSpeaking(true);
+
+      // Read the answer in ITS OWN language, not the dashboard's: a Bangla
+      // answer is spoken with a Bangla voice even on an English UI, and English
+      // answers stay English on a Bangla UI.
+      const lang = detectSpeechLang(clean, langRef.current);
+      const tl = lang.toLowerCase().startsWith("bn") ? "bn" : "en";
+
+      if (!("speechSynthesis" in window)) {
+        speakNetwork(clean, tl, () => setSpeaking(false));
+        return;
+      }
+
+      // Prefer a real native voice for this language (offline, instant). If the
+      // machine has none (very common for Bangla on Windows), fall back to
+      // network TTS so the answer is still spoken in the right language instead
+      // of being read aloud in English by the default voice.
+      ensureVoices().then((voices) => {
+        if (cancelledRef.current) return;
+        const voice = voiceFromList(voices, lang);
+        if (voice) {
+          speakNative(clean, lang);
+        } else {
+          speakNetwork(clean, tl, () => speakNative(clean, lang));
+        }
+      });
+    },
+    [cancelAll, speakNative, speakNetwork],
+  );
+
+  // Warm the voice cache on mount so the first answer already has the right
+  // (Bangla) voice available.
+  useEffect(() => {
+    if ("speechSynthesis" in window) void ensureVoices();
   }, []);
 
   // Cancel speech on unmount so it doesn't keep reading after navigating away.
   useEffect(() => {
     return () => {
-      if ("speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          /* ignore */
-        }
-      }
+      cancelAll();
     };
-  }, []);
+  }, [cancelAll]);
 
   return { supported: speechOutputSupported(), speaking, speak, stop };
 }
