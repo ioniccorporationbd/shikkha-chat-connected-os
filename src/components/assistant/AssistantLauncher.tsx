@@ -46,7 +46,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -797,6 +797,7 @@ export default function AssistantLauncher() {
               <div className="mb-1.5 flex flex-wrap items-end gap-3 px-1">
                 <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} variant="launcher" />
                 <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />
+                <VoiceOptionsClose copy={copy} onClose={() => setShowVoiceOptions(false)} variant="launcher" />
               </div>
             ) : null}
             <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${speechInput.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>

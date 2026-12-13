@@ -49,6 +49,7 @@ export interface ClientAssistantCopy {
   micLangAuto: string;
   micLangEn: string;
   micLangBn: string;
+  voiceOptionsClose: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -99,6 +100,7 @@ const BN: ClientAssistantCopy = {
   micLangAuto: "অটো",
   micLangEn: "English",
   micLangBn: "বাংলা",
+  voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
 };
 
 const EN: ClientAssistantCopy = {
@@ -149,6 +151,7 @@ const EN: ClientAssistantCopy = {
   micLangAuto: "Auto",
   micLangEn: "English",
   micLangBn: "বাংলা",
+  voiceOptionsClose: "Close voice options",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -214,6 +217,7 @@ const STAFF_BN: StaffAssistantCopy = {
   micLangAuto: "অটো",
   micLangEn: "English",
   micLangBn: "বাংলা",
+  voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -266,6 +270,7 @@ const STAFF_EN: StaffAssistantCopy = {
   micLangAuto: "Auto",
   micLangEn: "English",
   micLangBn: "বাংলা",
+  voiceOptionsClose: "Close voice options",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {

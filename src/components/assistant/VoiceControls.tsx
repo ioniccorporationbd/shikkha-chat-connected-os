@@ -8,7 +8,7 @@
  * All logic lives in `@/lib/assistant/voice` (Web Speech API); these pieces are
  * presentational and themed per surface via the `variant` prop.
  */
-import { FiMic, FiSquare, FiVolume2 } from "react-icons/fi";
+import { FiMic, FiSquare, FiVolume2, FiX } from "react-icons/fi";
 
 import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
@@ -37,8 +37,8 @@ function labelClass(variant: Variant): string {
 
 function selectClass(variant: Variant): string {
   return variant === "launcher"
-    ? "rounded-lg border border-[#d1d7db] bg-white px-2 py-1 text-[11px] font-medium text-[#111b21] outline-none focus:border-[#075E54]"
-    : "rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1 text-[11px] font-medium text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)] outline-none focus:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]";
+    ? "cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[#111b21] outline-none"
+    : "cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)] outline-none";
 }
 
 /**
@@ -112,6 +112,36 @@ export function AnswerModePicker({
         ))}
       </select>
     </label>
+  );
+}
+
+/**
+ * Small × button that dismisses (hides) the two voice-option drop-downs again.
+ * Sits to the right of the মাইকের ভাষা / উত্তর কীভাবে চান? fields.
+ */
+export function VoiceOptionsClose({
+  copy,
+  onClose,
+  variant = "dashboard",
+}: {
+  copy: ClientAssistantCopy;
+  onClose: () => void;
+  variant?: Variant;
+}) {
+  const color =
+    variant === "launcher"
+      ? "text-[#667781] hover:bg-[#f0f2f5] hover:text-[#111b21]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)] hover:text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)]";
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      title={copy.voiceOptionsClose}
+      aria-label={copy.voiceOptionsClose}
+      className={`mb-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${color}`}
+    >
+      <FiX size={14} aria-hidden />
+    </button>
   );
 }
 
