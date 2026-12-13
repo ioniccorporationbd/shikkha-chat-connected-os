@@ -45,6 +45,15 @@ import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { AnswerModePicker, MicButton, SpeakButton } from "@/components/assistant/VoiceControls";
+import {
+  loadAnswerMode,
+  saveAnswerMode,
+  wantsSpokenAnswer,
+  useSpeechInput,
+  useSpeechOutput,
+  type AnswerMode,
+} from "@/lib/assistant/voice";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
 const CLIENT_CHAT_API = "/api/assistant/chat";
@@ -228,6 +237,30 @@ export default function AssistantLauncher() {
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
 
+  // ── Voice (launcher surface) ───────────────────────────────────────────
+  const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
+  const speechOutput = useSpeechOutput(language);
+  const speechInput = useSpeechInput({
+    language,
+    onFinal: (text) => {
+      setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
+      inputRef.current?.focus();
+    },
+    onError: (message) => {
+      if (message === "not-allowed" || message === "service-not-allowed") {
+        setAttachError(copy.voiceError);
+      }
+    },
+  });
+  useEffect(() => {
+    setAnswerMode(loadAnswerMode());
+  }, []);
+  const changeAnswerMode = (mode: AnswerMode) => {
+    setAnswerMode(mode);
+    saveAnswerMode(mode);
+    if (mode === "text") speechOutput.stop();
+  };
+
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport,
     onError: (chatError: Error) => {
@@ -353,6 +386,19 @@ export default function AssistantLauncher() {
     if (!node) return;
     node.scrollTop = node.scrollHeight;
   }, [lastSignature, open, busy]);
+
+  // Speak each completed answer once when voice/both is selected.
+  const spokenAnswers = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (chatStatus !== "ready" || !wantsSpokenAnswer(answerMode)) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (spokenAnswers.current.has(last.id)) return;
+    const text = textOf(last);
+    if (!text) return;
+    spokenAnswers.current.add(last.id);
+    speechOutput.speak(text);
+  }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Focus the composer when the panel opens.
   useEffect(() => {
@@ -628,6 +674,11 @@ export default function AssistantLauncher() {
                         </div>
                       ) : null}
                       {text}
+                      {!isUser && text ? (
+                        <div className="mt-1">
+                          <SpeakButton text={text} output={speechOutput} copy={copy} variant="launcher" />
+                        </div>
+                      ) : null}
                       {message.id === LOGIN_MESSAGE_ID && !isUser ? (
                         <div className="mt-2">
                           <a
@@ -705,7 +756,11 @@ export default function AssistantLauncher() {
               submit(draft);
             }}
           >
-            <div className="flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm">
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+              <span className="text-[10.5px] font-medium text-[#667781]">{copy.answerModeLabel}</span>
+              <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />
+            </div>
+            <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${speechInput.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
@@ -727,6 +782,7 @@ export default function AssistantLauncher() {
                   event.target.value = "";
                 }}
               />
+              <MicButton state={speechInput} copy={copy} disabled={disabled || busy} variant="launcher" />
               <textarea
                 ref={inputRef}
                 value={draft}
@@ -739,7 +795,7 @@ export default function AssistantLauncher() {
                 }}
                 rows={1}
                 disabled={disabled}
-                placeholder={copy.placeholder}
+                placeholder={speechInput.listening && speechInput.interim ? speechInput.interim : copy.placeholder}
                 aria-label={copy.placeholder}
                 data-no-translate
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"

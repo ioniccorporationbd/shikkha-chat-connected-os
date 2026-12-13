@@ -21,6 +21,16 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { AnswerModePicker, MicButton, SpeakButton } from "@/components/assistant/VoiceControls";
+import {
+  loadAnswerMode,
+  saveAnswerMode,
+  wantsSpokenAnswer,
+  useSpeechInput,
+  useSpeechOutput,
+  type AnswerMode,
+  type SpeechOutputState,
+} from "@/lib/assistant/voice";
 
 type AssistantStatus = {
   configured: boolean;
@@ -71,7 +81,7 @@ function FilePartChip({ file }: { file: FileUIPart }) {
   );
 }
 
-function Bubble({ role, text, files, copy }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy }) {
+function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState }) {
   const isUser = role === "user";
   return (
     <div className={`flex w-full gap-2.5 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
@@ -106,6 +116,11 @@ function Bubble({ role, text, files, copy }: { role: "user" | "assistant"; text:
             {text}
           </div>
         ) : null}
+        {!isUser && text && speakOutput ? (
+          <div className={isUser ? "text-right" : "text-left"}>
+            <SpeakButton text={text} output={speakOutput} copy={copy} />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -123,6 +138,34 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ── Voice ────────────────────────────────────────────────────────────
+  // Answer mode (text / voice / both) persists per browser; voice input turns
+  // speech into the draft, and completed answers are read aloud when the mode
+  // asks for voice. All local — no server/API-key/auth involvement.
+  const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
+  const speechOutput = useSpeechOutput(language);
+  const speechInput = useSpeechInput({
+    language,
+    onFinal: (text) => {
+      setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
+      // Enter-to-send users expect to send right after speaking.
+      inputRef.current?.focus();
+    },
+    onError: (message) => {
+      if (message === "not-allowed" || message === "service-not-allowed") {
+        setAttachError(copy.voiceError);
+      }
+    },
+  });
+  useEffect(() => {
+    setAnswerMode(loadAnswerMode());
+  }, []);
+  const changeAnswerMode = (mode: AnswerMode) => {
+    setAnswerMode(mode);
+    saveAnswerMode(mode);
+    if (mode === "text") speechOutput.stop();
+  };
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/assistant/chat" }),
@@ -214,6 +257,20 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     if (!node) return;
     node.scrollTop = node.scrollHeight;
   }, [lastSignature]);
+
+  // Speak each completed assistant answer exactly once — only when the user
+  // chose voice or both. Keyed by message id so re-renders don't re-read it.
+  const spokenAnswers = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (chatStatus !== "ready" || !wantsSpokenAnswer(answerMode)) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (spokenAnswers.current.has(last.id)) return;
+    const text = textOf(last);
+    if (!text) return;
+    spokenAnswers.current.add(last.id);
+    speechOutput.speak(text);
+  }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
@@ -355,6 +412,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
                   text={text}
                   files={files}
                   copy={copy}
+                  speakOutput={speechOutput}
                 />
               );
             })
@@ -404,14 +462,21 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         ) : null}
         {attachError ? <p className="mt-1 px-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
 
+        <div className="mt-3 flex items-center justify-between gap-2 px-1">
+          <span className="text-[10.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]">
+            {copy.answerModeLabel}
+          </span>
+          <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} />
+        </div>
+
         <form
-          className="mt-3"
+          className="mt-2"
           onSubmit={(event) => {
             event.preventDefault();
             void submit(draft);
           }}
         >
-          <div className="flex items-end gap-1.5 rounded-[26px] border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
+          <div className={`flex items-end gap-1.5 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition ${speechInput.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]"}`}>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
@@ -433,6 +498,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
                 event.target.value = "";
               }}
             />
+            <MicButton state={speechInput} copy={copy} disabled={disabled || busy} />
             <textarea
               ref={inputRef}
               value={draft}
@@ -445,7 +511,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               }}
               rows={1}
               disabled={disabled}
-              placeholder={copy.placeholder}
+              placeholder={speechInput.listening && speechInput.interim ? speechInput.interim : copy.placeholder}
               aria-label={copy.placeholder}
               data-no-translate
               className="ai-composer-textarea max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
