@@ -244,7 +244,10 @@ export default function AssistantLauncher() {
 
   // ── Voice (launcher surface) ───────────────────────────────────────────
   const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
-  const [micLang, setMicLang] = useState<MicLang>("auto");
+  const [micLang, setMicLang] = useState<MicLang>("bn");
+  // The two voice option drop-downs stay hidden until the user taps the mic
+  // icon, keeping the composer clean for text-only use.
+  const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
@@ -790,14 +793,12 @@ export default function AssistantLauncher() {
               submit(draft);
             }}
           >
-            <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
-              <span className="text-[10.5px] font-medium text-[#667781]">{copy.micLangLabel}</span>
-              <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} variant="launcher" />
-            </div>
-            <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
-              <span className="text-[10.5px] font-medium text-[#667781]">{copy.answerModeLabel}</span>
-              <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />
-            </div>
+            {showVoiceOptions ? (
+              <div className="mb-1.5 flex flex-wrap items-end gap-3 px-1">
+                <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} variant="launcher" />
+                <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />
+              </div>
+            ) : null}
             <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${speechInput.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
@@ -820,7 +821,13 @@ export default function AssistantLauncher() {
                   event.target.value = "";
                 }}
               />
-              <MicButton state={speechInput} copy={copy} disabled={disabled || busy} variant="launcher" />
+              <MicButton
+                state={speechInput}
+                copy={copy}
+                disabled={disabled || busy}
+                variant="launcher"
+                onActivate={() => setShowVoiceOptions(true)}
+              />
               <textarea
                 ref={inputRef}
                 value={draft}

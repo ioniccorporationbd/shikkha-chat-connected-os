@@ -150,7 +150,10 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
 
   // ── Voice (see ClientAssistantView for the shared rationale) ───────────
   const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
-  const [micLang, setMicLang] = useState<MicLang>("auto");
+  const [micLang, setMicLang] = useState<MicLang>("bn");
+  // The two voice option drop-downs stay hidden until the user taps the mic
+  // icon, keeping the composer clean for text-only use.
+  const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
@@ -492,19 +495,12 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
         ) : null}
         {attachError ? <p className="mt-1 px-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
 
-        <div className="mt-3 flex items-center justify-between gap-2 px-1">
-          <span className="text-[10.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]">
-            {copy.micLangLabel}
-          </span>
-          <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} />
-        </div>
-
-        <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <span className="text-[10.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]">
-            {copy.answerModeLabel}
-          </span>
-          <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} />
-        </div>
+        {showVoiceOptions ? (
+          <div className="mt-3 flex flex-wrap items-end gap-3 px-1">
+            <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} />
+            <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} />
+          </div>
+        ) : null}
 
         <form
           className="mt-2"
@@ -535,7 +531,12 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
                 event.target.value = "";
               }}
             />
-            <MicButton state={speechInput} copy={copy} disabled={disabled || busy} />
+            <MicButton
+              state={speechInput}
+              copy={copy}
+              disabled={disabled || busy}
+              onActivate={() => setShowVoiceOptions(true)}
+            />
             <textarea
               ref={inputRef}
               value={draft}

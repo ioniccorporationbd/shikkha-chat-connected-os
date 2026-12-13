@@ -66,14 +66,15 @@ export type MicLang = "auto" | "en" | "bn";
 const MIC_LANG_KEY = "shikkha.assistant.micLang";
 
 export function loadMicLang(): MicLang {
-  if (typeof window === "undefined") return "auto";
+  // Bangla is the default; only Bangla and English are offered in the UI.
+  if (typeof window === "undefined") return "bn";
   try {
     const raw = window.localStorage.getItem(MIC_LANG_KEY);
-    if (raw === "auto" || raw === "en" || raw === "bn") return raw;
+    if (raw === "en" || raw === "bn") return raw;
   } catch {
     /* storage blocked — fall through */
   }
-  return "auto";
+  return "bn";
 }
 
 export function saveMicLang(mode: MicLang) {
@@ -250,6 +251,14 @@ export function useSpeechInput({
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [error, setError] = useState("");
+  // Speech support can only be detected in the browser. Compute it AFTER mount
+  // (not during render) so the server HTML and the first client render agree —
+  // otherwise hydration keeps the server's disabled branch and the mic stays
+  // dead even in a real Chrome/Edge.
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    setSupported(getRecognitionCtor() != null);
+  }, []);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onFinalRef = useRef(onFinal);
@@ -365,7 +374,7 @@ export function useSpeechInput({
     };
   }, []);
 
-  return { supported: getRecognitionCtor() != null, listening, interim, error, start, stop, toggle };
+  return { supported, listening, interim, error, start, stop, toggle };
 }
 
 /* ------------------------------------------------------------------ */

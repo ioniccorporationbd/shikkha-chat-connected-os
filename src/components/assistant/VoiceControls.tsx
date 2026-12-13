@@ -2,8 +2,8 @@
 
 /**
  * Voice UI for the AI Assistant panels — the "how do you want the answer?"
- * picker (text / voice / both), the microphone button (voice input), and a
- * small replay-speaker button on each answer bubble.
+ * picker (text / voice / both), the microphone language picker, the microphone
+ * button (voice input), and a small replay-speaker button on each answer bubble.
  *
  * All logic lives in `@/lib/assistant/voice` (Web Speech API); these pieces are
  * presentational and themed per surface via the `variant` prop.
@@ -17,7 +17,8 @@ type Variant = "dashboard" | "launcher";
 
 const MODE_ORDER: AnswerMode[] = ["text", "voice", "both"];
 
-const MIC_LANG_ORDER: MicLang[] = ["auto", "en", "bn"];
+// Only Bangla and English are offered; Bangla is the default (see loadMicLang).
+const MIC_LANG_ORDER: MicLang[] = ["bn", "en"];
 
 function modeLabels(copy: ClientAssistantCopy): Record<AnswerMode, string> {
   return { text: copy.answerModeText, voice: copy.answerModeVoice, both: copy.answerModeBoth };
@@ -27,11 +28,23 @@ function micLangLabels(copy: ClientAssistantCopy): Record<MicLang, string> {
   return { auto: copy.micLangAuto, en: copy.micLangEn, bn: copy.micLangBn };
 }
 
+/** Shared label + drop-down styling for the two voice option selectors. */
+function labelClass(variant: Variant): string {
+  return variant === "launcher"
+    ? "text-[10px] font-medium text-[#667781]"
+    : "text-[10px] font-medium text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]";
+}
+
+function selectClass(variant: Variant): string {
+  return variant === "launcher"
+    ? "rounded-lg border border-[#d1d7db] bg-white px-2 py-1 text-[11px] font-medium text-[#111b21] outline-none focus:border-[#075E54]"
+    : "rounded-lg border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1 text-[11px] font-medium text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)] outline-none focus:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]";
+}
+
 /**
- * Language the microphone listens in. The browser can't detect the spoken
- * language itself, so this lets dictation land in the right script: "অটো"
- * follows the conversation, while English / বাংলা force it. Persisted by the
- * parent via `onChange`.
+ * Language the microphone listens in, as a native drop-down (বাংলা default /
+ * English). The browser can't detect the spoken language itself, so this lets
+ * dictation land in the right script. Persisted by the parent via `onChange`.
  */
 export function MicLangPicker({
   mode,
@@ -45,45 +58,31 @@ export function MicLangPicker({
   variant?: Variant;
 }) {
   const labels = micLangLabels(copy);
-  const active =
-    variant === "launcher"
-      ? "bg-[#075E54] text-white shadow-sm"
-      : "bg-[var(--color-primary)] text-white shadow-sm";
-  const idle =
-    variant === "launcher"
-      ? "text-[#54656f] hover:bg-[#f0f2f5]"
-      : "text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]";
-  const ring =
-    variant === "launcher" ? "bg-[#f0f2f5]" : "bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))]";
-
+  const value: MicLang = mode === "en" ? "en" : "bn";
   return (
-    <div
-      role="radiogroup"
-      aria-label={copy.micLangLabel}
-      title={copy.micLangLabel}
-      className={`inline-flex items-center gap-0.5 rounded-full p-0.5 ${ring}`}
-    >
-      {MIC_LANG_ORDER.map((option) => {
-        const selected = mode === option;
-        return (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(option)}
-            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition ${
-              selected ? active : idle
-            }`}
-          >
+    <label className="inline-flex flex-col gap-0.5">
+      <span className={labelClass(variant)}>{copy.micLangLabel}</span>
+      <select
+        aria-label={copy.micLangLabel}
+        title={copy.micLangLabel}
+        value={value}
+        onChange={(event) => onChange(event.target.value as MicLang)}
+        className={selectClass(variant)}
+      >
+        {MIC_LANG_ORDER.map((option) => (
+          <option key={option} value={option}>
             {labels[option]}
-          </button>
-        );
-      })}
-    </div>
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
+/**
+ * How the user wants the answer delivered (text / voice / text & voice) as a
+ * native drop-down. Persisted by the parent via `onChange`.
+ */
 export function AnswerModePicker({
   mode,
   onChange,
@@ -96,42 +95,23 @@ export function AnswerModePicker({
   variant?: Variant;
 }) {
   const labels = modeLabels(copy);
-  const active =
-    variant === "launcher"
-      ? "bg-[#075E54] text-white shadow-sm"
-      : "bg-[var(--color-primary)] text-white shadow-sm";
-  const idle =
-    variant === "launcher"
-      ? "text-[#54656f] hover:bg-[#f0f2f5]"
-      : "text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]";
-  const ring =
-    variant === "launcher" ? "bg-[#f0f2f5]" : "bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))]";
-
   return (
-    <div
-      role="radiogroup"
-      aria-label={copy.answerModeLabel}
-      title={copy.answerModeLabel}
-      className={`inline-flex items-center gap-0.5 rounded-full p-0.5 ${ring}`}
-    >
-      {MODE_ORDER.map((option) => {
-        const selected = mode === option;
-        return (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(option)}
-            className={`rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition ${
-              selected ? active : idle
-            }`}
-          >
+    <label className="inline-flex flex-col gap-0.5">
+      <span className={labelClass(variant)}>{copy.answerModeLabel}</span>
+      <select
+        aria-label={copy.answerModeLabel}
+        title={copy.answerModeLabel}
+        value={mode}
+        onChange={(event) => onChange(event.target.value as AnswerMode)}
+        className={selectClass(variant)}
+      >
+        {MODE_ORDER.map((option) => (
+          <option key={option} value={option}>
             {labels[option]}
-          </button>
-        );
-      })}
-    </div>
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -140,11 +120,13 @@ export function MicButton({
   copy,
   disabled,
   variant = "dashboard",
+  onActivate,
 }: {
   state: SpeechInputState;
   copy: ClientAssistantCopy;
   disabled?: boolean;
   variant?: Variant;
+  onActivate?: () => void;
 }) {
   const base =
     variant === "launcher"
@@ -173,7 +155,10 @@ export function MicButton({
   return (
     <button
       type="button"
-      onClick={() => state.toggle()}
+      onClick={() => {
+        onActivate?.();
+        state.toggle();
+      }}
       disabled={disabled}
       title={listening ? copy.voiceListening : copy.voiceAsk}
       aria-label={listening ? copy.voiceListening : copy.voiceAsk}
