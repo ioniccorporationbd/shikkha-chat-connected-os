@@ -23,7 +23,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { staffAssistantCopyFor as clientAssistantCopyFor, type StaffAssistantCopy as ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -133,11 +133,6 @@ function Bubble({ role, text, files, copy, speakOutput, answerMode }: { role: "u
             }`}
           >
             {shown}
-          </div>
-        ) : null}
-        {!isUser && shown && speakOutput && !voiceCard ? (
-          <div className={isUser ? "text-right" : "text-left"}>
-            <SpeakButton text={shown} output={speakOutput} copy={copy} />
           </div>
         ) : null}
       </div>

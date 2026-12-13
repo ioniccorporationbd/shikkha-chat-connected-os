@@ -46,7 +46,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -722,11 +722,6 @@ export default function AssistantLauncher() {
                         </div>
                       ) : null}
                       {shown}
-                      {!isUser && shown ? (
-                        <div className="mt-1">
-                          <SpeakButton text={shown} output={speechOutput} copy={copy} variant="launcher" />
-                        </div>
-                      ) : null}
                       {message.id === LOGIN_MESSAGE_ID && !isUser ? (
                         <div className="mt-2">
                           <a
