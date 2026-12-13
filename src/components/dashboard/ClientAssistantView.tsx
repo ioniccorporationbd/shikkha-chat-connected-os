@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import Image from "next/image";
-import { FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
+import { FiFile, FiImage, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
@@ -121,10 +121,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [attachError, setAttachError] = useState("");
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/assistant/chat" }),
@@ -253,7 +251,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     }
     setAttachments(next);
     setAttachError(error);
-    setAttachMenuOpen(false);
   }
 
   function removeAttachment(index: number) {
@@ -415,69 +412,27 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           }}
         >
           <div className="flex items-end gap-1.5 rounded-[26px] border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setAttachMenuOpen((open) => !open)}
-                disabled={disabled}
-                title={copy.attach}
-                aria-label={copy.attach}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_9%,transparent)] disabled:opacity-50"
-              >
-                <FiPlus size={18} />
-              </button>
-              {attachMenuOpen ? (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={copy.attach}
-                    onClick={() => setAttachMenuOpen(false)}
-                    className="fixed inset-0 z-10 cursor-default bg-transparent"
-                  />
-                  <div className="absolute bottom-[46px] left-0 z-20 w-60 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] bg-[var(--color-white)] p-1.5 shadow-lg">
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
-                    >
-                      <FiImage size={15} /> {copy.attachPhotos}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_82%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
-                    >
-                      <FiFile size={15} /> {copy.attachFiles}
-                      <span className="ml-auto text-[10.5px] font-normal text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]">
-                        {copy.uploadFromComputer}
-                      </span>
-                    </button>
-                  </div>
-                </>
-              ) : null}
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(event) => {
-                  addFiles(event.target.files);
-                  event.target.value = "";
-                }}
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={(event) => {
-                  addFiles(event.target.files);
-                  event.target.value = "";
-                }}
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              disabled={disabled}
+              title={copy.attachPhotos}
+              aria-label={copy.attachPhotos}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_9%,transparent)] disabled:opacity-50"
+            >
+              <FiImage size={18} />
+            </button>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(event.target.files);
+                event.target.value = "";
+              }}
+            />
             <textarea
               ref={inputRef}
               value={draft}

@@ -35,7 +35,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+import { FiFile, FiImage, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -225,10 +225,8 @@ export default function AssistantLauncher() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport,
@@ -378,7 +376,6 @@ export default function AssistantLauncher() {
     }
     setAttachments(next);
     setAttachError(error);
-    setAttachMenuOpen(false);
   }
 
   function removeAttachment(index: number) {
@@ -709,67 +706,27 @@ export default function AssistantLauncher() {
             }}
           >
             <div className="flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm">
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAttachMenuOpen((open) => !open)}
-                  disabled={disabled}
-                  title={copy.attach}
-                  aria-label={copy.attach}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
-                >
-                  <FiPlus size={18} />
-                </button>
-                {attachMenuOpen ? (
-                  <>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      aria-label={copy.attach}
-                      onClick={() => setAttachMenuOpen(false)}
-                      className="fixed inset-0 z-10 cursor-default bg-transparent"
-                    />
-                    <div className="absolute bottom-[52px] left-0 z-20 w-60 overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                      >
-                        <FiImage size={15} /> {copy.attachPhotos}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                      >
-                        <FiFile size={15} /> {copy.attachFiles}
-                        <span className="ml-auto text-[10.5px] font-normal text-[#667781]">{copy.uploadFromComputer}</span>
-                      </button>
-                    </div>
-                  </>
-                ) : null}
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    addFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    addFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={disabled}
+                title={copy.attachPhotos}
+                aria-label={copy.attachPhotos}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
+              >
+                <FiImage size={18} />
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
               <textarea
                 ref={inputRef}
                 value={draft}
