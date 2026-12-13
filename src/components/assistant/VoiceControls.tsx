@@ -122,25 +122,21 @@ export function AnswerModePicker({
 export function VoiceOptionsClose({
   copy,
   onClose,
-  variant = "dashboard",
 }: {
   copy: ClientAssistantCopy;
   onClose: () => void;
   variant?: Variant;
 }) {
-  const color =
-    variant === "launcher"
-      ? "text-[#667781] hover:bg-[#f0f2f5] hover:text-[#111b21]"
-      : "text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)] hover:text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)]";
+  const color = "text-[#dc2626] hover:bg-[#fee2e2] hover:text-[#b91c1c]";
   return (
     <button
       type="button"
       onClick={onClose}
       title={copy.voiceOptionsClose}
       aria-label={copy.voiceOptionsClose}
-      className={`mb-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${color}`}
+      className={`mb-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${color}`}
     >
-      <FiX size={14} aria-hidden />
+      <FiX size={20} aria-hidden />
     </button>
   );
 }
