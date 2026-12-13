@@ -384,7 +384,9 @@ export function useSpeechInput({
 export type SpeechOutputState = {
   supported: boolean;
   speaking: boolean;
-  speak: (text: string) => void;
+  /** id of the source currently being spoken (lets each card light up only its own player). */
+  activeId: string | null;
+  speak: (text: string, id?: string) => void;
   stop: () => void;
 };
 
@@ -463,11 +465,18 @@ function ensureVoices(timeoutMs = 2000): Promise<SpeechSynthesisVoice[]> {
 
 export function useSpeechOutput(language: string): SpeechOutputState {
   const [speaking, setSpeaking] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeIdRef = useRef<string | null>(null);
   const langRef = useRef(language);
   langRef.current = language;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const queueRef = useRef<string[]>([]);
   const cancelledRef = useRef(false);
+
+  const setId = useCallback((id: string | null) => {
+    activeIdRef.current = id;
+    setActiveId(id);
+  }, []);
 
   const cancelAll = useCallback(() => {
     cancelledRef.current = true;
@@ -493,7 +502,8 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   const stop = useCallback(() => {
     cancelAll();
     setSpeaking(false);
-  }, [cancelAll]);
+    setId(null);
+  }, [cancelAll, setId]);
 
   // Speak purely with the browser's speechSynthesis (offline). Used when a
   // native voice for the language exists, and as the last-resort fallback.
@@ -569,11 +579,12 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   );
 
   const speak = useCallback(
-    (text: string) => {
+    (text: string, id?: string) => {
       const clean = (text || "").trim();
       if (!clean) return;
       cancelAll();
       cancelledRef.current = false;
+      setId(id ?? null);
       setSpeaking(true);
 
       // Read the answer in ITS OWN language, not the dashboard's: a Bangla
@@ -601,7 +612,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         }
       });
     },
-    [cancelAll, speakNative, speakNetwork],
+    [cancelAll, setId, speakNative, speakNetwork],
   );
 
   // Warm the voice cache on mount so the first answer already has the right
@@ -617,5 +628,5 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     };
   }, [cancelAll]);
 
-  return { supported: speechOutputSupported(), speaking, speak, stop };
+  return { supported: speechOutputSupported(), speaking, activeId, speak, stop };
 }

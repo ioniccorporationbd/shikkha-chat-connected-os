@@ -88,7 +88,7 @@ function FilePartChip({ file }: { file: FileUIPart }) {
   );
 }
 
-function Bubble({ role, text, files, copy, speakOutput, answerMode }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState; answerMode: AnswerMode }) {
+function Bubble({ role, text, files, copy, speakOutput, answerMode, cardId }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState; answerMode: AnswerMode; cardId: string }) {
   const isUser = role === "user";
   // Assistant answers render as plain text; strip any markdown/HTML the model
   // leaked (e.g. **id**, <strong>, ## headings) so tags never show literally.
@@ -123,7 +123,7 @@ function Bubble({ role, text, files, copy, speakOutput, answerMode }: { role: "u
           </div>
         ) : null}
         {shown && voiceCard && speakOutput ? (
-          <VoiceReplyCard text={shown} output={speakOutput} copy={copy} variant="dashboard" showText={voiceCard.showText} />
+          <VoiceReplyCard text={shown} output={speakOutput} copy={copy} variant="dashboard" showText={voiceCard.showText} cardId={cardId} />
         ) : shown ? (
           <div
             className={`whitespace-pre-wrap rounded-2xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
@@ -307,7 +307,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     const text = textOf(last);
     if (!text) return;
     spokenAnswers.current.add(last.id);
-    speechOutput.speak(cleanAnswerText(text));
+    speechOutput.speak(cleanAnswerText(text), last.id);
   }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
@@ -452,6 +452,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
                   copy={copy}
                   speakOutput={speechOutput}
                   answerMode={answerMode}
+                  cardId={message.id}
                 />
               );
             })

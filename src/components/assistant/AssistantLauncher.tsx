@@ -432,7 +432,7 @@ export default function AssistantLauncher() {
     const text = textOf(last);
     if (!text) return;
     spokenAnswers.current.add(last.id);
-    speechOutput.speak(cleanAnswerText(text));
+    speechOutput.speak(cleanAnswerText(text), last.id);
   }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Focus the composer when the panel opens.
@@ -688,7 +688,7 @@ export default function AssistantLauncher() {
                       </span>
                     ) : null}
                     {voiceCard ? (
-                      <VoiceReplyCard text={shown} output={speechOutput} copy={copy} variant="launcher" showText={voiceCard.showText} />
+                      <VoiceReplyCard text={shown} output={speechOutput} copy={copy} variant="launcher" showText={voiceCard.showText} cardId={message.id} />
                     ) : (
                     <div
                       className="max-w-[82%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[13px] leading-relaxed text-[#111b21] shadow-sm"

@@ -8,7 +8,7 @@
  * All logic lives in `@/lib/assistant/voice` (Web Speech API); these pieces are
  * presentational and themed per surface via the `variant` prop.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { FiCheck, FiCopy, FiPlay, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX } from "react-icons/fi";
 
 import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
@@ -244,7 +244,8 @@ const WAVE_BARS = [
  * or "both"). Renders an optional text body plus a play/pause waveform player,
  * with Copy / Replay actions — matching the reference design. The actual audio
  * comes from the shared `SpeechOutputState`, so nothing new is downloaded; the
- * waveform is purely decorative.
+ * waveform is decorative but fills progress-style while THIS card is the one
+ * playing (tracked by `cardId` vs `output.activeId`).
  */
 export function VoiceReplyCard({
   text,
@@ -252,15 +253,46 @@ export function VoiceReplyCard({
   copy,
   variant = "dashboard",
   showText,
+  cardId,
 }: {
   text: string;
   output: SpeechOutputState;
   copy: ClientAssistantCopy;
   variant?: Variant;
   showText: boolean;
+  /** Unique id for this card; only the card whose id matches `output.activeId`
+   *  shows the "playing" state — so clicking one card never lights up others. */
+  cardId: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const speaking = output.speaking;
+  // Elapsed seconds while THIS card is the active speaker. It's only updated
+  // from inside the interval callback (never synchronously in the effect and
+  // never by reading a ref during render), keeping the React Compiler rules happy.
+  const [elapsed, setElapsed] = useState(0);
+
+  const isActive = output.speaking && output.activeId === cardId;
+
+  // Total read-time estimate (~2.6 words/sec, Bangla/English mixed). Purely
+  // for the "0:00 / 0:12" label — the real length isn't known up-front.
+  const total = Math.max(2, Math.round(text.trim().split(/\s+/).filter(Boolean).length / 2.6));
+
+  // Run a per-second clock only while this card is the active speaker. The
+  // start time is a closure local, so activation always restarts at 0:00 and the
+  // display is gated by `isActive` (stale values never show when idle).
+  useEffect(() => {
+    if (!isActive) return;
+    const start = Date.now();
+    const id = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - start) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isActive]);
+
+  const shownElapsed = isActive ? Math.min(total, elapsed) : 0;
+  const progress = total > 0 ? Math.min(1, shownElapsed / total) : 0;
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  const toggle = () => (isActive ? output.stop() : output.speak(text, cardId));
 
   const cardClass =
     variant === "launcher"
@@ -302,21 +334,31 @@ export function VoiceReplyCard({
       <div className="flex items-center gap-3 rounded-xl bg-black/[0.03] px-3 py-2.5">
         <button
           type="button"
-          onClick={() => (speaking ? output.stop() : output.speak(text))}
-          title={speaking ? copy.stopSpeaking : copy.speakAnswer}
-          aria-label={speaking ? copy.stopSpeaking : copy.speakAnswer}
+          onClick={toggle}
+          title={isActive ? copy.stopSpeaking : copy.speakAnswer}
+          aria-label={isActive ? copy.stopSpeaking : copy.speakAnswer}
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white shadow-sm transition hover:bg-[#be123c]"
         >
-          {speaking ? <FiSquare size={15} /> : <FiPlay size={16} className="ml-0.5" />}
+          {isActive ? <FiSquare size={15} /> : <FiPlay size={16} className="ml-0.5" />}
         </button>
-        <div className="flex h-8 flex-1 items-center justify-between gap-[2px]">
-          {WAVE_BARS.map((height, index) => (
-            <span
-              key={index}
-              className={`w-[2px] rounded-full transition-all ${speaking ? waveActive : waveIdle}`}
-              style={{ height: `${height}px` }}
-            />
-          ))}
+        <div className="flex flex-1 flex-col gap-1">
+          <div className="flex h-8 items-center justify-between gap-[2px]">
+            {WAVE_BARS.map((height, index) => {
+              // During playback, bars up to the progress point turn active.
+              const played = isActive && index / WAVE_BARS.length <= progress;
+              return (
+                <span
+                  key={index}
+                  className={`w-[2px] rounded-full transition-all duration-200 ${played ? waveActive : waveIdle}`}
+                  style={{ height: `${height}px`, opacity: isActive && !played ? 0.55 : 1 }}
+                />
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between text-[10px] tabular-nums leading-none text-[#9aa4ad]">
+            <span>{fmt(shownElapsed)}</span>
+            <span>{fmt(total)}</span>
+          </div>
         </div>
       </div>
 
@@ -331,7 +373,7 @@ export function VoiceReplyCard({
         </button>
         <button
           type="button"
-          onClick={() => output.speak(text)}
+          onClick={() => output.speak(text, cardId)}
           className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition ${actionClass}`}
         >
           <FiRotateCcw size={12} />
