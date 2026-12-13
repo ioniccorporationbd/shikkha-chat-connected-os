@@ -45,6 +45,10 @@ export interface ClientAssistantCopy {
   answerModeBoth: string;
   speakAnswer: string;
   stopSpeaking: string;
+  micLangLabel: string;
+  micLangAuto: string;
+  micLangEn: string;
+  micLangBn: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -91,6 +95,10 @@ const BN: ClientAssistantCopy = {
   answerModeBoth: "লেখা ও ভয়েস",
   speakAnswer: "উত্তর শুনুন",
   stopSpeaking: "পড়া থামান",
+  micLangLabel: "মাইকের ভাষা",
+  micLangAuto: "অটো",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
 };
 
 const EN: ClientAssistantCopy = {
@@ -137,6 +145,10 @@ const EN: ClientAssistantCopy = {
   answerModeBoth: "Text & voice",
   speakAnswer: "Listen to the answer",
   stopSpeaking: "Stop reading",
+  micLangLabel: "Microphone language",
+  micLangAuto: "Auto",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -198,6 +210,10 @@ const STAFF_BN: StaffAssistantCopy = {
   answerModeBoth: "লেখা ও ভয়েস",
   speakAnswer: "উত্তর শুনুন",
   stopSpeaking: "পড়া থামান",
+  micLangLabel: "মাইকের ভাষা",
+  micLangAuto: "অটো",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -246,6 +262,10 @@ const STAFF_EN: StaffAssistantCopy = {
   answerModeBoth: "Text & voice",
   speakAnswer: "Listen to the answer",
   stopSpeaking: "Stop reading",
+  micLangLabel: "Microphone language",
+  micLangAuto: "Auto",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {

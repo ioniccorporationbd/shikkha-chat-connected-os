@@ -46,14 +46,18 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, SpeakButton } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
+  loadMicLang,
+  saveMicLang,
+  resolveMicLang,
   wantsSpokenAnswer,
   useSpeechInput,
   useSpeechOutput,
   type AnswerMode,
+  type MicLang,
 } from "@/lib/assistant/voice";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
@@ -240,9 +244,19 @@ export default function AssistantLauncher() {
 
   // ── Voice (launcher surface) ───────────────────────────────────────────
   const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
+  const [micLang, setMicLang] = useState<MicLang>("auto");
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const lastUserTextRef = useRef("");
   const speechOutput = useSpeechOutput(language);
   const speechInput = useSpeechInput({
     language,
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
     onFinal: (text) => {
       setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
       inputRef.current?.focus();
@@ -255,11 +269,16 @@ export default function AssistantLauncher() {
   });
   useEffect(() => {
     setAnswerMode(loadAnswerMode());
+    setMicLang(loadMicLang());
   }, []);
   const changeAnswerMode = (mode: AnswerMode) => {
     setAnswerMode(mode);
     saveAnswerMode(mode);
     if (mode === "text") speechOutput.stop();
+  };
+  const changeMicLang = (mode: MicLang) => {
+    setMicLang(mode);
+    saveMicLang(mode);
   };
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
@@ -274,6 +293,17 @@ export default function AssistantLauncher() {
   });
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
+
+  // Track the last user message so "Auto" mic language follows the conversation.
+  useEffect(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === "user") {
+        lastUserTextRef.current = textOf(messages[i]);
+        return;
+      }
+    }
+    lastUserTextRef.current = "";
+  }, [messages]);
 
   // A records answer that replaced a failed model call is an incident worth
   // recording: the browser console gets it, and `reportClientError` forwards it
@@ -760,6 +790,10 @@ export default function AssistantLauncher() {
               submit(draft);
             }}
           >
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+              <span className="text-[10.5px] font-medium text-[#667781]">{copy.micLangLabel}</span>
+              <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} variant="launcher" />
+            </div>
             <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
               <span className="text-[10.5px] font-medium text-[#667781]">{copy.answerModeLabel}</span>
               <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />

@@ -50,6 +50,67 @@ export function speechLang(language: string): string {
   return language === "en" ? "en-US" : "bn-BD";
 }
 
+/* ------------------------------------------------------------------ */
+/* Voice-INPUT language                                                */
+/*                                                                     */
+/* The Web Speech API locks `recognition.lang` to ONE value per        */
+/* recognition session and cannot auto-detect which language is being   */
+/* spoken — so to make "speak English → English text / speak Bangla →   */
+/* Bangla text" work we resolve the recognizer language right before    */
+/* each mic session from the conversation, and let the user override it.*/
+/* ------------------------------------------------------------------ */
+
+/** Recognizer language choice for the microphone (voice input). */
+export type MicLang = "auto" | "en" | "bn";
+
+const MIC_LANG_KEY = "shikkha.assistant.micLang";
+
+export function loadMicLang(): MicLang {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const raw = window.localStorage.getItem(MIC_LANG_KEY);
+    if (raw === "auto" || raw === "en" || raw === "bn") return raw;
+  } catch {
+    /* storage blocked — fall through */
+  }
+  return "auto";
+}
+
+export function saveMicLang(mode: MicLang) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(MIC_LANG_KEY, mode);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Pick the recognition language for the NEXT mic session.
+ *
+ * - "en" / "bn" force the recognizer (deterministic override).
+ * - "auto" follows the language the user is already working in: the text
+ *   they've typed in the composer (if any), else the last thing they said,
+ *   else the dashboard language. This makes dictation land in the same
+ *   script the conversation is already using.
+ */
+export function resolveMicLang(
+  mode: MicLang,
+  opts: { draft?: string; lastMessage?: string; uiLanguage?: string } = {},
+): string {
+  if (mode === "en") return "en-US";
+  if (mode === "bn") return "bn-BD";
+
+  const uiLanguage = opts.uiLanguage ?? "bn";
+  const draft = (opts.draft ?? "").trim();
+  if (draft) return detectSpeechLang(draft, uiLanguage);
+
+  const last = (opts.lastMessage ?? "").trim();
+  if (last) return detectSpeechLang(last, uiLanguage);
+
+  return speechLang(uiLanguage);
+}
+
 /**
  * Pick the speech language from the TEXT itself, not the UI language. This is
  * what makes a Bangla answer actually spoken in Bangla even when the dashboard
@@ -175,11 +236,13 @@ export type SpeechInputState = {
  */
 export function useSpeechInput({
   language,
+  resolveLang,
   onFinal,
   onError,
   autoStopAfterFinal = false,
 }: {
   language: string;
+  resolveLang?: () => string;
   onFinal: (text: string) => void;
   onError?: (message: string) => void;
   autoStopAfterFinal?: boolean;
@@ -195,6 +258,8 @@ export function useSpeechInput({
   onErrorRef.current = onError;
   const langRef = useRef(language);
   langRef.current = language;
+  const resolveLangRef = useRef(resolveLang);
+  resolveLangRef.current = resolveLang;
 
   const stop = useCallback(() => {
     const rec = recognitionRef.current;
@@ -226,7 +291,7 @@ export function useSpeechInput({
     }
 
     const recognition = new Ctor();
-    recognition.lang = speechLang(langRef.current);
+    recognition.lang = resolveLangRef.current ? resolveLangRef.current() : speechLang(langRef.current);
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;

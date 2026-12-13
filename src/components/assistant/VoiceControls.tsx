@@ -10,15 +10,78 @@
  */
 import { FiMic, FiSquare, FiVolume2 } from "react-icons/fi";
 
-import type { AnswerMode, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
+import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
 
 type Variant = "dashboard" | "launcher";
 
 const MODE_ORDER: AnswerMode[] = ["text", "voice", "both"];
 
+const MIC_LANG_ORDER: MicLang[] = ["auto", "en", "bn"];
+
 function modeLabels(copy: ClientAssistantCopy): Record<AnswerMode, string> {
   return { text: copy.answerModeText, voice: copy.answerModeVoice, both: copy.answerModeBoth };
+}
+
+function micLangLabels(copy: ClientAssistantCopy): Record<MicLang, string> {
+  return { auto: copy.micLangAuto, en: copy.micLangEn, bn: copy.micLangBn };
+}
+
+/**
+ * Language the microphone listens in. The browser can't detect the spoken
+ * language itself, so this lets dictation land in the right script: "অটো"
+ * follows the conversation, while English / বাংলা force it. Persisted by the
+ * parent via `onChange`.
+ */
+export function MicLangPicker({
+  mode,
+  onChange,
+  copy,
+  variant = "dashboard",
+}: {
+  mode: MicLang;
+  onChange: (mode: MicLang) => void;
+  copy: ClientAssistantCopy;
+  variant?: Variant;
+}) {
+  const labels = micLangLabels(copy);
+  const active =
+    variant === "launcher"
+      ? "bg-[#075E54] text-white shadow-sm"
+      : "bg-[var(--color-primary)] text-white shadow-sm";
+  const idle =
+    variant === "launcher"
+      ? "text-[#54656f] hover:bg-[#f0f2f5]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]";
+  const ring =
+    variant === "launcher" ? "bg-[#f0f2f5]" : "bg-[color-mix(in_srgb,var(--color-secondary)_8%,var(--color-white))]";
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label={copy.micLangLabel}
+      title={copy.micLangLabel}
+      className={`inline-flex items-center gap-0.5 rounded-full p-0.5 ${ring}`}
+    >
+      {MIC_LANG_ORDER.map((option) => {
+        const selected = mode === option;
+        return (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(option)}
+            className={`rounded-full px-2 py-1 text-[10.5px] font-semibold transition ${
+              selected ? active : idle
+            }`}
+          >
+            {labels[option]}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function AnswerModePicker({
