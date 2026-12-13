@@ -247,6 +247,10 @@ try {
   assert(/ACC-PAY-/.test(transcript), "answer quotes a real payment entry id");
   assert(/SAL-ORD-/.test(transcript), "answer quotes a real proposal id");
   assert(/এআই অ্যাসিস্ট্যান্ট|ai assistant/i.test(transcript), "user bubble + assistant label present");
+  // Regression guard: the answer must render as clean plain text — no markdown
+  // bold markers or HTML emphasis leaking into the bubble.
+  assert(!/\*\*/.test(transcript), "answer has no ** markdown bold markers");
+  assert(!/<\/?strong>|<\/?b>/i.test(transcript), "answer has no <strong>/<b> HTML tags");
 
   await page.screenshot({ path: SHOT, fullPage: false });
   console.log(`  ✓ screenshot → ${SHOT}`);

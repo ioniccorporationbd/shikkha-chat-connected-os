@@ -35,7 +35,7 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiFile, FiImage, FiPlus, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+import { FiFile, FiImage, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -45,6 +45,21 @@ import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { cleanAnswerText } from "@/lib/assistant/format";
+import { AnswerModePicker, MicButton, MicLangPicker, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import {
+  loadAnswerMode,
+  saveAnswerMode,
+  loadMicLang,
+  saveMicLang,
+  resolveMicLang,
+  wantsSpokenAnswer,
+  wantsTextAnswer,
+  useSpeechInput,
+  useSpeechOutput,
+  type AnswerMode,
+  type MicLang,
+} from "@/lib/assistant/voice";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
 const CLIENT_CHAT_API = "/api/assistant/chat";
@@ -225,10 +240,50 @@ export default function AssistantLauncher() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [attachError, setAttachError] = useState("");
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+
+  // ── Voice (launcher surface) ───────────────────────────────────────────
+  const [answerMode, setAnswerMode] = useState<AnswerMode>("text");
+  const [micLang, setMicLang] = useState<MicLang>("bn");
+  // The two voice option drop-downs stay hidden until the user taps the mic
+  // icon, keeping the composer clean for text-only use.
+  const [showVoiceOptions, setShowVoiceOptions] = useState(false);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const lastUserTextRef = useRef("");
+  const speechOutput = useSpeechOutput(language);
+  const speechInput = useSpeechInput({
+    language,
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+    onFinal: (text) => {
+      setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
+      inputRef.current?.focus();
+    },
+    onError: (message) => {
+      if (message === "not-allowed" || message === "service-not-allowed") {
+        setAttachError(copy.voiceError);
+      }
+    },
+  });
+  useEffect(() => {
+    setAnswerMode(loadAnswerMode());
+    setMicLang(loadMicLang());
+  }, []);
+  const changeAnswerMode = (mode: AnswerMode) => {
+    setAnswerMode(mode);
+    saveAnswerMode(mode);
+    if (mode === "text") speechOutput.stop();
+  };
+  const changeMicLang = (mode: MicLang) => {
+    setMicLang(mode);
+    saveMicLang(mode);
+  };
 
   const { messages, sendMessage, setMessages, status: chatStatus, stop, error } = useChat({
     transport,
@@ -242,6 +297,17 @@ export default function AssistantLauncher() {
   });
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
+
+  // Track the last user message so "Auto" mic language follows the conversation.
+  useEffect(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === "user") {
+        lastUserTextRef.current = textOf(messages[i]);
+        return;
+      }
+    }
+    lastUserTextRef.current = "";
+  }, [messages]);
 
   // A records answer that replaced a failed model call is an incident worth
   // recording: the browser console gets it, and `reportClientError` forwards it
@@ -356,6 +422,19 @@ export default function AssistantLauncher() {
     node.scrollTop = node.scrollHeight;
   }, [lastSignature, open, busy]);
 
+  // Speak each completed answer once when voice/both is selected.
+  const spokenAnswers = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (chatStatus !== "ready" || !wantsSpokenAnswer(answerMode)) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (spokenAnswers.current.has(last.id)) return;
+    const text = textOf(last);
+    if (!text) return;
+    spokenAnswers.current.add(last.id);
+    speechOutput.speak(cleanAnswerText(text), last.id);
+  }, [messages, chatStatus, answerMode, speechOutput]);
+
   // Focus the composer when the panel opens.
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -378,7 +457,6 @@ export default function AssistantLauncher() {
     }
     setAttachments(next);
     setAttachError(error);
-    setAttachMenuOpen(false);
   }
 
   function removeAttachment(index: number) {
@@ -589,6 +667,16 @@ export default function AssistantLauncher() {
                 const files = attachmentPartsOf(message);
                 if (!text && files.length === 0) return null;
                 const isUser = message.role === "user";
+                // Assistant answers render as plain text; strip any markdown/HTML
+                // the model leaked so tags never show literally.
+                const shown = isUser ? text : cleanAnswerText(text);
+                // When "voice"/"both" is chosen (and the browser can speak), the
+                // assistant answer becomes a voice reply card instead of a text
+                // bubble. "both" keeps the text inside the card; "voice" hides it.
+                const voiceCard =
+                  !isUser && !!shown && speechOutput.supported && wantsSpokenAnswer(answerMode)
+                    ? { showText: wantsTextAnswer(answerMode) }
+                    : null;
                 return (
                   <div
                     key={message.id}
@@ -599,6 +687,9 @@ export default function AssistantLauncher() {
                         <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={48} height={48} className="h-6 w-6 object-cover" />
                       </span>
                     ) : null}
+                    {voiceCard ? (
+                      <VoiceReplyCard text={shown} output={speechOutput} copy={copy} variant="launcher" showText={voiceCard.showText} cardId={message.id} />
+                    ) : (
                     <div
                       className="max-w-[82%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[13px] leading-relaxed text-[#111b21] shadow-sm"
                       style={{
@@ -630,7 +721,7 @@ export default function AssistantLauncher() {
                           )}
                         </div>
                       ) : null}
-                      {text}
+                      {shown}
                       {message.id === LOGIN_MESSAGE_ID && !isUser ? (
                         <div className="mt-2">
                           <a
@@ -643,6 +734,7 @@ export default function AssistantLauncher() {
                         </div>
                       ) : null}
                     </div>
+                    )}
                   </div>
                 );
               })
@@ -708,68 +800,42 @@ export default function AssistantLauncher() {
               submit(draft);
             }}
           >
-            <div className="flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm">
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setAttachMenuOpen((open) => !open)}
-                  disabled={disabled}
-                  title={copy.attach}
-                  aria-label={copy.attach}
-                  className="flex h-9 w-9 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
-                >
-                  <FiPlus size={18} />
-                </button>
-                {attachMenuOpen ? (
-                  <>
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      aria-label={copy.attach}
-                      onClick={() => setAttachMenuOpen(false)}
-                      className="fixed inset-0 z-10 cursor-default bg-transparent"
-                    />
-                    <div className="absolute bottom-[52px] left-0 z-20 w-60 overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                      >
-                        <FiImage size={15} /> {copy.attachPhotos}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium text-[#173d34] transition hover:bg-[#f3fbf7]"
-                      >
-                        <FiFile size={15} /> {copy.attachFiles}
-                        <span className="ml-auto text-[10.5px] font-normal text-[#667781]">{copy.uploadFromComputer}</span>
-                      </button>
-                    </div>
-                  </>
-                ) : null}
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    addFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    addFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
+            {showVoiceOptions ? (
+              <div className="mb-1.5 flex flex-wrap items-end gap-3 px-1">
+                <MicLangPicker mode={micLang} onChange={changeMicLang} copy={copy} variant="launcher" />
+                <AnswerModePicker mode={answerMode} onChange={changeAnswerMode} copy={copy} variant="launcher" />
+                <VoiceOptionsClose copy={copy} onClose={() => setShowVoiceOptions(false)} variant="launcher" />
               </div>
+            ) : null}
+            <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${speechInput.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={disabled}
+                title={copy.attachPhotos}
+                aria-label={copy.attachPhotos}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
+              >
+                <FiImage size={18} />
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(event) => {
+                  addFiles(event.target.files);
+                  event.target.value = "";
+                }}
+              />
+              <MicButton
+                state={speechInput}
+                copy={copy}
+                disabled={disabled || busy}
+                variant="launcher"
+                onActivate={() => setShowVoiceOptions(true)}
+              />
               <textarea
                 ref={inputRef}
                 value={draft}
@@ -782,7 +848,7 @@ export default function AssistantLauncher() {
                 }}
                 rows={1}
                 disabled={disabled}
-                placeholder={copy.placeholder}
+                placeholder={speechInput.listening && speechInput.interim ? speechInput.interim : copy.placeholder}
                 aria-label={copy.placeholder}
                 data-no-translate
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"

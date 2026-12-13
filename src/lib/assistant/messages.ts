@@ -35,6 +35,24 @@ export interface ClientAssistantCopy {
   attachTooMany: string;
   attachTooBig: string;
   attachFailed: string;
+  voiceAsk: string;
+  voiceListening: string;
+  voiceUnsupported: string;
+  voiceError: string;
+  answerModeLabel: string;
+  answerModeText: string;
+  answerModeVoice: string;
+  answerModeBoth: string;
+  speakAnswer: string;
+  stopSpeaking: string;
+  copyAnswer: string;
+  replayAnswer: string;
+  copiedAnswer: string;
+  micLangLabel: string;
+  micLangAuto: string;
+  micLangEn: string;
+  micLangBn: string;
+  voiceOptionsClose: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -71,6 +89,24 @@ const BN: ClientAssistantCopy = {
   attachTooMany: "সর্বোচ্চ ৫টি ফাইল সংযুক্ত করা যায়।",
   attachTooBig: "ফাইলটি ১০ MB-এর কম হতে হবে।",
   attachFailed: "ফাইল সংযুক্ত করা যায়নি — আবার চেষ্টা করুন।",
+  voiceAsk: "ভয়েসে বলুন",
+  voiceListening: "শুনছি… বলুন",
+  voiceUnsupported: "এই ব্রাউজারে ভয়েস সমর্থিত নয়। Chrome বা Edge ব্যবহার করুন।",
+  voiceError: "ভয়েস শোনা যায়নি — আবার চেষ্টা করুন।",
+  answerModeLabel: "উত্তর কীভাবে চান?",
+  answerModeText: "লেখা",
+  answerModeVoice: "ভয়েস",
+  answerModeBoth: "লেখা ও ভয়েস",
+  speakAnswer: "উত্তর শুনুন",
+  stopSpeaking: "পড়া থামান",
+  copyAnswer: "কপি",
+  replayAnswer: "আবার শুনুন",
+  copiedAnswer: "কপি হয়েছে",
+  micLangLabel: "মাইকের ভাষা",
+  micLangAuto: "অটো",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
+  voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
 };
 
 const EN: ClientAssistantCopy = {
@@ -107,6 +143,24 @@ const EN: ClientAssistantCopy = {
   attachTooMany: "You can attach up to 5 files.",
   attachTooBig: "File must be under 10 MB.",
   attachFailed: "Could not attach the file — please try again.",
+  voiceAsk: "Speak",
+  voiceListening: "Listening… speak now",
+  voiceUnsupported: "Voice isn't supported in this browser. Use Chrome or Edge.",
+  voiceError: "Couldn't hear that — please try again.",
+  answerModeLabel: "How do you want the answer?",
+  answerModeText: "Text",
+  answerModeVoice: "Voice",
+  answerModeBoth: "Text & voice",
+  speakAnswer: "Listen to the answer",
+  stopSpeaking: "Stop reading",
+  copyAnswer: "Copy",
+  replayAnswer: "Replay",
+  copiedAnswer: "Copied",
+  micLangLabel: "Microphone language",
+  micLangAuto: "Auto",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
+  voiceOptionsClose: "Close voice options",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -158,6 +212,24 @@ const STAFF_BN: StaffAssistantCopy = {
   attachTooMany: "সর্বোচ্চ ৫টি ফাইল সংযুক্ত করা যায়।",
   attachTooBig: "ফাইলটি ১০ MB-এর কম হতে হবে।",
   attachFailed: "ফাইল সংযুক্ত করা যায়নি — আবার চেষ্টা করুন।",
+  voiceAsk: "ভয়েসে বলুন",
+  voiceListening: "শুনছি… বলুন",
+  voiceUnsupported: "এই ব্রাউজারে ভয়েস সমর্থিত নয়। Chrome বা Edge ব্যবহার করুন।",
+  voiceError: "ভয়েস শোনা যায়নি — আবার চেষ্টা করুন।",
+  answerModeLabel: "উত্তর কীভাবে চান?",
+  answerModeText: "লেখা",
+  answerModeVoice: "ভয়েস",
+  answerModeBoth: "লেখা ও ভয়েস",
+  speakAnswer: "উত্তর শুনুন",
+  stopSpeaking: "পড়া থামান",
+  copyAnswer: "কপি",
+  replayAnswer: "আবার শুনুন",
+  copiedAnswer: "কপি হয়েছে",
+  micLangLabel: "মাইকের ভাষা",
+  micLangAuto: "অটো",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
+  voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -196,6 +268,24 @@ const STAFF_EN: StaffAssistantCopy = {
   attachTooMany: "You can attach up to 5 files.",
   attachTooBig: "File must be under 10 MB.",
   attachFailed: "Could not attach the file — please try again.",
+  voiceAsk: "Speak",
+  voiceListening: "Listening… speak now",
+  voiceUnsupported: "Voice isn't supported in this browser. Use Chrome or Edge.",
+  voiceError: "Couldn't hear that — please try again.",
+  answerModeLabel: "How do you want the answer?",
+  answerModeText: "Text",
+  answerModeVoice: "Voice",
+  answerModeBoth: "Text & voice",
+  speakAnswer: "Listen to the answer",
+  stopSpeaking: "Stop reading",
+  copyAnswer: "Copy",
+  replayAnswer: "Replay",
+  copiedAnswer: "Copied",
+  micLangLabel: "Microphone language",
+  micLangAuto: "Auto",
+  micLangEn: "English",
+  micLangBn: "বাংলা",
+  voiceOptionsClose: "Close voice options",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {
