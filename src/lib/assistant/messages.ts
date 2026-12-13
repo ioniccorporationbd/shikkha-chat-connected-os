@@ -45,6 +45,9 @@ export interface ClientAssistantCopy {
   answerModeBoth: string;
   speakAnswer: string;
   stopSpeaking: string;
+  copyAnswer: string;
+  replayAnswer: string;
+  copiedAnswer: string;
   micLangLabel: string;
   micLangAuto: string;
   micLangEn: string;
@@ -96,6 +99,9 @@ const BN: ClientAssistantCopy = {
   answerModeBoth: "লেখা ও ভয়েস",
   speakAnswer: "উত্তর শুনুন",
   stopSpeaking: "পড়া থামান",
+  copyAnswer: "কপি",
+  replayAnswer: "আবার শুনুন",
+  copiedAnswer: "কপি হয়েছে",
   micLangLabel: "মাইকের ভাষা",
   micLangAuto: "অটো",
   micLangEn: "English",
@@ -147,6 +153,9 @@ const EN: ClientAssistantCopy = {
   answerModeBoth: "Text & voice",
   speakAnswer: "Listen to the answer",
   stopSpeaking: "Stop reading",
+  copyAnswer: "Copy",
+  replayAnswer: "Replay",
+  copiedAnswer: "Copied",
   micLangLabel: "Microphone language",
   micLangAuto: "Auto",
   micLangEn: "English",
@@ -213,6 +222,9 @@ const STAFF_BN: StaffAssistantCopy = {
   answerModeBoth: "লেখা ও ভয়েস",
   speakAnswer: "উত্তর শুনুন",
   stopSpeaking: "পড়া থামান",
+  copyAnswer: "কপি",
+  replayAnswer: "আবার শুনুন",
+  copiedAnswer: "কপি হয়েছে",
   micLangLabel: "মাইকের ভাষা",
   micLangAuto: "অটো",
   micLangEn: "English",
@@ -266,6 +278,9 @@ const STAFF_EN: StaffAssistantCopy = {
   answerModeBoth: "Text & voice",
   speakAnswer: "Listen to the answer",
   stopSpeaking: "Stop reading",
+  copyAnswer: "Copy",
+  replayAnswer: "Replay",
+  copiedAnswer: "Copied",
   micLangLabel: "Microphone language",
   micLangAuto: "Auto",
   micLangEn: "English",

@@ -22,7 +22,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -30,6 +30,7 @@ import {
   saveMicLang,
   resolveMicLang,
   wantsSpokenAnswer,
+  wantsTextAnswer,
   useSpeechInput,
   useSpeechOutput,
   type AnswerMode,
@@ -86,11 +87,18 @@ function FilePartChip({ file }: { file: FileUIPart }) {
   );
 }
 
-function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState }) {
+function Bubble({ role, text, files, copy, speakOutput, answerMode }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState; answerMode: AnswerMode }) {
   const isUser = role === "user";
   // Assistant answers render as plain text; strip any markdown/HTML the model
   // leaked (e.g. **id**, <strong>, ## headings) so tags never show literally.
   const shown = isUser ? text : cleanAnswerText(text);
+  // When "voice" or "both" is chosen (and the browser can speak), the assistant
+  // answer renders as a voice reply card instead of a plain text bubble. "both"
+  // keeps the text inside the card; "voice" hides the text and only plays audio.
+  const voiceCard =
+    !isUser && !!shown && !!speakOutput?.supported && wantsSpokenAnswer(answerMode)
+      ? { showText: wantsTextAnswer(answerMode) }
+      : null;
   return (
     <div className={`flex w-full gap-2.5 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
       <span
@@ -113,7 +121,9 @@ function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assi
             ))}
           </div>
         ) : null}
-        {shown ? (
+        {shown && voiceCard && speakOutput ? (
+          <VoiceReplyCard text={shown} output={speakOutput} copy={copy} variant="dashboard" showText={voiceCard.showText} />
+        ) : shown ? (
           <div
             className={`whitespace-pre-wrap rounded-2xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
               isUser
@@ -124,7 +134,7 @@ function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assi
             {shown}
           </div>
         ) : null}
-        {!isUser && shown && speakOutput ? (
+        {!isUser && shown && speakOutput && !voiceCard ? (
           <div className={isUser ? "text-right" : "text-left"}>
             <SpeakButton text={shown} output={speakOutput} copy={copy} />
           </div>
@@ -454,6 +464,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
                   files={files}
                   copy={copy}
                   speakOutput={speechOutput}
+                  answerMode={answerMode}
                 />
               );
             })

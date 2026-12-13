@@ -8,7 +8,8 @@
  * All logic lives in `@/lib/assistant/voice` (Web Speech API); these pieces are
  * presentational and themed per surface via the `variant` prop.
  */
-import { FiMic, FiSquare, FiVolume2, FiX } from "react-icons/fi";
+import { useState } from "react";
+import { FiCheck, FiCopy, FiPlay, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX } from "react-icons/fi";
 
 import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
@@ -228,5 +229,115 @@ export function SpeakButton({
       {speaking ? <FiSquare size={11} /> : <FiVolume2 size={13} />}
       <span>{speaking ? copy.stopSpeaking : copy.speakAnswer}</span>
     </button>
+  );
+}
+
+// Deterministic pseudo-waveform bars so the "voice reply" card looks alive
+// without any audio decoding. Heights are fixed (not random per render).
+const WAVE_BARS = [
+  6, 9, 14, 8, 12, 18, 10, 16, 22, 13, 9, 17, 11, 20, 14, 8, 15, 19, 12, 17,
+  9, 14, 21, 11, 16, 10, 18, 13, 8, 15, 12, 19, 11, 7,
+];
+
+/**
+ * The answer shown as a VOICE reply card (used when the customer picks "voice"
+ * or "both"). Renders an optional text body plus a play/pause waveform player,
+ * with Copy / Replay actions — matching the reference design. The actual audio
+ * comes from the shared `SpeechOutputState`, so nothing new is downloaded; the
+ * waveform is purely decorative.
+ */
+export function VoiceReplyCard({
+  text,
+  output,
+  copy,
+  variant = "dashboard",
+  showText,
+}: {
+  text: string;
+  output: SpeechOutputState;
+  copy: ClientAssistantCopy;
+  variant?: Variant;
+  showText: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const speaking = output.speaking;
+
+  const cardClass =
+    variant === "launcher"
+      ? "rounded-2xl border border-black/5 bg-white/95 shadow-sm"
+      : "rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))]";
+  const textClass =
+    variant === "launcher"
+      ? "text-[13px] leading-relaxed text-[#111b21]"
+      : "text-[13px] leading-relaxed text-[color-mix(in_srgb,var(--color-primary)_88%,transparent)]";
+  const headerClass =
+    variant === "launcher"
+      ? "text-[10px] font-semibold uppercase tracking-wide text-[#667781]"
+      : "text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_48%,transparent)]";
+  const waveIdle = "bg-[#f3b0bd]";
+  const waveActive = "bg-[#e11d48]";
+  const actionClass =
+    variant === "launcher"
+      ? "text-[#54656f] hover:bg-[#f0f2f5]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_62%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]";
+
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* clipboard blocked — ignore */
+    }
+  };
+
+  return (
+    <div className={`w-full max-w-[360px] px-3.5 py-3 ${cardClass}`}>
+      <div className={`mb-2 ${headerClass}`}>
+        {copy.assistant}
+        {showText ? " · TEXT + VOICE" : " · VOICE"}
+      </div>
+      {showText ? <p className={`mb-3 whitespace-pre-wrap ${textClass}`}>{text}</p> : null}
+
+      <div className="flex items-center gap-3 rounded-xl bg-black/[0.03] px-3 py-2.5">
+        <button
+          type="button"
+          onClick={() => (speaking ? output.stop() : output.speak(text))}
+          title={speaking ? copy.stopSpeaking : copy.speakAnswer}
+          aria-label={speaking ? copy.stopSpeaking : copy.speakAnswer}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white shadow-sm transition hover:bg-[#be123c]"
+        >
+          {speaking ? <FiSquare size={15} /> : <FiPlay size={16} className="ml-0.5" />}
+        </button>
+        <div className="flex h-8 flex-1 items-center justify-between gap-[2px]">
+          {WAVE_BARS.map((height, index) => (
+            <span
+              key={index}
+              className={`w-[2px] rounded-full transition-all ${speaking ? waveActive : waveIdle}`}
+              style={{ height: `${height}px` }}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-1 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={onCopy}
+          className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition ${actionClass}`}
+        >
+          {copied ? <FiCheck size={12} /> : <FiCopy size={12} />}
+          <span>{copied ? copy.copiedAnswer : copy.copyAnswer}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => output.speak(text)}
+          className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition ${actionClass}`}
+        >
+          <FiRotateCcw size={12} />
+          <span>{copy.replayAnswer}</span>
+        </button>
+      </div>
+    </div>
   );
 }

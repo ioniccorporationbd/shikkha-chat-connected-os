@@ -46,7 +46,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, SpeakButton, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -54,6 +54,7 @@ import {
   saveMicLang,
   resolveMicLang,
   wantsSpokenAnswer,
+  wantsTextAnswer,
   useSpeechInput,
   useSpeechOutput,
   type AnswerMode,
@@ -669,6 +670,13 @@ export default function AssistantLauncher() {
                 // Assistant answers render as plain text; strip any markdown/HTML
                 // the model leaked so tags never show literally.
                 const shown = isUser ? text : cleanAnswerText(text);
+                // When "voice"/"both" is chosen (and the browser can speak), the
+                // assistant answer becomes a voice reply card instead of a text
+                // bubble. "both" keeps the text inside the card; "voice" hides it.
+                const voiceCard =
+                  !isUser && !!shown && speechOutput.supported && wantsSpokenAnswer(answerMode)
+                    ? { showText: wantsTextAnswer(answerMode) }
+                    : null;
                 return (
                   <div
                     key={message.id}
@@ -679,6 +687,9 @@ export default function AssistantLauncher() {
                         <Image src="/icons/icon-192.png" alt="Shikkha Chat" width={48} height={48} className="h-6 w-6 object-cover" />
                       </span>
                     ) : null}
+                    {voiceCard ? (
+                      <VoiceReplyCard text={shown} output={speechOutput} copy={copy} variant="launcher" showText={voiceCard.showText} />
+                    ) : (
                     <div
                       className="max-w-[82%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-[13px] leading-relaxed text-[#111b21] shadow-sm"
                       style={{
@@ -728,6 +739,7 @@ export default function AssistantLauncher() {
                         </div>
                       ) : null}
                     </div>
+                    )}
                   </div>
                 );
               })
