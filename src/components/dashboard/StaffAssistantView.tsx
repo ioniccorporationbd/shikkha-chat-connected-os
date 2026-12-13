@@ -22,6 +22,7 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { staffAssistantCopyFor as clientAssistantCopyFor, type StaffAssistantCopy as ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { cleanAnswerText } from "@/lib/assistant/format";
 import { AnswerModePicker, MicButton, SpeakButton } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
@@ -84,6 +85,9 @@ function FilePartChip({ file }: { file: FileUIPart }) {
 
 function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState }) {
   const isUser = role === "user";
+  // Assistant answers render as plain text; strip any markdown/HTML the model
+  // leaked (e.g. **id**, <strong>, ## headings) so tags never show literally.
+  const shown = isUser ? text : cleanAnswerText(text);
   return (
     <div className={`flex w-full gap-2.5 ${isUser ? "flex-row-reverse" : "flex-row"}`}>
       <span
@@ -106,7 +110,7 @@ function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assi
             ))}
           </div>
         ) : null}
-        {text ? (
+        {shown ? (
           <div
             className={`whitespace-pre-wrap rounded-2xl border px-3.5 py-2.5 text-[13px] leading-relaxed ${
               isUser
@@ -114,12 +118,12 @@ function Bubble({ role, text, files, copy, speakOutput }: { role: "user" | "assi
                 : "border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] text-[color-mix(in_srgb,var(--color-primary)_88%,transparent)]"
             }`}
           >
-            {text}
+            {shown}
           </div>
         ) : null}
-        {!isUser && text && speakOutput ? (
+        {!isUser && shown && speakOutput ? (
           <div className={isUser ? "text-right" : "text-left"}>
-            <SpeakButton text={text} output={speakOutput} copy={copy} />
+            <SpeakButton text={shown} output={speakOutput} copy={copy} />
           </div>
         ) : null}
       </div>
@@ -265,7 +269,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     const text = textOf(last);
     if (!text) return;
     spokenAnswers.current.add(last.id);
-    speechOutput.speak(text);
+    speechOutput.speak(cleanAnswerText(text));
   }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the

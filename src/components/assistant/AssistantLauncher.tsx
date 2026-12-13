@@ -45,6 +45,7 @@ import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { cleanAnswerText } from "@/lib/assistant/format";
 import { AnswerModePicker, MicButton, SpeakButton } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
@@ -397,7 +398,7 @@ export default function AssistantLauncher() {
     const text = textOf(last);
     if (!text) return;
     spokenAnswers.current.add(last.id);
-    speechOutput.speak(text);
+    speechOutput.speak(cleanAnswerText(text));
   }, [messages, chatStatus, answerMode, speechOutput]);
 
   // Focus the composer when the panel opens.
@@ -632,6 +633,9 @@ export default function AssistantLauncher() {
                 const files = attachmentPartsOf(message);
                 if (!text && files.length === 0) return null;
                 const isUser = message.role === "user";
+                // Assistant answers render as plain text; strip any markdown/HTML
+                // the model leaked so tags never show literally.
+                const shown = isUser ? text : cleanAnswerText(text);
                 return (
                   <div
                     key={message.id}
@@ -673,10 +677,10 @@ export default function AssistantLauncher() {
                           )}
                         </div>
                       ) : null}
-                      {text}
-                      {!isUser && text ? (
+                      {shown}
+                      {!isUser && shown ? (
                         <div className="mt-1">
-                          <SpeakButton text={text} output={speechOutput} copy={copy} variant="launcher" />
+                          <SpeakButton text={shown} output={speechOutput} copy={copy} variant="launcher" />
                         </div>
                       ) : null}
                       {message.id === LOGIN_MESSAGE_ID && !isUser ? (
