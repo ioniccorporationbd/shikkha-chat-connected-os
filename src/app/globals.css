@@ -387,6 +387,18 @@ canvas {
   box-shadow: none;
 }
 
+/* AI assistant voice-option drop-downs (মাইকের ভাষা / উত্তর কীভাবে চান?).
+   Same unlayered-vs-@layer problem as above: a clicked native <select>
+   matches :focus-visible and the global H-05 rule paints the action-red 2px
+   box, which the user reads as a border appearing on the field. These selects
+   are deliberately borderless; clicking one must show no box at all. */
+.ai-voice-select:focus,
+.ai-voice-select:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border: none;
+}
+
 /* H-07 — Text-only triggers (e.g. the truncated ticket subject).
    Same problem as H-06, but a 1px ink box around a run of text reads as a
    border, so the indicator here is a plain background tint added inline. */

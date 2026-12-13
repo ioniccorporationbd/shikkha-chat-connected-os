@@ -37,8 +37,8 @@ function labelClass(variant: Variant): string {
 
 function selectClass(variant: Variant): string {
   return variant === "launcher"
-    ? "cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[#111b21] outline-none"
-    : "cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)] outline-none";
+    ? "ai-voice-select cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[#111b21] outline-none ring-0 shadow-none"
+    : "ai-voice-select cursor-pointer rounded-md border-0 bg-transparent px-1 py-1 text-[11px] font-medium text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)] outline-none ring-0 shadow-none";
 }
 
 /**
