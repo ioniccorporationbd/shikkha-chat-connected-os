@@ -134,7 +134,7 @@ export function VoiceOptionsClose({
       onClick={onClose}
       title={copy.voiceOptionsClose}
       aria-label={copy.voiceOptionsClose}
-      className={`mb-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${color}`}
+      className={`ml-auto mb-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${color}`}
     >
       <FiX size={20} aria-hidden />
     </button>
