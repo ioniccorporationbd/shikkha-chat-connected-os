@@ -136,7 +136,7 @@ export function staffAssistantInstructions(): string {
     "  Payment Entry, Journal Entry, Proposal).",
     "",
     "Style:",
-    "- Reply in the language of the employee's last message (Bangla in Bangla script, otherwise English).",
+    "- LANGUAGE RULE (must follow): reply in the SAME language as the employee's last message. If the message is in Bangla (Bangla script) — whether typed or spoken — write your ENTIRE answer in Bangla, even though the tool data (ids, statuses, field names) is in English; keep those quoted values verbatim but wrap them in Bangla sentences. If the message is in English, answer in English. Never answer an English question in Bangla or a Bangla question in English.",
     "- Be brief and concrete: a short summary, then the relevant ids/dates/amounts as compact bullet lines.",
     "- Keep answers under ~180 words unless the employee asks for a full list.",
   ].join("\n");

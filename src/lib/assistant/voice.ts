@@ -50,6 +50,18 @@ export function speechLang(language: string): string {
   return language === "en" ? "en-US" : "bn-BD";
 }
 
+/**
+ * Pick the speech language from the TEXT itself, not the UI language. This is
+ * what makes a Bangla answer actually spoken in Bangla even when the dashboard
+ * is set to English (and vice versa): if the text contains Bangla script we read
+ * it with a Bangla voice; if it is Latin text we read it in English.
+ */
+export function detectSpeechLang(text: string, uiLanguage = "bn"): string {
+  if (/[\u0980-\u09FF]/.test(text)) return "bn-BD";
+  if (/[A-Za-z]/.test(text)) return "en-US";
+  return speechLang(uiLanguage);
+}
+
 /* ------------------------------------------------------------------ */
 /* SpeechRecognition (voice input)                                     */
 /* ------------------------------------------------------------------ */
@@ -294,7 +306,10 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     } catch {
       /* ignore */
     }
-    const lang = speechLang(langRef.current);
+    // Read the answer in ITS OWN language, not the dashboard's: a Bangla answer
+    // is spoken with a Bangla voice even on an English UI, and English answers
+    // stay English on a Bangla UI.
+    const lang = detectSpeechLang(clean, langRef.current);
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = lang;
     const voice = pickVoice(lang);
