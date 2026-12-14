@@ -1374,6 +1374,44 @@ export function useVoiceNote({
 /* ------------------------------------------------------------------ */
 
 /**
+ * Hands-free barge-in helpers. While an answer is generating or being read
+ * aloud a lightweight listener watches the mic: the assistant's own voice
+ * coming back through the speaker (echo) is filtered out, a stop command
+ * ("stop" / "থামো" / "চুপ" …) silences the answer at once, and a newly spoken
+ * question stops the current answer and becomes the next turn — all without
+ * tapping any button.
+ */
+const SPOKEN_PUNCT_RE = /[.,!?;:"'“”‘’()\[\]{}\-_/\\।…|]+/g;
+
+function normalizeSpoken(text: string): string {
+  return (text || "")
+    .toLowerCase()
+    .replace(SPOKEN_PUNCT_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const STOP_WORD_RE =
+  /^(?:stop(?:\s+(?:it|now|talking|answering|please))?|please\s+stop|shut\s+up|থামো|থাম|থামুন|থামাও|থামিয়ে\s*দাও|চুপ(?:\s*করো?)?|বন্ধ(?:\s*করো?)?)(?=\s|$)/;
+
+function matchStopPrefix(normalized: string): { stop: boolean; rest: string } {
+  const m = normalized.match(STOP_WORD_RE);
+  if (!m) return { stop: false, rest: "" };
+  return { stop: true, rest: normalized.slice(m[0].length).trim() };
+}
+
+function looksLikeEcho(heardNorm: string, answerNorm: string): boolean {
+  if (!answerNorm) return false;
+  const words = heardNorm.split(" ").filter(Boolean);
+  if (!words.length) return true;
+  let hit = 0;
+  for (const word of words) {
+    if (answerNorm.includes(word)) hit += 1;
+  }
+  return hit / words.length >= 0.6;
+}
+
+/**
  * "idle"      — the loop is off.
  * "listening" — mic open, waiting for/recording the question.
  * "thinking"  — question was auto-submitted, answer not streaming yet.
@@ -1386,8 +1424,10 @@ export type LiveVoiceState = {
   supported: boolean;
   /** `true` while the hands-free loop is switched on. */
   active: boolean;
-  /** Current turn of the loop — drives the dedicated voice screen. */
+  /** Current turn of the loop — drives the in-panel live voice bar. */
   phase: LiveVoicePhase;
+  /** What the barge-in listener is hearing right now ("" when quiet). */
+  heard: string;
   /** Recoverable mic problem that paused the loop ("" when fine). */
   error: string;
   /** Flip the loop on/off (off also stops the mic + any playback at once). */
@@ -1426,12 +1466,21 @@ export function useLiveVoice({
   speechOutput,
   busy,
   stopChat,
+  resolveLang,
+  getSpokenAnswer,
+  onSpokenQuestion,
 }: {
   voiceNote: VoiceNoteState;
   speechOutput: SpeechOutputState;
   busy: boolean;
   /** Cancels an in-flight answer stream (useChat's `stop`) — used by `interrupt`. */
   stopChat?: () => void;
+  /** Recognition language resolver for the barge-in listener. */
+  resolveLang?: () => string;
+  /** The answer currently being read out — lets the listener ignore our own voice. */
+  getSpokenAnswer?: () => string;
+  /** A new question spoken DURING thinking/speaking (hands-free barge-in). */
+  onSpokenQuestion?: (text: string) => void;
 }): LiveVoiceState {
   const supported = voiceNote.supported && speechOutput.supported;
   const [wanted, setWanted] = useState(false);
@@ -1454,6 +1503,17 @@ export function useLiveVoice({
   useEffect(() => {
     stopChatRef.current = stopChat;
   }, [stopChat]);
+  const [heard, setHeard] = useState("");
+  const busyRef = useRef(busy);
+  const resolveLangRef = useRef(resolveLang);
+  const spokenAnswerRef = useRef(getSpokenAnswer);
+  const onSpokenQuestionRef = useRef(onSpokenQuestion);
+  useEffect(() => {
+    busyRef.current = busy;
+    resolveLangRef.current = resolveLang;
+    spokenAnswerRef.current = getSpokenAnswer;
+    onSpokenQuestionRef.current = onSpokenQuestion;
+  }, [busy, resolveLang, getSpokenAnswer, onSpokenQuestion]);
 
   // Pause while the tab is hidden; resume when it becomes visible again.
   const [hidden, setHidden] = useState(false);
@@ -1481,6 +1541,7 @@ export function useLiveVoice({
     if (!active || hidden) return;
     if (busy || speaking || recording || clipPending) return;
     const timer = window.setTimeout(() => {
+      setHeard("");
       start();
     }, 320);
     return () => window.clearTimeout(timer);
@@ -1493,6 +1554,121 @@ export function useLiveVoice({
       stopSpeech();
     };
   }, [stopNote, stopSpeech]);
+
+  const phase: LiveVoicePhase = !active
+    ? "idle"
+    : speaking
+      ? "speaking"
+      : busy
+        ? "thinking"
+        : "listening";
+
+  // Hands-free barge-in: while the answer is generating or being spoken, a
+  // lightweight listener watches the mic. Echo of our own voice is filtered
+  // out; a stop command silences the answer immediately; a newly spoken
+  // question cancels the current answer and is submitted instead. The normal
+  // arming effect re-opens the recorder for the next question afterwards.
+  useEffect(() => {
+    if (!active || hidden) return;
+    if (phase !== "speaking" && phase !== "thinking") return;
+    const Ctor = getRecognitionCtor();
+    if (!Ctor) return;
+    let stopped = false;
+    let locked = false;
+    let rec: SpeechRecognitionLike | null = null;
+    let retryTimer: number | undefined;
+
+    const halt = () => {
+      stopped = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (rec) {
+        try {
+          rec.abort();
+        } catch {
+          /* ignore */
+        }
+        rec = null;
+      }
+    };
+
+    const react = (text: string, isFinal: boolean) => {
+      if (locked || stopped) return;
+      const norm = normalizeSpoken(text);
+      if (!norm) return;
+      if (looksLikeEcho(norm, normalizeSpoken(spokenAnswerRef.current?.() ?? ""))) return;
+      setHeard(text.trim());
+      const { stop: stopped_, rest } = matchStopPrefix(norm);
+      if (stopped_) {
+        // "stop" → silence the answer at once; if they kept talking after the
+        // stop word, that tail is the next question.
+        locked = true;
+        stopSpeech();
+        if (busyRef.current) stopChatRef.current?.();
+        halt();
+        setHeard("");
+        if (rest.split(" ").filter((w) => w.length >= 2).length >= 2) {
+          onSpokenQuestionRef.current?.(rest);
+        }
+        return;
+      }
+      if (isFinal) {
+        locked = true;
+        stopSpeech();
+        if (busyRef.current) stopChatRef.current?.();
+        halt();
+        setHeard("");
+        onSpokenQuestionRef.current?.(norm);
+      }
+    };
+
+    const boot = () => {
+      if (stopped) return;
+      try {
+        const recognition = new Ctor();
+        recognition.lang = resolveLangRef.current?.() ?? speechLang("bn");
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+          let finalChunk = "";
+          let interimChunk = "";
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            const said = result[0]?.transcript ?? "";
+            if (result.isFinal) finalChunk += said;
+            else interimChunk += said;
+          }
+          if (finalChunk.trim()) react(finalChunk, true);
+          else if (interimChunk.trim()) react(interimChunk, false);
+        };
+        recognition.onerror = () => {
+          /* best effort — barge-in simply stays off if recognition fails */
+        };
+        recognition.onend = () => {
+          rec = null;
+          if (!stopped) retryTimer = window.setTimeout(boot, 250);
+        };
+        rec = recognition;
+        recognition.start();
+      } catch {
+        /* ignore */
+      }
+    };
+
+    boot();
+    return () => {
+      if (retryTimer) window.clearTimeout(retryTimer);
+      stopped = true;
+      if (rec) {
+        try {
+          rec.abort();
+        } catch {
+          /* ignore */
+        }
+      }
+      rec = null;
+    };
+  }, [active, hidden, phase, stopSpeech]);
 
   const toggle = () => {
     if (active) {
@@ -1518,18 +1694,11 @@ export function useLiveVoice({
     start();
   };
 
-  const phase: LiveVoicePhase = !active
-    ? "idle"
-    : speaking
-      ? "speaking"
-      : busy
-        ? "thinking"
-        : "listening";
-
   return {
     supported,
     active,
     phase,
+    heard,
     error: fatalError ? voiceNote.error : "",
     toggle,
     stop,

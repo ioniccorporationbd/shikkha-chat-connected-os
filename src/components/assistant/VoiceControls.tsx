@@ -258,6 +258,70 @@ export function LiveVoiceToggle({
   );
 }
 
+/**
+ * In-panel live-voice status bar: shown above the composer while the hands-free
+ * loop is on, INSIDE the normal assistant panel (no full-screen takeover).
+ * Shows the current phase, what the barge-in listener is hearing, and the
+ * spoken-interrupt hint — "stop"/"থামো" silences the answer without tapping.
+ */
+export function LiveVoiceBar({
+  live,
+  copy,
+  variant = "dashboard",
+  onStop,
+}: {
+  live: LiveVoiceState;
+  copy: ClientAssistantCopy;
+  variant?: Variant;
+  onStop?: () => void;
+}) {
+  if (!live.active) return null;
+  const phaseText =
+    live.phase === "speaking"
+      ? copy.voicePhaseSpeaking
+      : live.phase === "thinking"
+        ? copy.voicePhaseThinking
+        : copy.voicePhaseListening;
+  const dot =
+    live.phase === "speaking"
+      ? "bg-[#0ea5e9]"
+      : live.phase === "thinking"
+        ? "bg-amber-400"
+        : "bg-[#ef4444]";
+  const shell =
+    variant === "launcher"
+      ? "flex items-center gap-2 rounded-2xl border border-[#0ea5e9]/25 bg-white px-3 py-2 shadow-sm"
+      : "flex items-center gap-2 rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-white px-3 py-2";
+  const textCls =
+    variant === "launcher"
+      ? "text-[#111b21]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_85%,transparent)]";
+  const subCls =
+    variant === "launcher"
+      ? "text-[#667781]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]";
+  return (
+    <div className={shell} role="status" aria-live="polite">
+      <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${dot}`} />
+      <div className="min-w-0 flex-1">
+        <p className={`truncate text-[11.5px] font-semibold ${textCls}`}>{phaseText}</p>
+        <p className={`truncate text-[10.5px] ${subCls}`}>
+          {live.heard ? `“${live.heard}”` : copy.voiceInterrupt}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onStop ?? live.stop}
+        title={copy.liveVoiceStop}
+        aria-label={copy.liveVoiceStop}
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#ef4444] text-white transition hover:bg-[#dc2626]"
+      >
+        <FiSquare size={11} />
+      </button>
+    </div>
+  );
+}
+
 export function SpeakButton({
   text,
   output,

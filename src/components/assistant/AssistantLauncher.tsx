@@ -47,8 +47,7 @@ import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/m
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
-import { VoiceScreen } from "@/components/assistant/VoiceScreen";
+import { AnswerModePicker, LiveVoiceBar, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -254,8 +253,6 @@ export default function AssistantLauncher() {
   // The two voice option drop-downs stay hidden until the user taps the mic
   // icon, keeping the composer clean for text-only use.
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
-  const [voiceScreenOpen, setVoiceScreenOpen] = useState(false);
-  const [lastQuestion, setLastQuestion] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
@@ -331,30 +328,36 @@ export default function AssistantLauncher() {
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
 
+  // Latest assistant answer (cleaned) — shown as a caption and used to ignore
+  // the assistant's own voice coming back through the speaker (barge-in echo).
+  let assistantCaption = "";
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "assistant") {
+      assistantCaption = cleanAnswerText(textOf(messages[i]));
+      break;
+    }
+  }
+
   // Live voice conversation (hands-free): mic arms → speak → answer spoken →
-  // mic re-opens on playback end, repeating until toggled off. Interrupting
-  // cancels the in-flight answer stream via useChat's `stop`.
-  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy, stopChat: () => void stop() });
-  const liveVoiceRef = useRef(false);
-  useEffect(() => {
-    if (liveVoice.active) {
-      liveVoiceRef.current = true;
-      return;
-    }
-    if (liveVoiceRef.current) {
-      liveVoiceRef.current = false;
-      setVoiceScreenOpen(false);
-    }
-  }, [liveVoice.active]);
-  const toggleLiveVoice = () => {
-    if (liveVoice.active) {
-      liveVoice.stop();
-      setVoiceScreenOpen(false);
-      return;
-    }
-    liveVoice.toggle();
-    setVoiceScreenOpen(true);
-  };
+  // mic re-opens on playback end, repeating until toggled off. While the
+  // answer is generating/speaking, a barge-in listener watches the mic:
+  // saying "stop"/"থামো" silences it at once and saying a new question asks
+  // that instead — no button press needed.
+  const spokenQuestionRef = useRef<(text: string) => void>(() => {});
+  const liveVoice = useLiveVoice({
+    voiceNote,
+    speechOutput,
+    busy,
+    stopChat: () => void stop(),
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+    getSpokenAnswer: () => assistantCaption,
+    onSpokenQuestion: (spoken) => spokenQuestionRef.current(spoken),
+  });
 
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
@@ -490,18 +493,6 @@ export default function AssistantLauncher() {
     speechOutput,
   });
 
-  // Live captions for the voice screen.
-  const userCaption =
-    [voiceNote.transcript, voiceNote.interim].filter(Boolean).join(" ") ||
-    (liveVoice.phase === "listening" ? "" : lastQuestion);
-  let assistantCaption = "";
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i].role === "assistant") {
-      assistantCaption = cleanAnswerText(textOf(messages[i]));
-      break;
-    }
-  }
-
   // Focus the composer when the panel opens.
   useEffect(() => {
     if (open) inputRef.current?.focus();
@@ -593,10 +584,17 @@ export default function AssistantLauncher() {
     voiceNote.consume();
     setAttachments([]);
     setAttachError("");
-    if (trimmed) setLastQuestion(trimmed);
     void sendMessage({ text: trimmed, files });
     inputRef.current?.focus();
   }
+
+  // Indirection so the hook argument never references `submit` directly.
+  useEffect(() => {
+    spokenQuestionRef.current = (spoken) => {
+      void submit(spoken);
+    };
+  });
+
 
   const disabled = config !== null && !config.configured;
   const showEmpty = messages.length === 0;
@@ -605,22 +603,6 @@ export default function AssistantLauncher() {
 
   return (
     <div data-no-translate>
-      {voiceScreenOpen && liveVoice.active ? (
-        <VoiceScreen
-          live={liveVoice}
-          voiceNote={voiceNote}
-          copy={copy}
-          userCaption={userCaption}
-          assistantCaption={assistantCaption}
-          onClose={() => {
-            liveVoice.stop();
-            setVoiceScreenOpen(false);
-          }}
-          onSendPending={() => {
-            void submit("");
-          }}
-        />
-      ) : null}
       {/* Floating launcher — WhatsApp-style pill, bottom-right. */}
       {!open ? (
         <button
@@ -888,6 +870,12 @@ export default function AssistantLauncher() {
             </div>
           ) : null}
 
+          {liveVoice.active ? (
+            <div className="shrink-0 px-2.5 pb-1.5" style={{ backgroundColor: WA.inputBg }}>
+              <LiveVoiceBar live={liveVoice} copy={copy} variant="launcher" onStop={liveVoice.stop} />
+            </div>
+          ) : null}
+
           {/* Composer. */}
           <form
             className="shrink-0 px-2.5 py-2.5"
@@ -947,7 +935,10 @@ export default function AssistantLauncher() {
                 copy={copy}
                 disabled={disabled}
                 variant="launcher"
-                onToggle={toggleLiveVoice}
+                onToggle={() => {
+                  setOpen(true);
+                  liveVoice.toggle();
+                }}
               />
               <textarea
                 ref={inputRef}

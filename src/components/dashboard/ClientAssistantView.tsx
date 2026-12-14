@@ -23,8 +23,7 @@ import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistan
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
-import { VoiceScreen } from "@/components/assistant/VoiceScreen";
+import { AnswerModePicker, LiveVoiceBar, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -182,9 +181,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   // icon, keeping the composer clean for text-only use.
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
   // Dedicated Gemini-style voice screen (opened by the live-voice toggle).
-  const [voiceScreenOpen, setVoiceScreenOpen] = useState(false);
-  // Last submitted question — shown as the caption while the answer plays.
-  const [lastQuestion, setLastQuestion] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
@@ -265,31 +261,37 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
 
+  // Latest assistant answer (cleaned) — shown as a caption and used to ignore
+  // the assistant's own voice coming back through the speaker (barge-in echo).
+  let assistantCaption = "";
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "assistant") {
+      assistantCaption = cleanAnswerText(textOf(messages[i]));
+      break;
+    }
+  }
+
   // Live voice conversation (hands-free): mic arms → speak → answer spoken →
-  // mic re-opens on playback end, repeating until toggled off. Interrupting
-  // cancels the in-flight answer stream via useChat's `stop`.
-  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy, stopChat: () => void stop() });
-  const liveVoiceRef = useRef(false);
-  useEffect(() => {
-    if (liveVoice.active) {
-      liveVoiceRef.current = true;
-      return;
-    }
-    if (liveVoiceRef.current) {
-      // The loop ended on its own (e.g. mic permission denied) — close screen.
-      liveVoiceRef.current = false;
-      setVoiceScreenOpen(false);
-    }
-  }, [liveVoice.active]);
-  const toggleLiveVoice = () => {
-    if (liveVoice.active) {
-      liveVoice.stop();
-      setVoiceScreenOpen(false);
-      return;
-    }
-    liveVoice.toggle();
-    setVoiceScreenOpen(true);
-  };
+  // mic re-opens on playback end, repeating until toggled off. While the
+  // answer is generating/speaking, a barge-in listener watches the mic:
+  // saying "stop"/"থামো" silences it at once and saying a new question asks
+  // that instead — no button press needed.
+  const liveVoice = useLiveVoice({
+    voiceNote,
+    speechOutput,
+    busy,
+    stopChat: () => void stop(),
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+    getSpokenAnswer: () => assistantCaption,
+    onSpokenQuestion: (spoken) => {
+      void submit(spoken);
+    },
+  });
 
   // Track the last thing the user said/did so "Auto" mic language follows the
   // conversation language when the composer is empty.
@@ -391,19 +393,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     speechOutput,
   });
 
-  // Live captions for the voice screen: what the user is saying right now, and
-  // the latest assistant answer (cleaned) as it is spoken.
-  const userCaption =
-    [voiceNote.transcript, voiceNote.interim].filter(Boolean).join(" ") ||
-    (liveVoice.phase === "listening" ? "" : lastQuestion);
-  let assistantCaption = "";
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i].role === "assistant") {
-      assistantCaption = cleanAnswerText(textOf(messages[i]));
-      break;
-    }
-  }
-
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
   async function submit(text: string) {
@@ -420,7 +409,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       if (clip) files.push(buildClipPart(clip));
       setAttachments([]);
       voiceNote.consume();
-      if (trimmed) setLastQuestion(trimmed);
       void sendMessage({ text: trimmed, files });
     } catch {
       setAttachError(copy.attachFailed);
@@ -458,22 +446,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
 
   return (
     <section className="flex flex-col gap-4">
-      {voiceScreenOpen && liveVoice.active ? (
-        <VoiceScreen
-          live={liveVoice}
-          voiceNote={voiceNote}
-          copy={copy}
-          userCaption={userCaption}
-          assistantCaption={assistantCaption}
-          onClose={() => {
-            liveVoice.stop();
-            setVoiceScreenOpen(false);
-          }}
-          onSendPending={() => {
-            void submit("");
-          }}
-        />
-      ) : null}
       <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -648,6 +620,12 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           </div>
         ) : null}
 
+        {liveVoice.active ? (
+          <div className="mt-2">
+            <LiveVoiceBar live={liveVoice} copy={copy} variant="dashboard" onStop={liveVoice.stop} />
+          </div>
+        ) : null}
+
         <form
           className="mt-2"
           onSubmit={(event) => {
@@ -687,7 +665,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               live={liveVoice}
               copy={copy}
               disabled={disabled}
-              onToggle={toggleLiveVoice}
+              onToggle={liveVoice.toggle}
             />
             <textarea
               ref={inputRef}
