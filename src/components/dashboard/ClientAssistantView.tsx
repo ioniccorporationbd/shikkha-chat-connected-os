@@ -104,7 +104,7 @@ function FilePartChip({ file }: { file: FileUIPart }) {
   );
 }
 
-function Bubble({ role, text, files, copy, speakOutput, answerMode, cardId }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState; answerMode: AnswerMode; cardId: string }) {
+function Bubble({ role, text, files, copy, speakOutput, answerMode, cardId, voiceTurn }: { role: "user" | "assistant"; text: string; files?: FileUIPart[]; copy: ClientAssistantCopy; speakOutput?: SpeechOutputState; answerMode: AnswerMode; cardId: string; voiceTurn: boolean }) {
   const isUser = role === "user";
   // Assistant answers render as plain text; strip any markdown/HTML the model
   // leaked (e.g. **id**, <strong>, ## headings) so tags never show literally.
@@ -112,8 +112,10 @@ function Bubble({ role, text, files, copy, speakOutput, answerMode, cardId }: { 
   // When "voice" or "both" is chosen (and the browser can speak), the assistant
   // answer renders as a voice reply card instead of a plain text bubble. "both"
   // keeps the text inside the card; "voice" hides the text and only plays audio.
+  // Text answers stay plain text — the voice-reply card (with its waveform
+  // player) is shown only when the question itself was spoken (live voice).
   const voiceCard =
-    !isUser && !!shown && !!speakOutput?.supported && wantsSpokenAnswer(answerMode)
+    !isUser && !!shown && !!speakOutput?.supported && wantsSpokenAnswer(answerMode) && voiceTurn
       ? { showText: wantsTextAnswer(answerMode) }
       : null;
   return (
@@ -551,6 +553,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
                   speakOutput={speechOutput}
                   answerMode={answerMode}
                   cardId={message.id}
+                  voiceTurn={voiceTurn || liveVoice.active}
                 />
               );
             })

@@ -752,8 +752,10 @@ export default function AssistantLauncher() {
                 // When "voice"/"both" is chosen (and the browser can speak), the
                 // assistant answer becomes a voice reply card instead of a text
                 // bubble. "both" keeps the text inside the card; "voice" hides it.
+                // Text answers stay plain text — the voice-reply card (with
+                // its waveform player) shows only for spoken (live-voice) turns.
                 const voiceCard =
-                  !isUser && !!shown && speechOutput.supported && wantsSpokenAnswer(answerMode)
+                  !isUser && !!shown && speechOutput.supported && wantsSpokenAnswer(answerMode) && (voiceTurn || liveVoice.active)
                     ? { showText: wantsTextAnswer(answerMode) }
                     : null;
                 return (
