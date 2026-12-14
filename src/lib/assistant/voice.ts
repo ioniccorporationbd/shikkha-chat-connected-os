@@ -1,16 +1,19 @@
 "use client";
 
 /**
- * Voice support for the AI Assistant panels — browser-native, zero backend.
+ * Voice support for the AI Assistant panels.
  *
  * - Voice INPUT  (speech-to-text): the Web Speech API's `SpeechRecognition`
  *   transcribes what the user says into text, which is then sent through the
  *   EXISTING `/api/assistant/chat` endpoint exactly like a typed question.
- * - Voice OUTPUT (text-to-speech): `speechSynthesis` reads the assistant's
- *   answer aloud.
+ * - Voice OUTPUT (text-to-speech): answers are read aloud by a single shared
+ *   player — either the session-authenticated `/api/assistant/tts` route
+ *   ("neural" voice, text never stored) or the browser's local
+ *   `speechSynthesis` ("device" voice, zero network). Answers STREAM into that
+ *   player sentence by sentence, and live voice can be interrupted mid-answer.
  *
- * No API keys, no server changes, no effect on auth/session/login: the browser
- * does both halves locally.
+ * No API keys, no new auth: the TTS request carries the normal session cookie
+ * exactly like the chat route, so auth/session/login stay untouched.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -378,8 +381,59 @@ export function useSpeechInput({
 }
 
 /* ------------------------------------------------------------------ */
-/* speechSynthesis (voice output)                                      */
+/* speechSynthesis / TTS (voice output)                                */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Voice quality preference for the spoken answer:
+ *  - "neural" (default): text is converted by the server TTS endpoint
+ *    (`/api/assistant/tts`, session-authenticated, never stored) — noticeably
+ *    more natural, and the only way Bangla gets a proper voice on browsers
+ *    without a Bangla `speechSynthesis` voice.
+ *  - "device": strictly local `speechSynthesis` only — nothing ever leaves the
+ *    browser (privacy-first / offline). If the device has no matching voice the
+ *    chunk is skipped rather than calling the network.
+ */
+export type VoiceEngine = "neural" | "device";
+
+const VOICE_ENGINE_KEY = "shikkha.assistant.voiceEngine";
+let engineCache: VoiceEngine | null = null;
+
+export function loadVoiceEngine(): VoiceEngine {
+  if (typeof window === "undefined") return "neural";
+  try {
+    const raw = window.localStorage.getItem(VOICE_ENGINE_KEY);
+    if (raw === "neural" || raw === "device") return raw;
+  } catch {
+    /* storage blocked — fall through */
+  }
+  return "neural";
+}
+
+export function saveVoiceEngine(engine: VoiceEngine) {
+  engineCache = engine;
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VOICE_ENGINE_KEY, engine);
+  } catch {
+    /* ignore */
+  }
+}
+
+function currentVoiceEngine(): VoiceEngine {
+  if (engineCache === null) engineCache = loadVoiceEngine();
+  return engineCache;
+}
+
+/** Incremental handle for one answer being read aloud as its text arrives. */
+export type SpeechStream = {
+  /** Feed the next slice of answer text. Sentences are spoken as they complete. */
+  push: (delta: string) => void;
+  /** Answer complete: flush the remainder and let playback end naturally. */
+  finish: () => void;
+  /** Barge-in: drop everything buffered and silence playback now. */
+  cancel: () => void;
+};
 
 export type SpeechOutputState = {
   supported: boolean;
@@ -388,6 +442,8 @@ export type SpeechOutputState = {
   activeId: string | null;
   speak: (text: string, id?: string) => void;
   stop: () => void;
+  /** Open a stream so a streaming answer starts speaking on its first sentence. */
+  openStream: (id?: string) => SpeechStream;
 };
 
 function voiceFromList(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | null {
@@ -463,6 +519,29 @@ function ensureVoices(timeoutMs = 2000): Promise<SpeechSynthesisVoice[]> {
   return voicesPromise;
 }
 
+type UnitResult = "done" | "failed" | "cancelled";
+
+function ttsParamsFor(text: string, uiLanguage: string): { lang: string; tl: "bn" | "en" } {
+  const lang = detectSpeechLang(text, uiLanguage);
+  const tl: "bn" | "en" = lang.toLowerCase().startsWith("bn") ? "bn" : "en";
+  return { lang, tl };
+}
+
+/**
+ * Shared speech player used by BOTH the one-shot `speak()` and the streaming
+ * `openStream()` path.
+ *
+ * Playback order is governed by the user's `VoiceEngine` preference:
+ *   - "neural": each chunk is POSTed to the session-authenticated
+ *     `/api/assistant/tts` route (returns audio bytes; nothing is logged or
+ *     stored), falling back to a local `speechSynthesis` voice if the request
+ *     fails. Chunks are prefetched one ahead so sentence gaps stay tiny.
+ *   - "device": `speechSynthesis` only — zero network.
+ *
+ * Auth/session/login are never touched: the POST carries the normal session
+ * cookie exactly like the chat route, and a 401 simply degrades to the local
+ * voice.
+ */
 export function useSpeechOutput(language: string): SpeechOutputState {
   const [speaking, setSpeaking] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -470,8 +549,10 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   const langRef = useRef(language);
   langRef.current = language;
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const queueRef = useRef<string[]>([]);
-  const cancelledRef = useRef(false);
+  /** Bumped by cancelAll(); async work captures it and bails when it changed. */
+  const genRef = useRef(0);
+  /** Resolves the unit currently being spoken as "cancelled". */
+  const cancelUnitRef = useRef<(() => void) | null>(null);
 
   const setId = useCallback((id: string | null) => {
     activeIdRef.current = id;
@@ -479,8 +560,10 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   }, []);
 
   const cancelAll = useCallback(() => {
-    cancelledRef.current = true;
-    queueRef.current = [];
+    genRef.current += 1;
+    const abortUnit = cancelUnitRef.current;
+    cancelUnitRef.current = null;
+    if (abortUnit) abortUnit();
     if ("speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -505,114 +588,287 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     setId(null);
   }, [cancelAll, setId]);
 
-  // Speak purely with the browser's speechSynthesis (offline). Used when a
-  // native voice for the language exists, and as the last-resort fallback.
-  const speakNative = useCallback((clean: string, lang: string) => {
-    if (!("speechSynthesis" in window)) {
-      setSpeaking(false);
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = lang;
-    utterance.rate = 1;
-    utterance.onend = () => setSpeaking(false);
-    utterance.onerror = () => setSpeaking(false);
-    ensureVoices().then((voices) => {
-      const voice = voiceFromList(voices, lang);
-      if (voice) utterance.voice = voice;
-      try {
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        setSpeaking(false);
-      }
-    });
-  }, []);
-
-  // Speak via a keyless network TTS (Google translate_tts). This is what makes
-  // a Bangla answer actually sound Bangla on machines (e.g. Windows Chrome)
-  // that have NO Bangla voice installed — the reported bug. Long text is split
-  // into small chunks (the endpoint caps the query length) and played in order.
-  const speakNetwork = useCallback(
-    (clean: string, tl: string, onFail: () => void) => {
-      const chunks = chunkForTts(clean, 180);
-      if (!chunks.length) {
-        onFail();
-        return;
-      }
-      cancelledRef.current = false;
-      queueRef.current = chunks.slice();
-      let failed = false;
-
-      const playNext = () => {
-        if (cancelledRef.current || failed) return;
-        const next = queueRef.current.shift();
-        if (!next) {
-          audioRef.current = null;
-          setSpeaking(false);
-          return;
-        }
-        const url =
-          "/api/assistant/tts?lang=" +
-          encodeURIComponent(tl) +
-          "&text=" +
-          encodeURIComponent(next);
-        const audio = new Audio(url);
-        audio.preload = "auto";
-        audio.onended = () => playNext();
-        audio.onerror = () => {
-          if (failed) return;
-          failed = true;
-          audioRef.current = null;
-          onFail();
-        };
-        audioRef.current = audio;
-        audio.play().catch(() => {
-          if (failed) return;
-          failed = true;
-          audioRef.current = null;
-          onFail();
-        });
-      };
-      playNext();
+  /** One TTS chunk → audio blob from the authenticated server route. */
+  const fetchBlob = useCallback(
+    (text: string, tl: "bn" | "en", signal: AbortSignal): Promise<Blob> => {
+      return fetch("/api/assistant/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ lang: tl, text }),
+        signal,
+      }).then((res) => {
+        if (!res.ok) throw new Error(`tts ${res.status}`);
+        return res.blob();
+      });
     },
     [],
+  );
+
+  const playUnit = useCallback(
+    (text: string, gen: number, prefetched?: Promise<Blob> | null): Promise<UnitResult> =>
+      new Promise<UnitResult>((resolve) => {
+        let settled = false;
+        const controller = new AbortController();
+        const abort = () => {
+          try {
+            controller.abort();
+          } catch {
+            /* ignore */
+          }
+          finish("cancelled");
+        };
+        const finish = (result: UnitResult) => {
+          if (settled) return;
+          settled = true;
+          if (cancelUnitRef.current === abort) cancelUnitRef.current = null;
+          resolve(result);
+        };
+        cancelUnitRef.current = abort;
+
+        const { lang, tl } = ttsParamsFor(text, langRef.current);
+        const engine = currentVoiceEngine();
+
+        const viaNative = (onFail: () => void) => {
+          if (settled) return;
+          if (genRef.current !== gen) {
+            finish("cancelled");
+            return;
+          }
+          if (!("speechSynthesis" in window)) {
+            onFail();
+            return;
+          }
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            /* ignore */
+          }
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = lang;
+          utterance.rate = 1;
+          utterance.onend = () => finish("done");
+          utterance.onerror = () => onFail();
+          void ensureVoices().then((voices) => {
+            if (settled) return;
+            if (genRef.current !== gen) {
+              finish("cancelled");
+              return;
+            }
+            const voice = voiceFromList(voices, lang);
+            if (voice) utterance.voice = voice;
+            try {
+              window.speechSynthesis.speak(utterance);
+            } catch {
+              onFail();
+            }
+          });
+        };
+
+        const viaNetwork = (onFail: () => void) => {
+          if (settled) return;
+          if (genRef.current !== gen) {
+            finish("cancelled");
+            return;
+          }
+          const blobPromise = prefetched ?? fetchBlob(text, tl, controller.signal);
+          blobPromise
+            .then((blob) => {
+              if (settled) return;
+              if (genRef.current !== gen) {
+                finish("cancelled");
+                return;
+              }
+              const url = URL.createObjectURL(blob);
+              const audio = new Audio(url);
+              audio.preload = "auto";
+              const release = () => {
+                try {
+                  URL.revokeObjectURL(url);
+                } catch {
+                  /* ignore */
+                }
+                if (audioRef.current === audio) audioRef.current = null;
+              };
+              audio.onended = () => {
+                release();
+                finish("done");
+              };
+              audio.onerror = () => {
+                release();
+                onFail();
+              };
+              audioRef.current = audio;
+              const played = audio.play();
+              if (played && typeof played.catch === "function") {
+                played.catch(() => {
+                  release();
+                  onFail();
+                });
+              }
+            })
+            .catch(() => {
+              if (!settled) onFail();
+            });
+        };
+
+        // Network failure fallback: a local voice (if the device has one) keeps
+        // the answer audible; otherwise the unit is skipped.
+        const fallbackNative = () => {
+          if (settled) return;
+          void ensureVoices().then((voices) => {
+            if (settled) return;
+            if (genRef.current !== gen) {
+              finish("cancelled");
+              return;
+            }
+            if (voiceFromList(voices, lang)) viaNative(() => finish("failed"));
+            else finish("failed");
+          });
+        };
+
+        if (engine === "device") {
+          // Strictly local: never hit the network in this mode.
+          void ensureVoices().then((voices) => {
+            if (settled) return;
+            if (genRef.current !== gen) {
+              finish("cancelled");
+              return;
+            }
+            if (voiceFromList(voices, lang)) viaNative(() => finish("failed"));
+            else finish("failed");
+          });
+          return;
+        }
+        viaNetwork(fallbackNative);
+      }),
+    [fetchBlob],
+  );
+
+  const openStream = useCallback(
+    (id?: string): SpeechStream => {
+      cancelAll();
+      const gen = genRef.current;
+      setId(id ?? null);
+      setSpeaking(true);
+
+      let buffer = "";
+      let finished = false;
+      let aborted = false;
+      let pumping = false;
+      const queue: string[] = [];
+      let prefetched: { text: string; blob: Promise<Blob> } | null = null;
+
+      const settleIfDone = () => {
+        if (aborted || genRef.current !== gen) return;
+        if (pumping || !finished || queue.length || buffer.trim()) return;
+        setId(null);
+        setSpeaking(false);
+      };
+
+      const enqueue = (piece: string) => {
+        const clean = piece.trim();
+        if (!clean) return;
+        for (const chunk of chunkForTts(clean, 180)) queue.push(chunk);
+      };
+
+      /** Cut complete sentences out of the buffer and queue them. */
+      const drain = (final: boolean) => {
+        for (;;) {
+          const match = /[.!?।؟\n]+/.exec(buffer);
+          if (!match) break;
+          const cut = match.index + match[0].length;
+          // Too little text yet: wait for a bit more so the voice sounds natural.
+          if (!final && cut < 12 && buffer.length < 120) break;
+          enqueue(buffer.slice(0, cut));
+          buffer = buffer.slice(cut);
+        }
+        if (buffer.length > 140) {
+          const chunks = chunkForTts(buffer, 140);
+          const tail = chunks.pop() ?? "";
+          for (const chunk of chunks) queue.push(chunk);
+          buffer = tail;
+        }
+        if (final && buffer.trim()) {
+          enqueue(buffer);
+          buffer = "";
+        }
+      };
+
+      /** Keep one chunk rendered ahead so gaps between sentences stay tiny. */
+      const nextPrefetch = () => {
+        if (currentVoiceEngine() === "device") return;
+        const upcoming = queue[0];
+        if (!upcoming) {
+          prefetched = null;
+          return;
+        }
+        if (prefetched && prefetched.text === upcoming) return;
+        const { tl } = ttsParamsFor(upcoming, langRef.current);
+        const controller = new AbortController();
+        const blob = fetchBlob(upcoming, tl, controller.signal);
+        blob.catch(() => {
+          /* the failure is surfaced by playUnit */
+        });
+        prefetched = { text: upcoming, blob };
+      };
+
+      const pump = async () => {
+        if (pumping) return;
+        pumping = true;
+        try {
+          while (queue.length && !aborted && genRef.current === gen) {
+            const next = queue.shift() as string;
+            const ready = prefetched && prefetched.text === next ? prefetched.blob : null;
+            if (ready) prefetched = null;
+            nextPrefetch();
+            const result = await playUnit(next, gen, ready);
+            if (result === "cancelled") break;
+          }
+        } finally {
+          pumping = false;
+          settleIfDone();
+        }
+      };
+
+      return {
+        push: (delta: string) => {
+          if (aborted || !delta) return;
+          buffer += delta;
+          drain(false);
+          void pump();
+        },
+        finish: () => {
+          if (aborted) return;
+          finished = true;
+          drain(true);
+          void pump();
+          settleIfDone();
+        },
+        cancel: () => {
+          if (aborted) return;
+          aborted = true;
+          buffer = "";
+          queue.length = 0;
+          prefetched = null;
+          cancelAll();
+          setSpeaking(false);
+          setId(null);
+        },
+      };
+    },
+    [cancelAll, fetchBlob, playUnit, setId],
   );
 
   const speak = useCallback(
     (text: string, id?: string) => {
       const clean = (text || "").trim();
       if (!clean) return;
-      cancelAll();
-      cancelledRef.current = false;
-      setId(id ?? null);
-      setSpeaking(true);
-
-      // Read the answer in ITS OWN language, not the dashboard's: a Bangla
-      // answer is spoken with a Bangla voice even on an English UI, and English
-      // answers stay English on a Bangla UI.
-      const lang = detectSpeechLang(clean, langRef.current);
-      const tl = lang.toLowerCase().startsWith("bn") ? "bn" : "en";
-
-      if (!("speechSynthesis" in window)) {
-        speakNetwork(clean, tl, () => setSpeaking(false));
-        return;
-      }
-
-      // Prefer a real native voice for this language (offline, instant). If the
-      // machine has none (very common for Bangla on Windows), fall back to
-      // network TTS so the answer is still spoken in the right language instead
-      // of being read aloud in English by the default voice.
-      ensureVoices().then((voices) => {
-        if (cancelledRef.current) return;
-        const voice = voiceFromList(voices, lang);
-        if (voice) {
-          speakNative(clean, lang);
-        } else {
-          speakNetwork(clean, tl, () => speakNative(clean, lang));
-        }
-      });
+      const stream = openStream(id);
+      stream.push(clean);
+      stream.finish();
     },
-    [cancelAll, setId, speakNative, speakNetwork],
+    [openStream],
   );
 
   // Warm the voice cache on mount so the first answer already has the right
@@ -628,7 +884,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     };
   }, [cancelAll]);
 
-  return { supported: speechOutputSupported(), speaking, activeId, speak, stop };
+  return { supported: speechOutputSupported(), speaking, activeId, speak, stop, openStream };
 }
 
 
@@ -679,9 +935,18 @@ export type VoiceNoteState = {
   clip: VoiceClip | null;
   /** Silent speech-to-text of what was said — sent as the turn's `text`. */
   transcript: string;
+  /** Not-yet-final spoken words while recording — drives the live captions. */
+  interim: string;
+  /** Mic level bars (0..1 each, 24 of them) refreshed every VAD tick — real
+   *  waveform data for the voice screen (NOT a decorative animation). */
+  levels: number[];
   error: string;
   start: () => void;
   stop: () => void;
+  /** Finish the recording NOW and auto-submit it (tap while listening). */
+  stopAndSubmit: () => void;
+  /** Clear a sticky mic error so live voice can retry after a denial/device glitch. */
+  resetError: () => void;
   /** Discard the pending clip and REVOKE its URL (the ✕ delete button). */
   clear: () => void;
   /** Hand the pending clip to the caller WITHOUT revoking its URL, so a sent
@@ -719,6 +984,8 @@ export function useVoiceNote({
   const [elapsedMs, setElapsedMs] = useState(0);
   const [clip, setClip] = useState<VoiceClip | null>(null);
   const [transcript, setTranscript] = useState("");
+  const [interim, setInterim] = useState("");
+  const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState("");
   // Bumped when a VAD auto-stop finalizes a spoken question; the effect below
   // re-runs exactly once per finalized recording to hand the clip to onAutoSubmit.
@@ -825,6 +1092,8 @@ export function useVoiceNote({
     stopTimer();
     setElapsedMs(startTsRef.current ? Date.now() - startTsRef.current : 0);
     setRecording(false);
+    setLevels([]);
+    setInterim("");
     releaseStream();
   }, [stopRecognition, stopTimer, releaseStream]);
 
@@ -839,6 +1108,8 @@ export function useVoiceNote({
     }
     setClip(null);
     setTranscript("");
+    setInterim("");
+    setLevels([]);
     setElapsedMs(0);
     setError("");
   }, []);
@@ -846,10 +1117,24 @@ export function useVoiceNote({
   const consume = useCallback(() => {
     setClip(null);
     setTranscript("");
+    setInterim("");
+    setLevels([]);
     setElapsedMs(0);
     setError("");
     setAutoSubmitTick(0);
   }, []);
+
+  const resetError = useCallback(() => {
+    setError("");
+  }, []);
+
+  // Tap-to-finish: finalize the in-progress recording and let the standard
+  // auto-submit path send it (same path the silence auto-stop uses).
+  const stopAndSubmit = useCallback(() => {
+    const mr = mediaRecorderRef.current;
+    if (mr && mr.state !== "inactive") autoSubmitFlagRef.current = true;
+    stop();
+  }, [stop]);
 
   const start = useCallback(() => {
     setError("");
@@ -872,6 +1157,8 @@ export function useVoiceNote({
     }
     setClip(null);
     setTranscript("");
+    setInterim("");
+    setLevels([]);
     setElapsedMs(0);
     autoSubmitFlagRef.current = false;
     autoSubmitFiredRef.current = 0;
@@ -890,10 +1177,14 @@ export function useVoiceNote({
         recognition.maxAlternatives = 1;
         recognition.onresult = (event) => {
           let finalChunk = "";
+          let interimChunk = "";
           for (let i = event.resultIndex; i < event.results.length; i += 1) {
             const result = event.results[i];
-            if (result.isFinal) finalChunk += result[0]?.transcript ?? "";
+            const said = result[0]?.transcript ?? "";
+            if (result.isFinal) finalChunk += said;
+            else interimChunk += said;
           }
+          setInterim(interimChunk.trim());
           const clean = finalChunk.trim();
           if (clean) {
             setTranscript((prevText) => (prevText ? `${prevText} ${clean}` : clean));
@@ -968,6 +1259,7 @@ export function useVoiceNote({
             speechStartedRef.current = false;
             lastVoiceAtRef.current = 0;
             const samples = new Uint8Array(analyser.fftSize);
+            const bins = new Uint8Array(analyser.frequencyBinCount);
             vadTimerRef.current = setInterval(() => {
               const node = analyserRef.current;
               if (!node) return;
@@ -978,6 +1270,19 @@ export function useVoiceNote({
                 sumSquares += amp * amp;
               }
               const rms = Math.sqrt(sumSquares / samples.length);
+              // Real spectrum bars for the waveform (same tick, one read).
+              node.getByteFrequencyData(bins);
+              const barCount = 24;
+              const step = Math.max(1, Math.floor(bins.length / barCount));
+              const nextLevels: number[] = [];
+              for (let bar = 0; bar < barCount; bar += 1) {
+                const from = bar * step;
+                const to = Math.min(bins.length, from + step);
+                let peak = 0;
+                for (let j = from; j < to; j += 1) peak = Math.max(peak, bins[j]);
+                nextLevels.push(Math.round((peak / 255) * 100) / 100);
+              }
+              setLevels(nextLevels);
               const now = Date.now();
               if (rms >= VAD_SPEECH_RMS) {
                 speechStartedRef.current = true;
@@ -1046,89 +1351,142 @@ export function useVoiceNote({
     };
   }, [stopRecognition, releaseStream]);
 
-  return { supported, recording, elapsedMs, clip, transcript, error, start, stop, clear, consume };
+  return {
+    supported,
+    recording,
+    elapsedMs,
+    clip,
+    transcript,
+    interim,
+    levels,
+    error,
+    start,
+    stop,
+    stopAndSubmit,
+    resetError,
+    clear,
+    consume,
+  };
 }
 
 /* ------------------------------------------------------------------ */
 /* Live voice conversation (voice-in → voice-out loop)                  */
 /* ------------------------------------------------------------------ */
 
+/**
+ * "idle"      — the loop is off.
+ * "listening" — mic open, waiting for/recording the question.
+ * "thinking"  — question was auto-submitted, answer not streaming yet.
+ * "speaking"  — the answer is being read aloud (interruptible at any moment).
+ */
+export type LiveVoicePhase = "idle" | "listening" | "thinking" | "speaking";
+
 export type LiveVoiceState = {
   /** `true` only when BOTH the mic recorder AND the speaker are available. */
   supported: boolean;
   /** `true` while the hands-free loop is switched on. */
   active: boolean;
+  /** Current turn of the loop — drives the dedicated voice screen. */
+  phase: LiveVoicePhase;
+  /** Recoverable mic problem that paused the loop ("" when fine). */
+  error: string;
   /** Flip the loop on/off (off also stops the mic + any playback at once). */
   toggle: () => void;
   /** Force it off without going through `toggle`. */
   stop: () => void;
+  /**
+   * Barge-in: stop the current answer NOW (playback + in-flight generation)
+   * and immediately open the mic so the user can ask a new question — the
+   * core "interrupt before the answer finishes" requirement.
+   */
+  interrupt: () => void;
 };
 
 /**
- * ChatGPT-style live voice chat: one switch turns the assistant into a
- * continuous voice conversation —
+ * Gemini-style live voice chat: one switch turns the assistant into a
+ * continuous hands-free voice conversation —
  *
- *   switch on → mic arms → you speak (silence auto-submits) → the answer is
- *   spoken aloud → when playback ends the mic re-arms → repeat.
+ *   switch on → mic arms → you speak (silence — or a tap — auto-submits) →
+ *   the answer STREAMS in and starts being spoken sentence by sentence →
+ *   interrupt any time (tap the orb / End) to cancel and ask a new question →
+ *   when playback ends the mic re-arms → repeat.
  *   switch off → the mic and any in-flight playback stop immediately.
  *
- * `busy` is the chat status (`submitted` / `streaming`): the loop NEVER opens
- * the mic while a request is in flight, so it can't collide with a running
- * turn and never touches auth/session/login.
+ * The loop never opens the mic while a request is in flight, never touches
+ * auth/session/login, and pauses itself when the tab is hidden (mobile
+ * browsers suspend the mic anyway) resuming when it comes back.
  *
- * Re-arming is edge-based — once on enable, then once per finished answer —
- * NOT on a generic "idle": idle also occurs in the micro-gap right after an
- * auto-submit and would double-arm (the recorder has no double-start guard).
+ * Arming is a debounced idle check instead of an edge trigger: it re-arms
+ * once after an answer finishes, once after an interruption, and self-heals
+ * if a turn produced no speech at all — but never while recording, while a
+ * clip is pending review, or while a request streams.
  */
 export function useLiveVoice({
   voiceNote,
   speechOutput,
   busy,
+  stopChat,
 }: {
   voiceNote: VoiceNoteState;
   speechOutput: SpeechOutputState;
   busy: boolean;
+  /** Cancels an in-flight answer stream (useChat's `stop`) — used by `interrupt`. */
+  stopChat?: () => void;
 }): LiveVoiceState {
   const supported = voiceNote.supported && speechOutput.supported;
-  const [active, setActive] = useState(false);
+  const [wanted, setWanted] = useState(false);
+  const fatalError =
+    voiceNote.error === "not-allowed" ||
+    voiceNote.error === "unsupported" ||
+    voiceNote.error === "mic-failed";
+  // Derived: a fatal mic error pauses the loop without discarding the user's
+  // intent — retrying (toggle) clears the error and re-arms.
+  const active = wanted && supported && !fatalError;
 
   const start = voiceNote.start;
   const stopNote = voiceNote.stop;
   const recording = voiceNote.recording;
+  const clipPending = Boolean(voiceNote.clip);
   const stopSpeech = speechOutput.stop;
   const speaking = speechOutput.speaking;
-
-  // Previous-value refs, synced inside the effect, so it only acts on the
-  // transitions we care about (enable, playback-end) and never re-arms twice.
-  const prevActiveRef = useRef(false);
-  const prevSpeakingRef = useRef(false);
-
+  const resetError = voiceNote.resetError;
+  const stopChatRef = useRef(stopChat);
   useEffect(() => {
-    const wasActive = prevActiveRef.current;
-    const wasSpeaking = prevSpeakingRef.current;
-    prevActiveRef.current = active;
-    prevSpeakingRef.current = speaking;
+    stopChatRef.current = stopChat;
+  }, [stopChat]);
 
-    if (!active) {
-      // Turning off: stop the mic AND any playback, once, on the falling edge.
-      if (wasActive) {
-        stopNote();
-        stopSpeech();
-      }
-      return;
+  // Pause while the tab is hidden; resume when it becomes visible again.
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const onVisibility = () => setHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Turning the loop off (or hiding the tab) tears down mic + playback once.
+  const wasRunningRef = useRef(false);
+  useEffect(() => {
+    const running = active && !hidden;
+    if (wasRunningRef.current && !running) {
+      stopNote();
+      stopSpeech();
     }
-    if (!supported) return;
+    wasRunningRef.current = running;
+  }, [active, hidden, stopNote, stopSpeech]);
 
-    const justEnabled = active && !wasActive;
-    const answerEnded = wasSpeaking && !speaking;
-    if (!justEnabled && !answerEnded) return;
+  // Debounced arming: whenever the loop is on, the tab visible, and nothing
+  // is in flight / recording / awaiting review, open the mic after a short
+  // grace so a just-arrived answer can start speaking before we listen again.
+  useEffect(() => {
+    if (!active || hidden) return;
+    if (busy || speaking || recording || clipPending) return;
+    const timer = window.setTimeout(() => {
+      start();
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [active, hidden, busy, speaking, recording, clipPending, start]);
 
-    // Never re-open the mic while a request streams or while already recording.
-    if (busy || recording) return;
-
-    start();
-  }, [active, supported, busy, speaking, recording, start, stopNote, stopSpeech]);
-
+  // Release everything if the component unmounts mid-conversation.
   useEffect(() => {
     return () => {
       stopNote();
@@ -1136,13 +1494,45 @@ export function useLiveVoice({
     };
   }, [stopNote, stopSpeech]);
 
-  const toggle = useCallback(() => {
-    setActive((prev) => !prev);
-  }, []);
+  const toggle = () => {
+    if (active) {
+      setWanted(false);
+      return;
+    }
+    resetError();
+    setWanted(true);
+  };
 
-  const stop = useCallback(() => {
-    setActive(false);
-  }, []);
+  const stop = () => {
+    setWanted(false);
+    stopNote();
+    stopSpeech();
+  };
 
-  return { supported, active, toggle, stop };
+  const interrupt = () => {
+    if (!active) return;
+    // Kill the answer being spoken AND any generation still streaming, then
+    // listen for the follow-up immediately.
+    stopSpeech();
+    if (busy) stopChatRef.current?.();
+    start();
+  };
+
+  const phase: LiveVoicePhase = !active
+    ? "idle"
+    : speaking
+      ? "speaking"
+      : busy
+        ? "thinking"
+        : "listening";
+
+  return {
+    supported,
+    active,
+    phase,
+    error: fatalError ? voiceNote.error : "",
+    toggle,
+    stop,
+    interrupt,
+  };
 }

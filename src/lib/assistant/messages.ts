@@ -62,6 +62,18 @@ export interface ClientAssistantCopy {
   liveVoiceStart: string;
   liveVoiceStop: string;
   liveVoiceUnsupported: string;
+  voiceScreenTitle: string;
+  voiceScreenBack: string;
+  voicePhaseListening: string;
+  voicePhaseThinking: string;
+  voicePhaseSpeaking: string;
+  voiceInterrupt: string;
+  voiceTapToFinish: string;
+  voiceTapToSend: string;
+  voiceEngineLabel: string;
+  voiceEngineNeural: string;
+  voiceEngineDevice: string;
+  voicePrivacyNote: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -125,6 +137,19 @@ const BN: ClientAssistantCopy = {
   liveVoiceStart: "লাইভ ভয়েস কথোপকথন শুরু করুন",
   liveVoiceStop: "লাইভ ভয়েস কথোপকথন বন্ধ করুন",
   liveVoiceUnsupported: "এই ব্রাউজারে লাইভ ভয়েস সমর্থিত নয়",
+  voiceScreenTitle: "লাইভ ভয়েস কথোপকথন",
+  voiceScreenBack: "ভয়েস বন্ধ করুন",
+  voicePhaseListening: "শুনছি… আপনার প্রশ্ন বলুন",
+  voicePhaseThinking: "উত্তর তৈরি হচ্ছে…",
+  voicePhaseSpeaking: "উত্তর শোনানো হচ্ছে — থামতে চাইলে চাপুন",
+  voiceInterrupt: "উত্তর থামিয়ে নতুন প্রশ্ন করুন",
+  voiceTapToFinish: "বলা শেষ হলে চাপুন",
+  voiceTapToSend: "পাঠাতে চাপুন",
+  voiceEngineLabel: "ভয়েসের মান",
+  voiceEngineNeural: "নিউরাল (স্বাভাবিক)",
+  voiceEngineDevice: "ডিভাইস ভয়েস",
+  voicePrivacyNote:
+    "নিউরাল ভয়েসে লেখা সার্ভারে রূপান্তর হয়, কোথাও সংরক্ষণ করা হয় না। ডিভাইস ভয়েস পুরোপুরি ব্রাউজারেই থাকে।",
 };
 
 const EN: ClientAssistantCopy = {
@@ -188,6 +213,19 @@ const EN: ClientAssistantCopy = {
   liveVoiceStart: "Start live voice chat",
   liveVoiceStop: "Stop live voice chat",
   liveVoiceUnsupported: "Live voice is not supported in this browser",
+  voiceScreenTitle: "Live voice conversation",
+  voiceScreenBack: "End live voice",
+  voicePhaseListening: "Listening… ask your question",
+  voicePhaseThinking: "Thinking…",
+  voicePhaseSpeaking: "Speaking — tap to interrupt",
+  voiceInterrupt: "Stop the answer and ask a new question",
+  voiceTapToFinish: "Tap when you're done asking",
+  voiceTapToSend: "Tap to send",
+  voiceEngineLabel: "Voice quality",
+  voiceEngineNeural: "Neural (natural)",
+  voiceEngineDevice: "Device voice",
+  voicePrivacyNote:
+    "Neural voice converts text on the server without storing it. Device voice stays entirely in your browser.",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -266,6 +304,19 @@ const STAFF_BN: StaffAssistantCopy = {
   liveVoiceStart: "লাইভ ভয়েস কথোপকথন শুরু করুন",
   liveVoiceStop: "লাইভ ভয়েস কথোপকথন বন্ধ করুন",
   liveVoiceUnsupported: "এই ব্রাউজারে লাইভ ভয়েস সমর্থিত নয়",
+  voiceScreenTitle: "লাইভ ভয়েস কথোপকথন",
+  voiceScreenBack: "ভয়েস বন্ধ করুন",
+  voicePhaseListening: "শুনছি… আপনার প্রশ্ন বলুন",
+  voicePhaseThinking: "উত্তর তৈরি হচ্ছে…",
+  voicePhaseSpeaking: "উত্তর শোনানো হচ্ছে — থামতে চাইলে চাপুন",
+  voiceInterrupt: "উত্তর থামিয়ে নতুন প্রশ্ন করুন",
+  voiceTapToFinish: "বলা শেষ হলে চাপুন",
+  voiceTapToSend: "পাঠাতে চাপুন",
+  voiceEngineLabel: "ভয়েসের মান",
+  voiceEngineNeural: "নিউরাল (স্বাভাবিক)",
+  voiceEngineDevice: "ডিভাইস ভয়েস",
+  voicePrivacyNote:
+    "নিউরাল ভয়েসে লেখা সার্ভারে রূপান্তর হয়, কোথাও সংরক্ষণ করা হয় না। ডিভাইস ভয়েস পুরোপুরি ব্রাউজারেই থাকে।",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -331,6 +382,19 @@ const STAFF_EN: StaffAssistantCopy = {
   liveVoiceStart: "Start live voice chat",
   liveVoiceStop: "Stop live voice chat",
   liveVoiceUnsupported: "Live voice is not supported in this browser",
+  voiceScreenTitle: "Live voice conversation",
+  voiceScreenBack: "End live voice",
+  voicePhaseListening: "Listening… ask your question",
+  voicePhaseThinking: "Thinking…",
+  voicePhaseSpeaking: "Speaking — tap to interrupt",
+  voiceInterrupt: "Stop the answer and ask a new question",
+  voiceTapToFinish: "Tap when you're done asking",
+  voiceTapToSend: "Tap to send",
+  voiceEngineLabel: "Voice quality",
+  voiceEngineNeural: "Neural (natural)",
+  voiceEngineDevice: "Device voice",
+  voicePrivacyNote:
+    "Neural voice converts text on the server without storing it. Device voice stays entirely in your browser.",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {

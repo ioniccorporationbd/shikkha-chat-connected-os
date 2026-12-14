@@ -209,11 +209,14 @@ export function LiveVoiceToggle({
   copy,
   disabled,
   variant = "dashboard",
+  onToggle,
 }: {
   live: LiveVoiceState;
   copy: ClientAssistantCopy;
   disabled?: boolean;
   variant?: Variant;
+  /** Optional override so the surface can also open its dedicated voice screen. */
+  onToggle?: () => void;
 }) {
   const base =
     variant === "launcher"
@@ -241,7 +244,7 @@ export function LiveVoiceToggle({
   return (
     <button
       type="button"
-      onClick={live.toggle}
+      onClick={onToggle ?? live.toggle}
       disabled={disabled}
       title={live.active ? copy.liveVoiceStop : copy.liveVoiceStart}
       aria-label={live.active ? copy.liveVoiceStop : copy.liveVoiceStart}

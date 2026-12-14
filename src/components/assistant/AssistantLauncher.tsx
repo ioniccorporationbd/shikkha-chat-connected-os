@@ -46,7 +46,9 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
+import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
 import { AnswerModePicker, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { VoiceScreen } from "@/components/assistant/VoiceScreen";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -252,6 +254,8 @@ export default function AssistantLauncher() {
   // The two voice option drop-downs stay hidden until the user taps the mic
   // icon, keeping the composer clean for text-only use.
   const [showVoiceOptions, setShowVoiceOptions] = useState(false);
+  const [voiceScreenOpen, setVoiceScreenOpen] = useState(false);
+  const [lastQuestion, setLastQuestion] = useState("");
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
@@ -328,8 +332,29 @@ export default function AssistantLauncher() {
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
 
   // Live voice conversation (hands-free): mic arms → speak → answer spoken →
-  // mic re-opens on playback end, repeating until toggled off.
-  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy });
+  // mic re-opens on playback end, repeating until toggled off. Interrupting
+  // cancels the in-flight answer stream via useChat's `stop`.
+  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy, stopChat: () => void stop() });
+  const liveVoiceRef = useRef(false);
+  useEffect(() => {
+    if (liveVoice.active) {
+      liveVoiceRef.current = true;
+      return;
+    }
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current = false;
+      setVoiceScreenOpen(false);
+    }
+  }, [liveVoice.active]);
+  const toggleLiveVoice = () => {
+    if (liveVoice.active) {
+      liveVoice.stop();
+      setVoiceScreenOpen(false);
+      return;
+    }
+    liveVoice.toggle();
+    setVoiceScreenOpen(true);
+  };
 
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
@@ -455,18 +480,27 @@ export default function AssistantLauncher() {
     node.scrollTop = node.scrollHeight;
   }, [lastSignature, open, busy]);
 
-  // Speak each completed answer once when voice/both is selected.
-  const spokenAnswers = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (chatStatus !== "ready" || !(wantsSpokenAnswer(answerMode) || liveVoice.active)) return;
-    const last = messages[messages.length - 1];
-    if (!last || last.role !== "assistant") return;
-    if (spokenAnswers.current.has(last.id)) return;
-    const text = textOf(last);
-    if (!text) return;
-    spokenAnswers.current.add(last.id);
-    speechOutput.speak(cleanAnswerText(text), last.id);
-  }, [messages, chatStatus, answerMode, speechOutput, liveVoice.active]);
+  // Speak answers as they STREAM in (sentence-by-sentence), once per message
+  // id — only when voice/both is selected or live voice is on.
+  useSpokenAnswers({
+    messages,
+    chatStatus,
+    answerMode,
+    liveActive: liveVoice.active,
+    speechOutput,
+  });
+
+  // Live captions for the voice screen.
+  const userCaption =
+    [voiceNote.transcript, voiceNote.interim].filter(Boolean).join(" ") ||
+    (liveVoice.phase === "listening" ? "" : lastQuestion);
+  let assistantCaption = "";
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "assistant") {
+      assistantCaption = cleanAnswerText(textOf(messages[i]));
+      break;
+    }
+  }
 
   // Focus the composer when the panel opens.
   useEffect(() => {
@@ -559,6 +593,7 @@ export default function AssistantLauncher() {
     voiceNote.consume();
     setAttachments([]);
     setAttachError("");
+    if (trimmed) setLastQuestion(trimmed);
     void sendMessage({ text: trimmed, files });
     inputRef.current?.focus();
   }
@@ -570,6 +605,22 @@ export default function AssistantLauncher() {
 
   return (
     <div data-no-translate>
+      {voiceScreenOpen && liveVoice.active ? (
+        <VoiceScreen
+          live={liveVoice}
+          voiceNote={voiceNote}
+          copy={copy}
+          userCaption={userCaption}
+          assistantCaption={assistantCaption}
+          onClose={() => {
+            liveVoice.stop();
+            setVoiceScreenOpen(false);
+          }}
+          onSendPending={() => {
+            void submit("");
+          }}
+        />
+      ) : null}
       {/* Floating launcher — WhatsApp-style pill, bottom-right. */}
       {!open ? (
         <button
@@ -896,6 +947,7 @@ export default function AssistantLauncher() {
                 copy={copy}
                 disabled={disabled}
                 variant="launcher"
+                onToggle={toggleLiveVoice}
               />
               <textarea
                 ref={inputRef}
