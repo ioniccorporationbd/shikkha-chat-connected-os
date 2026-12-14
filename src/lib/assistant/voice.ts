@@ -1048,3 +1048,101 @@ export function useVoiceNote({
 
   return { supported, recording, elapsedMs, clip, transcript, error, start, stop, clear, consume };
 }
+
+/* ------------------------------------------------------------------ */
+/* Live voice conversation (voice-in → voice-out loop)                  */
+/* ------------------------------------------------------------------ */
+
+export type LiveVoiceState = {
+  /** `true` only when BOTH the mic recorder AND the speaker are available. */
+  supported: boolean;
+  /** `true` while the hands-free loop is switched on. */
+  active: boolean;
+  /** Flip the loop on/off (off also stops the mic + any playback at once). */
+  toggle: () => void;
+  /** Force it off without going through `toggle`. */
+  stop: () => void;
+};
+
+/**
+ * ChatGPT-style live voice chat: one switch turns the assistant into a
+ * continuous voice conversation —
+ *
+ *   switch on → mic arms → you speak (silence auto-submits) → the answer is
+ *   spoken aloud → when playback ends the mic re-arms → repeat.
+ *   switch off → the mic and any in-flight playback stop immediately.
+ *
+ * `busy` is the chat status (`submitted` / `streaming`): the loop NEVER opens
+ * the mic while a request is in flight, so it can't collide with a running
+ * turn and never touches auth/session/login.
+ *
+ * Re-arming is edge-based — once on enable, then once per finished answer —
+ * NOT on a generic "idle": idle also occurs in the micro-gap right after an
+ * auto-submit and would double-arm (the recorder has no double-start guard).
+ */
+export function useLiveVoice({
+  voiceNote,
+  speechOutput,
+  busy,
+}: {
+  voiceNote: VoiceNoteState;
+  speechOutput: SpeechOutputState;
+  busy: boolean;
+}): LiveVoiceState {
+  const supported = voiceNote.supported && speechOutput.supported;
+  const [active, setActive] = useState(false);
+
+  const start = voiceNote.start;
+  const stopNote = voiceNote.stop;
+  const recording = voiceNote.recording;
+  const stopSpeech = speechOutput.stop;
+  const speaking = speechOutput.speaking;
+
+  // Previous-value refs, synced inside the effect, so it only acts on the
+  // transitions we care about (enable, playback-end) and never re-arms twice.
+  const prevActiveRef = useRef(false);
+  const prevSpeakingRef = useRef(false);
+
+  useEffect(() => {
+    const wasActive = prevActiveRef.current;
+    const wasSpeaking = prevSpeakingRef.current;
+    prevActiveRef.current = active;
+    prevSpeakingRef.current = speaking;
+
+    if (!active) {
+      // Turning off: stop the mic AND any playback, once, on the falling edge.
+      if (wasActive) {
+        stopNote();
+        stopSpeech();
+      }
+      return;
+    }
+    if (!supported) return;
+
+    const justEnabled = active && !wasActive;
+    const answerEnded = wasSpeaking && !speaking;
+    if (!justEnabled && !answerEnded) return;
+
+    // Never re-open the mic while a request streams or while already recording.
+    if (busy || recording) return;
+
+    start();
+  }, [active, supported, busy, speaking, recording, start, stopNote, stopSpeech]);
+
+  useEffect(() => {
+    return () => {
+      stopNote();
+      stopSpeech();
+    };
+  }, [stopNote, stopSpeech]);
+
+  const toggle = useCallback(() => {
+    setActive((prev) => !prev);
+  }, []);
+
+  const stop = useCallback(() => {
+    setActive(false);
+  }, []);
+
+  return { supported, active, toggle, stop };
+}

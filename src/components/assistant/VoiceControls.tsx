@@ -9,9 +9,9 @@
  * presentational and themed per surface via the `variant` prop.
  */
 import { useEffect, useRef, useState } from "react";
-import { FiCheck, FiCopy, FiPlay, FiPause, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX, FiTrash2 } from "react-icons/fi";
+import { FiCheck, FiCopy, FiHeadphones, FiPlay, FiPause, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX, FiTrash2 } from "react-icons/fi";
 
-import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
+import type { AnswerMode, LiveVoiceState, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
 
 type Variant = "dashboard" | "launcher";
@@ -195,6 +195,62 @@ export function MicButton({
       }`}
     >
       <FiMic size={18} />
+    </button>
+  );
+}
+
+/**
+ * Live voice conversation switch (ChatGPT voice-mode style): a single toggle
+ * that starts the hands-free loop — speak a question, hear the answer, and the
+ * mic re-opens for the next one. Sits next to the mic button in the composer.
+ */
+export function LiveVoiceToggle({
+  live,
+  copy,
+  disabled,
+  variant = "dashboard",
+}: {
+  live: LiveVoiceState;
+  copy: ClientAssistantCopy;
+  disabled?: boolean;
+  variant?: Variant;
+}) {
+  const base =
+    variant === "launcher"
+      ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50"
+      : "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-50";
+  const color =
+    variant === "launcher"
+      ? "text-[#54656f] hover:bg-[#f0f2f5] hover:text-[#075E54]"
+      : "text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_9%,transparent)]";
+
+  if (!live.supported) {
+    return (
+      <button
+        type="button"
+        disabled
+        title={copy.liveVoiceUnsupported}
+        aria-label={copy.liveVoiceUnsupported}
+        className={`${base} ${color} opacity-40`}
+      >
+        <FiHeadphones size={18} />
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={live.toggle}
+      disabled={disabled}
+      title={live.active ? copy.liveVoiceStop : copy.liveVoiceStart}
+      aria-label={live.active ? copy.liveVoiceStop : copy.liveVoiceStart}
+      aria-pressed={live.active}
+      className={`${base} ${
+        live.active ? "animate-pulse bg-[#0ea5e9] text-white hover:bg-[#0284c7]" : color
+      }`}
+    >
+      <FiHeadphones size={18} />
     </button>
   );
 }

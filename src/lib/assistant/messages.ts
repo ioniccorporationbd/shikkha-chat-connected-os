@@ -59,6 +59,9 @@ export interface ClientAssistantCopy {
   voiceNoteRemove: string;
   voiceNoteRecording: string;
   voiceNoteHint: string;
+  liveVoiceStart: string;
+  liveVoiceStop: string;
+  liveVoiceUnsupported: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -119,6 +122,9 @@ const BN: ClientAssistantCopy = {
   voiceNoteRemove: "ভয়েস নোট মুছুন",
   voiceNoteRecording: "রেকর্ড হচ্ছে…",
   voiceNoteHint: "মাইকে চাপ দিয়ে বলুন — আপনার ভয়েস নোট তৈরি হবে",
+  liveVoiceStart: "লাইভ ভয়েস কথোপকথন শুরু করুন",
+  liveVoiceStop: "লাইভ ভয়েস কথোপকথন বন্ধ করুন",
+  liveVoiceUnsupported: "এই ব্রাউজারে লাইভ ভয়েস সমর্থিত নয়",
 };
 
 const EN: ClientAssistantCopy = {
@@ -179,6 +185,9 @@ const EN: ClientAssistantCopy = {
   voiceNoteRemove: "Remove voice note",
   voiceNoteRecording: "Recording…",
   voiceNoteHint: "Tap the mic and speak — your voice note will be created",
+  liveVoiceStart: "Start live voice chat",
+  liveVoiceStop: "Stop live voice chat",
+  liveVoiceUnsupported: "Live voice is not supported in this browser",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -254,6 +263,9 @@ const STAFF_BN: StaffAssistantCopy = {
   voiceNoteRemove: "ভয়েস নোট মুছুন",
   voiceNoteRecording: "রেকর্ড হচ্ছে…",
   voiceNoteHint: "মাইকে চাপ দিয়ে বলুন — আপনার ভয়েস নোট তৈরি হবে",
+  liveVoiceStart: "লাইভ ভয়েস কথোপকথন শুরু করুন",
+  liveVoiceStop: "লাইভ ভয়েস কথোপকথন বন্ধ করুন",
+  liveVoiceUnsupported: "এই ব্রাউজারে লাইভ ভয়েস সমর্থিত নয়",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -316,6 +328,9 @@ const STAFF_EN: StaffAssistantCopy = {
   voiceNoteRemove: "Remove voice note",
   voiceNoteRecording: "Recording…",
   voiceNoteHint: "Tap the mic and speak — your voice note will be created",
+  liveVoiceStart: "Start live voice chat",
+  liveVoiceStop: "Stop live voice chat",
+  liveVoiceUnsupported: "Live voice is not supported in this browser",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {

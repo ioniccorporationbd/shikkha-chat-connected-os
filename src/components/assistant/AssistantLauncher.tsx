@@ -46,7 +46,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -58,6 +58,7 @@ import {
   useSpeechInput,
   useSpeechOutput,
   useVoiceNote,
+  useLiveVoice,
   type AnswerMode,
   type MicLang,
   type SpeechInputState,
@@ -326,6 +327,10 @@ export default function AssistantLauncher() {
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
 
+  // Live voice conversation (hands-free): mic arms → speak → answer spoken →
+  // mic re-opens on playback end, repeating until toggled off.
+  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy });
+
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -453,7 +458,7 @@ export default function AssistantLauncher() {
   // Speak each completed answer once when voice/both is selected.
   const spokenAnswers = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (chatStatus !== "ready" || !wantsSpokenAnswer(answerMode)) return;
+    if (chatStatus !== "ready" || !(wantsSpokenAnswer(answerMode) || liveVoice.active)) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (spokenAnswers.current.has(last.id)) return;
@@ -461,7 +466,7 @@ export default function AssistantLauncher() {
     if (!text) return;
     spokenAnswers.current.add(last.id);
     speechOutput.speak(cleanAnswerText(text), last.id);
-  }, [messages, chatStatus, answerMode, speechOutput]);
+  }, [messages, chatStatus, answerMode, speechOutput, liveVoice.active]);
 
   // Focus the composer when the panel opens.
   useEffect(() => {
@@ -885,6 +890,12 @@ export default function AssistantLauncher() {
                 disabled={disabled || busy}
                 variant="launcher"
                 onActivate={() => setShowVoiceOptions(true)}
+              />
+              <LiveVoiceToggle
+                live={liveVoice}
+                copy={copy}
+                disabled={disabled}
+                variant="launcher"
               />
               <textarea
                 ref={inputRef}

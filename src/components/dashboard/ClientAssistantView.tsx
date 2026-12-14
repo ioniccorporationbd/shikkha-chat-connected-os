@@ -22,7 +22,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -34,6 +34,7 @@ import {
   useSpeechInput,
   useSpeechOutput,
   useVoiceNote,
+  useLiveVoice,
   type AnswerMode,
   type MicLang,
   type SpeechInputState,
@@ -258,6 +259,10 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
 
   const busy = chatStatus === "submitted" || chatStatus === "streaming";
 
+  // Live voice conversation (hands-free): mic arms → speak → answer spoken →
+  // mic re-opens on playback end, repeating until toggled off.
+  const liveVoice = useLiveVoice({ voiceNote, speechOutput, busy });
+
   // Track the last thing the user said/did so "Auto" mic language follows the
   // conversation language when the composer is empty.
   useEffect(() => {
@@ -352,7 +357,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   // chose voice or both. Keyed by message id so re-renders don't re-read it.
   const spokenAnswers = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (chatStatus !== "ready" || !wantsSpokenAnswer(answerMode)) return;
+    if (chatStatus !== "ready" || !(wantsSpokenAnswer(answerMode) || liveVoice.active)) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (spokenAnswers.current.has(last.id)) return;
@@ -360,7 +365,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     if (!text) return;
     spokenAnswers.current.add(last.id);
     speechOutput.speak(cleanAnswerText(text), last.id);
-  }, [messages, chatStatus, answerMode, speechOutput]);
+  }, [messages, chatStatus, answerMode, speechOutput, liveVoice.active]);
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
@@ -623,6 +628,11 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               copy={copy}
               disabled={disabled || busy}
               onActivate={() => setShowVoiceOptions(true)}
+            />
+            <LiveVoiceToggle
+              live={liveVoice}
+              copy={copy}
+              disabled={disabled}
             />
             <textarea
               ref={inputRef}
