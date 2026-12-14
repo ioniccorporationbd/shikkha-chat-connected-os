@@ -530,6 +530,7 @@ export default function AssistantLauncher() {
       };
       setMessages((prev) => [...prev, guestQuestion, loginReply]);
       setAttachments([]);
+      voiceNote.consume();
       setAttachError("");
       inputRef.current?.focus();
       return;
