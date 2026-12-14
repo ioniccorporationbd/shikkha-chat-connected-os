@@ -580,7 +580,8 @@ export default function AssistantLauncher() {
         return;
       }
     }
-    if (clip) files.push(buildClipPart(clip));
+    // Live-voice turns are spoken, not voice notes — no clip bubble for them.
+    if (clip && !liveVoice.active) files.push(buildClipPart(clip));
     voiceNote.consume();
     setAttachments([]);
     setAttachError("");
@@ -892,11 +893,11 @@ export default function AssistantLauncher() {
                 <VoiceOptionsClose copy={copy} onClose={() => setShowVoiceOptions(false)} variant="launcher" />
               </div>
             ) : null}
-            {voiceNote.recording ? (
+            {!liveVoice.active && voiceNote.recording ? (
               <div className="mb-1.5">
                 <VoiceNoteRecordingBar elapsedMs={voiceNote.elapsedMs} copy={copy} variant="launcher" onStop={voiceNote.stop} />
               </div>
-            ) : voiceNote.clip ? (
+            ) : !liveVoice.active && voiceNote.clip ? (
               <div className="mb-1.5">
                 <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="launcher" onRemove={voiceNote.clear} />
               </div>

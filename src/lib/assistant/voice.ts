@@ -1402,13 +1402,13 @@ function matchStopPrefix(normalized: string): { stop: boolean; rest: string } {
 
 function looksLikeEcho(heardNorm: string, answerNorm: string): boolean {
   if (!answerNorm) return false;
-  const words = heardNorm.split(" ").filter(Boolean);
-  if (!words.length) return true;
+  const words = heardNorm.split(" ").filter((w) => w.length >= 2);
+  if (words.length < 2) return false;
   let hit = 0;
   for (const word of words) {
     if (answerNorm.includes(word)) hit += 1;
   }
-  return hit / words.length >= 0.6;
+  return hit / words.length >= 0.7;
 }
 
 /**
@@ -1577,9 +1577,18 @@ export function useLiveVoice({
     let locked = false;
     let rec: SpeechRecognitionLike | null = null;
     let retryTimer: number | undefined;
+    let stableText = "";
+    let stableTimer: number | undefined;
+
+    const clearStable = () => {
+      if (stableTimer) window.clearTimeout(stableTimer);
+      stableTimer = undefined;
+      stableText = "";
+    };
 
     const halt = () => {
       stopped = true;
+      clearStable();
       if (retryTimer) window.clearTimeout(retryTimer);
       if (rec) {
         try {
@@ -1591,17 +1600,27 @@ export function useLiveVoice({
       }
     };
 
+    const takeOver = (question: string) => {
+      locked = true;
+      clearStable();
+      stopSpeech();
+      if (busyRef.current) stopChatRef.current?.();
+      halt();
+      setHeard("");
+      onSpokenQuestionRef.current?.(question);
+    };
+
     const react = (text: string, isFinal: boolean) => {
       if (locked || stopped) return;
       const norm = normalizeSpoken(text);
       if (!norm) return;
-      if (looksLikeEcho(norm, normalizeSpoken(spokenAnswerRef.current?.() ?? ""))) return;
       setHeard(text.trim());
-      const { stop: stopped_, rest } = matchStopPrefix(norm);
-      if (stopped_) {
+      const { stop: isStop, rest } = matchStopPrefix(norm);
+      if (isStop) {
         // "stop" → silence the answer at once; if they kept talking after the
         // stop word, that tail is the next question.
         locked = true;
+        clearStable();
         stopSpeech();
         if (busyRef.current) stopChatRef.current?.();
         halt();
@@ -1611,13 +1630,27 @@ export function useLiveVoice({
         }
         return;
       }
+      const answerNorm = normalizeSpoken(spokenAnswerRef.current?.() ?? "");
+      if (looksLikeEcho(norm, answerNorm)) {
+        clearStable();
+        return;
+      }
       if (isFinal) {
-        locked = true;
-        stopSpeech();
-        if (busyRef.current) stopChatRef.current?.();
-        halt();
-        setHeard("");
-        onSpokenQuestionRef.current?.(norm);
+        takeOver(norm);
+        return;
+      }
+      // Interim-only recognition: browsers often never mark the utterance
+      // final while the assistant is still talking. A STABLE interim — same
+      // words for ~650 ms with at least two words — is treated as the user's
+      // new question so they can interrupt before the answer finishes.
+      if (norm.split(" ").filter((w) => w.length >= 2).length < 2) return;
+      if (norm !== stableText) {
+        stableText = norm;
+        if (stableTimer) window.clearTimeout(stableTimer);
+        stableTimer = window.setTimeout(() => {
+          if (locked || stopped) return;
+          takeOver(stableText);
+        }, 650);
       }
     };
 
@@ -1657,6 +1690,7 @@ export function useLiveVoice({
 
     boot();
     return () => {
+      clearStable();
       if (retryTimer) window.clearTimeout(retryTimer);
       stopped = true;
       if (rec) {

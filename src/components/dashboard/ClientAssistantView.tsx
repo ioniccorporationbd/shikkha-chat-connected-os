@@ -406,7 +406,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     setAttachError("");
     try {
       const files = attachments.length ? await buildFileParts(attachments) : [];
-      if (clip) files.push(buildClipPart(clip));
+      // Live-voice turns are spoken, not voice notes — no clip bubble for them.
+      if (clip && !liveVoice.active) files.push(buildClipPart(clip));
       setAttachments([]);
       voiceNote.consume();
       void sendMessage({ text: trimmed, files });
@@ -599,7 +600,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           </div>
         ) : null}
 
-        {voiceNote.recording ? (
+        {!liveVoice.active && voiceNote.recording ? (
           <div className="mt-2">
             <VoiceNoteRecordingBar
               elapsedMs={voiceNote.elapsedMs}
@@ -608,7 +609,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               onStop={voiceNote.stop}
             />
           </div>
-        ) : voiceNote.clip ? (
+        ) : !liveVoice.active && voiceNote.clip ? (
           <div className="mt-2">
             <VoiceNoteChip
               url={voiceNote.clip.url}
