@@ -649,6 +649,13 @@ export function useSpeechOutput(language: string): SpeechOutputState {
 
 const subscribeNoop = () => () => {};
 
+/** Voice-activity auto-stop tuning (see useVoiceNote). RMS is on a normalised
+ *  0-1 scale from the analyser's time-domain samples. */
+const VAD_SPEECH_RMS = 0.02;
+const VAD_SILENCE_MS = 1800;
+const VAD_MAX_MS = 60_000;
+const VAD_TICK_MS = 100;
+
 function getRecorderSupported(): boolean {
   return (
     typeof navigator !== "undefined" &&
@@ -700,15 +707,22 @@ function pickRecorderMime(): string {
 export function useVoiceNote({
   language,
   resolveLang,
+  onAutoSubmit,
 }: {
   language: string;
   resolveLang?: () => string;
+  /** Called when a spoken question auto-finalizes after silence so the surface
+   *  can send it as a normal turn (no manual Send tap). */
+  onAutoSubmit?: () => void;
 }): VoiceNoteState {
   const [recording, setRecording] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [clip, setClip] = useState<VoiceClip | null>(null);
   const [transcript, setTranscript] = useState("");
   const [error, setError] = useState("");
+  // Bumped when a VAD auto-stop finalizes a spoken question; the effect below
+  // re-runs exactly once per finalized recording to hand the clip to onAutoSubmit.
+  const [autoSubmitTick, setAutoSubmitTick] = useState(0);
 
   // MediaRecorder capability is a client-only fact. `useSyncExternalStore` gives
   // the server a stable `false` snapshot and the client the real value with no
@@ -729,6 +743,15 @@ export function useVoiceNote({
   const clipRef = useRef<VoiceClip | null>(null);
   const langRef = useRef(language);
   const resolveLangRef = useRef(resolveLang);
+  const onAutoSubmitRef = useRef<(() => void) | undefined>(onAutoSubmit);
+  // Voice-activity detection refs (mic level -> auto-stop on silence).
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const vadTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speechStartedRef = useRef(false);
+  const lastVoiceAtRef = useRef(0);
+  const autoSubmitFlagRef = useRef(false);
+  const autoSubmitFiredRef = useRef(0);
   // Keep refs in sync AFTER render (ref writes belong in effects, not render).
   useEffect(() => {
     clipRef.current = clip;
@@ -737,6 +760,9 @@ export function useVoiceNote({
     langRef.current = language;
     resolveLangRef.current = resolveLang;
   }, [language, resolveLang]);
+  useEffect(() => {
+    onAutoSubmitRef.current = onAutoSubmit;
+  }, [onAutoSubmit]);
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -746,6 +772,21 @@ export function useVoiceNote({
   }, []);
 
   const releaseStream = useCallback(() => {
+    // Tear down voice-activity detection first - it reads the same mic stream.
+    if (vadTimerRef.current) {
+      clearInterval(vadTimerRef.current);
+      vadTimerRef.current = null;
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx) {
+      try {
+        void ctx.close();
+      } catch {
+        /* ignore */
+      }
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
     const stream = streamRef.current;
     if (stream) {
       stream.getTracks().forEach((track) => {
@@ -807,6 +848,7 @@ export function useVoiceNote({
     setTranscript("");
     setElapsedMs(0);
     setError("");
+    setAutoSubmitTick(0);
   }, []);
 
   const start = useCallback(() => {
@@ -831,6 +873,9 @@ export function useVoiceNote({
     setClip(null);
     setTranscript("");
     setElapsedMs(0);
+    autoSubmitFlagRef.current = false;
+    autoSubmitFiredRef.current = 0;
+    setAutoSubmitTick(0);
 
     // 1) Silent transcript (best-effort): captured for the `text` half of the turn.
     const Ctor = getRecognitionCtor();
@@ -890,6 +935,11 @@ export function useVoiceNote({
             mimeType: blob.type || type,
             durationMs: startTsRef.current ? Date.now() - startTsRef.current : 0,
           });
+          // A silence auto-stop asked for the turn to send itself.
+          if (autoSubmitFlagRef.current) {
+            autoSubmitFlagRef.current = false;
+            setAutoSubmitTick((tick) => tick + 1);
+          }
         };
         mediaRecorderRef.current = recorder;
         startTsRef.current = Date.now();
@@ -898,6 +948,54 @@ export function useVoiceNote({
         timerRef.current = setInterval(() => {
           setElapsedMs(Date.now() - startTsRef.current);
         }, 200);
+
+        // Voice-activity auto-stop: once the speaker has said something and then
+        // gone quiet, finalize so the note auto-submits - one tap, ask, sent.
+        const AudioCtor: typeof AudioContext | undefined =
+          typeof window === "undefined"
+            ? undefined
+            : window.AudioContext ??
+              (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtor) {
+          try {
+            const audioCtx = new AudioCtor();
+            const source = audioCtx.createMediaStreamSource(stream);
+            const analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            source.connect(analyser);
+            audioCtxRef.current = audioCtx;
+            analyserRef.current = analyser;
+            speechStartedRef.current = false;
+            lastVoiceAtRef.current = 0;
+            const samples = new Uint8Array(analyser.fftSize);
+            vadTimerRef.current = setInterval(() => {
+              const node = analyserRef.current;
+              if (!node) return;
+              node.getByteTimeDomainData(samples);
+              let sumSquares = 0;
+              for (let i = 0; i < samples.length; i += 1) {
+                const amp = (samples[i] - 128) / 128;
+                sumSquares += amp * amp;
+              }
+              const rms = Math.sqrt(sumSquares / samples.length);
+              const now = Date.now();
+              if (rms >= VAD_SPEECH_RMS) {
+                speechStartedRef.current = true;
+                lastVoiceAtRef.current = now;
+                return;
+              }
+              const spoke = speechStartedRef.current;
+              const silenceFor = now - lastVoiceAtRef.current;
+              const tooLong = startTsRef.current > 0 && now - startTsRef.current >= VAD_MAX_MS;
+              if (tooLong || (spoke && silenceFor >= VAD_SILENCE_MS)) {
+                autoSubmitFlagRef.current = true;
+                stop();
+              }
+            }, VAD_TICK_MS);
+          } catch {
+            /* VAD is best-effort - without it the user stops + reviews manually. */
+          }
+        }
       })
       .catch((err: unknown) => {
         const name = err && typeof err === "object" && "name" in err ? String((err as { name: unknown }).name) : "";
@@ -907,7 +1005,21 @@ export function useVoiceNote({
         stopTimer();
         releaseStream();
       });
-  }, [releaseStream, stopRecognition, stopTimer]);
+  }, [releaseStream, stopRecognition, stopTimer, stop]);
+
+  // Auto-submit a spoken question: after a VAD auto-stop finalizes the clip,
+  // hand it to the surface to send as a normal turn (no manual Send tap). Only
+  // fire once the transcript has words, so we never post an audio-only turn.
+  useEffect(() => {
+    if (autoSubmitTick === 0) return;
+    if (!clip) return;
+    if (!transcript.trim()) return;
+    // Fire at most once per finalized recording, even if a late recognition
+    // chunk lands after this effect first runs.
+    if (autoSubmitFiredRef.current === autoSubmitTick) return;
+    autoSubmitFiredRef.current = autoSubmitTick;
+    onAutoSubmitRef.current?.();
+  }, [autoSubmitTick, clip, transcript]);
 
   // Release the mic + any object URL when the surface unmounts.
   useEffect(() => {

@@ -214,6 +214,11 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         lastMessage: lastUserTextRef.current,
         uiLanguage: language,
       }),
+    // Silence auto-stop hands the just-recorded question here; reuse submit so
+    // auth, guards, consume() and the guest path all stay in one place.
+    onAutoSubmit: () => {
+      void submit("");
+    },
   });
   const micState: SpeechInputState = voiceNote.supported
     ? {
