@@ -258,6 +258,10 @@ export default function AssistantLauncher() {
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
   const speechOutput = useSpeechOutput(language);
+  // True when the current question came from speech (typed questions get a
+  // text-only answer).
+  const [voiceTurn, setVoiceTurn] = useState(false);
+  const dictatedRef = useRef(false);
   const speechInput = useSpeechInput({
     language,
     resolveLang: () =>
@@ -267,6 +271,7 @@ export default function AssistantLauncher() {
         uiLanguage: language,
       }),
     onFinal: (text) => {
+      dictatedRef.current = true;
       setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
       inputRef.current?.focus();
     },
@@ -489,8 +494,8 @@ export default function AssistantLauncher() {
   useSpokenAnswers({
     messages,
     chatStatus,
-    answerMode,
     liveActive: liveVoice.active,
+    voiceTurn,
     speechOutput,
   });
 
@@ -527,6 +532,8 @@ export default function AssistantLauncher() {
     const clip = voiceNote.clip;
     const trimmed = text.trim() || voiceNote.transcript.trim();
     if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
+    setVoiceTurn(liveVoice.active || !!clip || !!voiceNote.transcript.trim() || dictatedRef.current);
+    dictatedRef.current = false;
     setDraft("");
 
     // Auth source of truth that flips the instant a visitor signs in: the store is
@@ -928,7 +935,10 @@ export default function AssistantLauncher() {
               <textarea
                 ref={inputRef}
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => {
+                  dictatedRef.current = false;
+                  setDraft(event.target.value);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();

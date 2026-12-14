@@ -186,6 +186,10 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   draftRef.current = draft;
   const lastUserTextRef = useRef("");
   const speechOutput = useSpeechOutput(language);
+  // True when the current question came from speech (typed questions get a
+  // text-only answer).
+  const [voiceTurn, setVoiceTurn] = useState(false);
+  const dictatedRef = useRef(false);
   const speechInput = useSpeechInput({
     language,
     resolveLang: () =>
@@ -195,6 +199,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
         uiLanguage: language,
       }),
     onFinal: (text) => {
+      dictatedRef.current = true;
       setDraft((prev) => (prev ? `${prev.trim()} ${text}`.trim() : text));
       // Enter-to-send users expect to send right after speaking.
       inputRef.current?.focus();
@@ -389,8 +394,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   useSpokenAnswers({
     messages,
     chatStatus,
-    answerMode,
     liveActive: liveVoice.active,
+    voiceTurn,
     speechOutput,
   });
 
@@ -403,6 +408,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     const clip = voiceNote.clip;
     const trimmed = text.trim() || voiceNote.transcript.trim();
     if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
+    setVoiceTurn(liveVoice.active || !!clip || !!voiceNote.transcript.trim() || dictatedRef.current);
+    dictatedRef.current = false;
     setDraft("");
     setAttachError("");
     try {
@@ -660,7 +667,10 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             <textarea
               ref={inputRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                  dictatedRef.current = false;
+                  setDraft(event.target.value);
+                }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();

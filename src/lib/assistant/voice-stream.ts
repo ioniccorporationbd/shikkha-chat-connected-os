@@ -23,12 +23,7 @@ import { useEffect, useRef } from "react";
 import type { UIMessage } from "ai";
 
 import { cleanAnswerText } from "@/lib/assistant/format";
-import {
-  wantsSpokenAnswer,
-  type AnswerMode,
-  type SpeechOutputState,
-  type SpeechStream,
-} from "@/lib/assistant/voice";
+import type { SpeechOutputState, SpeechStream } from "@/lib/assistant/voice";
 
 function rawTextOf(message: UIMessage): string {
   return (message.parts ?? [])
@@ -57,29 +52,37 @@ type OpenStream = { id: string; stream: SpeechStream; spokenText: string };
 export function useSpokenAnswers({
   messages,
   chatStatus,
-  answerMode,
   liveActive,
+  voiceTurn,
   speechOutput,
 }: {
   messages: UIMessage[];
   /** useChat status: "submitted" | "streaming" | "ready" | "error" */
   chatStatus: string;
-  answerMode: AnswerMode;
   /** Live voice always speaks its answers, regardless of the answer-mode picker. */
   liveActive: boolean;
+  /**
+   * True when THIS turn's question came from speech (live voice, voice note or
+   * mic dictation). Typed questions get a text-only answer — never auto-spoken.
+   */
+  voiceTurn: boolean;
   speechOutput: SpeechOutputState;
 }) {
   const spokenRef = useRef<Set<string>>(new Set());
   const streamRef = useRef<OpenStream | null>(null);
 
   useEffect(() => {
-    const wantsSpeech = wantsSpokenAnswer(answerMode) || liveActive;
+    // Only speech-originated turns (live voice, voice note, mic dictation) get
+    // a spoken answer. A question typed into the input gets TEXT ONLY, even if
+    // the saved answer mode happens to be voice/both.
+    const wantsSpeech = liveActive || voiceTurn;
     if (!wantsSpeech) {
       const open = streamRef.current;
       if (open) {
         open.stream.cancel();
         streamRef.current = null;
       }
+      if (speechOutput.speaking) speechOutput.stop();
       return;
     }
 
@@ -132,7 +135,7 @@ export function useSpokenAnswers({
     if (!text || spokenRef.current.has(last.id)) return;
     spokenRef.current.add(last.id);
     speechOutput.speak(text, last.id);
-  }, [messages, chatStatus, answerMode, liveActive, speechOutput]);
+  }, [messages, chatStatus, liveActive, voiceTurn, speechOutput]);
 
   // Cancel any in-flight speech stream when the surface unmounts.
   useEffect(() => {
