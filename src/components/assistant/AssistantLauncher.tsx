@@ -35,7 +35,8 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { FiFile, FiImage, FiRefreshCw, FiSend, FiSquare, FiX } from "react-icons/fi";
+import { FiArrowUp, FiFile, FiImage, FiPlus, FiRefreshCw, FiSquare, FiX } from "react-icons/fi";
+import { MdGraphicEq } from "react-icons/md";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -47,7 +48,7 @@ import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/m
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceBar, LiveVoiceToggle, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceBar, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -902,7 +903,7 @@ export default function AssistantLauncher() {
                 <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="launcher" onRemove={voiceNote.clear} />
               </div>
             ) : null}
-            <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${micState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
+            <div className={`flex items-end gap-1 rounded-[24px] bg-white px-2 py-1.5 shadow-sm transition ${micState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
@@ -911,7 +912,7 @@ export default function AssistantLauncher() {
                 aria-label={copy.attachPhotos}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54] disabled:opacity-50"
               >
-                <FiImage size={18} />
+                <FiPlus size={20} />
               </button>
               <input
                 ref={photoInputRef}
@@ -922,23 +923,6 @@ export default function AssistantLauncher() {
                 onChange={(event) => {
                   addFiles(event.target.files);
                   event.target.value = "";
-                }}
-              />
-              <MicButton
-                state={micState}
-                copy={copy}
-                disabled={disabled || busy}
-                variant="launcher"
-                onActivate={() => setShowVoiceOptions(true)}
-              />
-              <LiveVoiceToggle
-                live={liveVoice}
-                copy={copy}
-                disabled={disabled}
-                variant="launcher"
-                onToggle={() => {
-                  setOpen(true);
-                  liveVoice.toggle();
                 }}
               />
               <textarea
@@ -962,7 +946,14 @@ export default function AssistantLauncher() {
                 }
                 aria-label={copy.placeholder}
                 data-no-translate
-                className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
+                className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
+              />
+              <MicButton
+                state={micState}
+                copy={copy}
+                disabled={disabled || busy}
+                variant="launcher"
+                onActivate={() => setShowVoiceOptions(true)}
               />
               {busy ? (
                 <button
@@ -970,21 +961,48 @@ export default function AssistantLauncher() {
                   onClick={() => void stop()}
                   title={copy.stop}
                   aria-label={copy.stop}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition"
                   style={{ backgroundColor: "#ef4444" }}
                 >
                   <FiSquare size={14} />
                 </button>
-              ) : (
+              ) : draft.trim() || voiceNote.transcript.trim() || attachments.length > 0 || voiceNote.clip ? (
                 <button
                   type="submit"
-                  disabled={disabled || (!draft.trim() && !voiceNote.transcript.trim() && attachments.length === 0 && !voiceNote.clip)}
+                  disabled={disabled}
                   title={copy.send}
                   aria-label={copy.send}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"
-                  style={{ backgroundColor: WA.accent }}
+                  style={{ backgroundColor: "#2563eb" }}
                 >
-                  <FiSend size={16} />
+                  <FiArrowUp size={18} />
+                </button>
+              ) : liveVoice.supported ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(true);
+                    liveVoice.toggle();
+                  }}
+                  disabled={disabled}
+                  title={liveVoice.active ? copy.liveVoiceStop : copy.liveVoiceStart}
+                  aria-label={liveVoice.active ? copy.liveVoiceStop : copy.liveVoiceStart}
+                  aria-pressed={liveVoice.active}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45 ${liveVoice.active ? "animate-pulse" : ""}`}
+                  style={{ backgroundColor: liveVoice.active ? "#ef4444" : "#2563eb" }}
+                >
+                  <MdGraphicEq size={18} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title={copy.liveVoiceUnsupported}
+                  aria-label={copy.liveVoiceUnsupported}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm opacity-60"
+                  style={{ backgroundColor: "#cbd5e1" }}
+                >
+                  <MdGraphicEq size={18} />
                 </button>
               )}
             </div>
