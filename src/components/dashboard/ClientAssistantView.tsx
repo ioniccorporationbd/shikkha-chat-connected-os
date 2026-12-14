@@ -20,9 +20,9 @@ import { FiFile, FiImage, FiRefreshCw, FiSend, FiSquare, FiUser, FiX } from "rea
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistant/messages";
-import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -33,8 +33,10 @@ import {
   wantsTextAnswer,
   useSpeechInput,
   useSpeechOutput,
+  useVoiceNote,
   type AnswerMode,
   type MicLang,
+  type SpeechInputState,
   type SpeechOutputState,
 } from "@/lib/assistant/voice";
 
@@ -69,6 +71,18 @@ function TypingDots() {
 
 function FilePartChip({ file }: { file: FileUIPart }) {
   const isImage = (file.mediaType || "").startsWith("image/");
+  const isAudio = (file.mediaType || "").startsWith("audio/");
+  if (isAudio) {
+    return (
+      // A recorded voice note sent with the turn — plays the real clip inline.
+      <audio
+        controls
+        src={file.url}
+        className="h-9 max-w-[240px] rounded-full"
+        aria-label={file.filename || "voice note"}
+      />
+    );
+  }
   if (isImage) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
@@ -187,6 +201,31 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       }
     },
   });
+  // Recording the question as a real VOICE clip (MediaRecorder) so the input
+  // shows a playable voice note instead of dumped text. The spoken words are
+  // still transcribed silently and travel as the turn's `text` so the records
+  // answer stays correct; the clip rides along as a display-only audio part.
+  // Falls back to classic dictation when the browser cannot record.
+  const voiceNote = useVoiceNote({
+    language,
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+  });
+  const micState: SpeechInputState = voiceNote.supported
+    ? {
+        supported: true,
+        listening: voiceNote.recording,
+        interim: "",
+        error: voiceNote.error,
+        start: voiceNote.start,
+        stop: voiceNote.stop,
+        toggle: () => (voiceNote.recording ? voiceNote.stop() : voiceNote.start()),
+      }
+    : speechInput;
   useEffect(() => {
     setAnswerMode(loadAnswerMode());
     setMicLang(loadMicLang());
@@ -321,13 +360,19 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
   async function submit(text: string) {
-    const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || busy) return;
+    // The question can be typed, dictated, or spoken into a voice note. When a
+    // clip is pending, the silent transcript is the turn's text; the clip is
+    // attached separately as a display-only audio part.
+    const clip = voiceNote.clip;
+    const trimmed = text.trim() || voiceNote.transcript.trim();
+    if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
     setDraft("");
     setAttachError("");
     try {
       const files = attachments.length ? await buildFileParts(attachments) : [];
+      if (clip) files.push(buildClipPart(clip));
       setAttachments([]);
+      voiceNote.consume();
       void sendMessage({ text: trimmed, files });
     } catch {
       setAttachError(copy.attachFailed);
@@ -518,6 +563,27 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           </div>
         ) : null}
 
+        {voiceNote.recording ? (
+          <div className="mt-2">
+            <VoiceNoteRecordingBar
+              elapsedMs={voiceNote.elapsedMs}
+              copy={copy}
+              variant="dashboard"
+              onStop={voiceNote.stop}
+            />
+          </div>
+        ) : voiceNote.clip ? (
+          <div className="mt-2">
+            <VoiceNoteChip
+              url={voiceNote.clip.url}
+              durationMs={voiceNote.clip.durationMs}
+              copy={copy}
+              variant="dashboard"
+              onRemove={voiceNote.clear}
+            />
+          </div>
+        ) : null}
+
         <form
           className="mt-2"
           onSubmit={(event) => {
@@ -525,7 +591,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             void submit(draft);
           }}
         >
-          <div className={`flex items-end gap-1.5 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition ${speechInput.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]"}`}>
+          <div className={`flex items-end gap-1.5 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-1.5 py-1.5 transition ${micState.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]"}`}>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
@@ -548,7 +614,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               }}
             />
             <MicButton
-              state={speechInput}
+              state={micState}
               copy={copy}
               disabled={disabled || busy}
               onActivate={() => setShowVoiceOptions(true)}
@@ -565,7 +631,13 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               }}
               rows={1}
               disabled={disabled}
-              placeholder={speechInput.listening && speechInput.interim ? speechInput.interim : copy.placeholder}
+              placeholder={
+                voiceNote.recording
+                  ? copy.voiceNoteRecording
+                  : speechInput.listening && speechInput.interim
+                    ? speechInput.interim
+                    : copy.placeholder
+              }
               aria-label={copy.placeholder}
               data-no-translate
               className="ai-composer-textarea max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
@@ -583,7 +655,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             ) : (
               <button
                 type="submit"
-                disabled={disabled || (!draft.trim() && attachments.length === 0)}
+                disabled={disabled || (!draft.trim() && !voiceNote.transcript.trim() && attachments.length === 0 && !voiceNote.clip)}
                 title={copy.send}
                 aria-label={copy.send}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#DF0513] text-white transition disabled:opacity-45"

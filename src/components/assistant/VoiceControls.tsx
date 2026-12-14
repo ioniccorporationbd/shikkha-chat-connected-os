@@ -8,8 +8,8 @@
  * All logic lives in `@/lib/assistant/voice` (Web Speech API); these pieces are
  * presentational and themed per surface via the `variant` prop.
  */
-import { useEffect, useState } from "react";
-import { FiCheck, FiCopy, FiPlay, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX } from "react-icons/fi";
+import { useEffect, useRef, useState } from "react";
+import { FiCheck, FiCopy, FiPlay, FiPause, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX, FiTrash2 } from "react-icons/fi";
 
 import type { AnswerMode, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
@@ -380,6 +380,153 @@ export function VoiceReplyCard({
           <span>{copy.replayAnswer}</span>
         </button>
       </div>
+    </div>
+  );
+}
+
+
+/**
+ * The composer's recorded VOICE NOTE — a real audio clip captured with
+ * `MediaRecorder`, shown in the input area instead of transcribed text. Plays
+ * the recorded blob URL (not TTS), with a decorative waveform, the clip's real
+ * duration, and a delete button. Matches the pink/red voice-note language of
+ * `VoiceReplyCard`.
+ */
+export function VoiceNoteChip({
+  url,
+  durationMs,
+  copy,
+  variant = "dashboard",
+  onRemove,
+}: {
+  url: string;
+  durationMs: number;
+  copy: ClientAssistantCopy;
+  variant?: Variant;
+  onRemove: () => void;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const total = Math.max(1, Math.round(durationMs / 1000));
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+  const toggle = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+    } else {
+      el.currentTime = 0;
+      void el.play();
+    }
+  };
+
+  const cardClass =
+    variant === "launcher"
+      ? "rounded-2xl border border-black/5 bg-white/95 shadow-sm"
+      : "rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_7%,var(--color-white))]";
+
+  return (
+    <div className={`w-full max-w-[360px] px-3.5 py-3 ${cardClass}`}>
+      <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[#c0304e]">
+        {copy.voiceNoteLabel}
+      </div>
+      <div className="flex items-center gap-3 rounded-xl bg-black/[0.03] px-3 py-2.5">
+        <button
+          type="button"
+          onClick={toggle}
+          title={playing ? copy.voiceNotePause : copy.voiceNotePlay}
+          aria-label={playing ? copy.voiceNotePause : copy.voiceNotePlay}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white shadow-sm transition hover:bg-[#be123c]"
+        >
+          {playing ? <FiPause size={15} /> : <FiPlay size={16} className="ml-0.5" />}
+        </button>
+        <div className="flex flex-1 flex-col gap-1">
+          <div className="flex h-8 items-center justify-between gap-[2px]">
+            {WAVE_BARS.map((height, index) => {
+              const played = playing && index / WAVE_BARS.length <= (total ? elapsed / total : 0);
+              return (
+                <span
+                  key={index}
+                  className={`w-[2px] rounded-full transition-all duration-200 ${played ? "bg-[#e11d48]" : "bg-[#f3b0bd]"}`}
+                  style={{ height: `${height}px`, opacity: playing && !played ? 0.55 : 1 }}
+                />
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between text-[10px] tabular-nums leading-none text-[#9aa4ad]">
+            <span>{fmt(elapsed)}</span>
+            <span>{fmt(total)}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onRemove}
+          title={copy.voiceNoteRemove}
+          aria-label={copy.voiceNoteRemove}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#9aa4ad] transition hover:bg-[#fee2e2] hover:text-[#dc2626]"
+        >
+          <FiTrash2 size={15} />
+        </button>
+      </div>
+      <audio
+        ref={audioRef}
+        src={url}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setElapsed(0);
+        }}
+        onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
+        className="hidden"
+      />
+    </div>
+  );
+}
+
+/**
+ * Live "recording…" bar shown in the composer while a clip is being captured —
+ * pulsing red dot, elapsed clock, and a Stop button. Replaces the textarea so
+ * the user sees that a VOICE is being produced, not text.
+ */
+export function VoiceNoteRecordingBar({
+  elapsedMs,
+  copy,
+  variant = "dashboard",
+  onStop,
+}: {
+  elapsedMs: number;
+  copy: ClientAssistantCopy;
+  variant?: Variant;
+  onStop: () => void;
+}) {
+  const secs = Math.max(0, Math.floor(elapsedMs / 1000));
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const wrap =
+    variant === "launcher"
+      ? "border-black/10 bg-white"
+      : "border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_6%,var(--color-white))]";
+  return (
+    <div className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 ${wrap}`}>
+      <span className="relative flex h-3 w-3 shrink-0">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#e11d48] opacity-60" />
+        <span className="relative inline-flex h-3 w-3 rounded-full bg-[#e11d48]" />
+      </span>
+      <span className="flex-1 text-[12px] font-medium text-[#c0304e]">{copy.voiceNoteRecording}</span>
+      <span className="text-[12px] tabular-nums text-[#9aa4ad]">{fmt(secs)}</span>
+      <button
+        type="button"
+        onClick={onStop}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e11d48] text-white transition hover:bg-[#be123c]"
+        title={copy.voiceNotePause}
+        aria-label={copy.voiceNotePause}
+      >
+        <FiSquare size={13} />
+      </button>
     </div>
   );
 }

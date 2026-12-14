@@ -12,7 +12,7 @@
  * No API keys, no server changes, no effect on auth/session/login: the browser
  * does both halves locally.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export type AnswerMode = "text" | "voice" | "both";
 
@@ -629,4 +629,310 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   }, [cancelAll]);
 
   return { supported: speechOutputSupported(), speaking, activeId, speak, stop };
+}
+
+
+/* ------------------------------------------------------------------ */
+/* voice NOTEs (audio input)                                           */
+/* ------------------------------------------------------------------ */
+/*
+ * Records a real audio clip with `MediaRecorder` so the composer can show a
+ * playable voice note INSTEAD of dumping transcribed words into the textarea.
+ * A parallel `SpeechRecognition` session still runs silently to capture the
+ * spoken transcript; the transcript is what travels as `text` to the existing
+ * `/api/assistant/chat` route, so the records answer stays correct (there is no
+ * server-side speech-to-text). The clip itself is a display-only `audio/*` file
+ * part that the server strips before the answer path (see attachments.ts).
+ *
+ * Fully browser-local for the input half — no API keys, no auth changes.
+ */
+
+const subscribeNoop = () => () => {};
+
+function getRecorderSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    !!navigator.mediaDevices?.getUserMedia &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
+export type VoiceClip = {
+  url: string;
+  blob: Blob;
+  mimeType: string;
+  durationMs: number;
+};
+
+export type VoiceNoteState = {
+  /** `true` only when this browser can open the mic AND record a clip. */
+  supported: boolean;
+  recording: boolean;
+  elapsedMs: number;
+  clip: VoiceClip | null;
+  /** Silent speech-to-text of what was said — sent as the turn's `text`. */
+  transcript: string;
+  error: string;
+  start: () => void;
+  stop: () => void;
+  /** Discard the pending clip and REVOKE its URL (the ✕ delete button). */
+  clear: () => void;
+  /** Hand the pending clip to the caller WITHOUT revoking its URL, so a sent
+   *  bubble can keep playing it; resets the composer's clip state. */
+  consume: () => void;
+};
+
+function pickRecorderMime(): string {
+  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/mp4",
+  ];
+  const anyMR = MediaRecorder as unknown as { isTypeSupported?: (t: string) => boolean };
+  for (const mime of candidates) {
+    if (typeof anyMR.isTypeSupported !== "function" || anyMR.isTypeSupported(mime)) return mime;
+  }
+  return "";
+}
+
+export function useVoiceNote({
+  language,
+  resolveLang,
+}: {
+  language: string;
+  resolveLang?: () => string;
+}): VoiceNoteState {
+  const [recording, setRecording] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [clip, setClip] = useState<VoiceClip | null>(null);
+  const [transcript, setTranscript] = useState("");
+  const [error, setError] = useState("");
+
+  // MediaRecorder capability is a client-only fact. `useSyncExternalStore` gives
+  // the server a stable `false` snapshot and the client the real value with no
+  // setState-in-effect (which would trip react-hooks/set-state-in-effect) and no
+  // hydration mismatch.
+  const supported = useSyncExternalStore(
+    subscribeNoop,
+    getRecorderSupported,
+    () => false
+  );
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const startTsRef = useRef<number>(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const clipRef = useRef<VoiceClip | null>(null);
+  const langRef = useRef(language);
+  const resolveLangRef = useRef(resolveLang);
+  // Keep refs in sync AFTER render (ref writes belong in effects, not render).
+  useEffect(() => {
+    clipRef.current = clip;
+  }, [clip]);
+  useEffect(() => {
+    langRef.current = language;
+    resolveLangRef.current = resolveLang;
+  }, [language, resolveLang]);
+
+  const stopTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const releaseStream = useCallback(() => {
+    const stream = streamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          /* ignore */
+        }
+      });
+      streamRef.current = null;
+    }
+  }, []);
+
+  const stopRecognition = useCallback(() => {
+    const rec = recognitionRef.current;
+    if (rec) {
+      try {
+        rec.stop();
+      } catch {
+        /* ignore */
+      }
+      recognitionRef.current = null;
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    stopRecognition();
+    const mr = mediaRecorderRef.current;
+    if (mr && mr.state !== "inactive") {
+      try {
+        mr.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+    stopTimer();
+    setElapsedMs(startTsRef.current ? Date.now() - startTsRef.current : 0);
+    setRecording(false);
+    releaseStream();
+  }, [stopRecognition, stopTimer, releaseStream]);
+
+  const clear = useCallback(() => {
+    const current = clipRef.current;
+    if (current) {
+      try {
+        URL.revokeObjectURL(current.url);
+      } catch {
+        /* ignore */
+      }
+    }
+    setClip(null);
+    setTranscript("");
+    setElapsedMs(0);
+    setError("");
+  }, []);
+
+  const consume = useCallback(() => {
+    setClip(null);
+    setTranscript("");
+    setElapsedMs(0);
+    setError("");
+  }, []);
+
+  const start = useCallback(() => {
+    setError("");
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setError("unsupported");
+      return;
+    }
+    // Fresh clip: drop any previous one + its transcript.
+    const prev = clipRef.current;
+    if (prev) {
+      try {
+        URL.revokeObjectURL(prev.url);
+      } catch {
+        /* ignore */
+      }
+    }
+    setClip(null);
+    setTranscript("");
+    setElapsedMs(0);
+
+    // 1) Silent transcript (best-effort): captured for the `text` half of the turn.
+    const Ctor = getRecognitionCtor();
+    if (Ctor) {
+      try {
+        const recognition = new Ctor();
+        recognition.lang = resolveLangRef.current
+          ? resolveLangRef.current()
+          : speechLang(langRef.current);
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+          let finalChunk = "";
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            if (result.isFinal) finalChunk += result[0]?.transcript ?? "";
+          }
+          const clean = finalChunk.trim();
+          if (clean) {
+            setTranscript((prevText) => (prevText ? `${prevText} ${clean}` : clean));
+          }
+        };
+        recognition.onerror = () => {
+          /* transcript is best-effort; the clip still records */
+        };
+        recognitionRef.current = recognition;
+        recognition.start();
+      } catch {
+        recognitionRef.current = null;
+      }
+    }
+
+    // 2) The audible clip (required): shown as the composer's voice note.
+    navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        streamRef.current = stream;
+        const mimeType = pickRecorderMime();
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
+        chunksRef.current = [];
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
+        };
+        recorder.onstop = () => {
+          const type = (mimeType || "audio/webm").split(";")[0];
+          const blob = new Blob(chunksRef.current, { type: mimeType || "audio/webm" });
+          const url = URL.createObjectURL(blob);
+          setClip({
+            url,
+            blob,
+            mimeType: blob.type || type,
+            durationMs: startTsRef.current ? Date.now() - startTsRef.current : 0,
+          });
+        };
+        mediaRecorderRef.current = recorder;
+        startTsRef.current = Date.now();
+        recorder.start();
+        setRecording(true);
+        timerRef.current = setInterval(() => {
+          setElapsedMs(Date.now() - startTsRef.current);
+        }, 200);
+      })
+      .catch((err: unknown) => {
+        const name = err && typeof err === "object" && "name" in err ? String((err as { name: unknown }).name) : "";
+        setError(name === "NotAllowedError" ? "not-allowed" : "mic-failed");
+        stopRecognition();
+        setRecording(false);
+        stopTimer();
+        releaseStream();
+      });
+  }, [releaseStream, stopRecognition, stopTimer]);
+
+  // Release the mic + any object URL when the surface unmounts.
+  useEffect(() => {
+    return () => {
+      stopRecognition();
+      const mr = mediaRecorderRef.current;
+      if (mr && mr.state !== "inactive") {
+        try {
+          mr.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (timerRef.current) clearInterval(timerRef.current);
+      releaseStream();
+      const current = clipRef.current;
+      if (current) {
+        try {
+          URL.revokeObjectURL(current.url);
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [stopRecognition, releaseStream]);
+
+  return { supported, recording, elapsedMs, clip, transcript, error, start, stop, clear, consume };
 }

@@ -44,9 +44,9 @@ import { getJson } from "@/lib/api/http";
 import type { SessionPayload } from "@/lib/auth/types";
 import { reportClientError } from "@/lib/log/report-error";
 import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/messages";
-import { attachmentPartsOf, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
+import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
-import { AnswerModePicker, MicButton, MicLangPicker, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -57,8 +57,10 @@ import {
   wantsTextAnswer,
   useSpeechInput,
   useSpeechOutput,
+  useVoiceNote,
   type AnswerMode,
   type MicLang,
+  type SpeechInputState,
 } from "@/lib/assistant/voice";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
@@ -271,6 +273,27 @@ export default function AssistantLauncher() {
       }
     },
   });
+  // Real VOICE capture for the question; spoken words still travel as `text`.
+  const voiceNote = useVoiceNote({
+    language,
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+  });
+  const micState: SpeechInputState = voiceNote.supported
+    ? {
+        supported: true,
+        listening: voiceNote.recording,
+        interim: "",
+        error: voiceNote.error,
+        start: voiceNote.start,
+        stop: voiceNote.stop,
+        toggle: () => (voiceNote.recording ? voiceNote.stop() : voiceNote.start()),
+      }
+    : speechInput;
   useEffect(() => {
     setAnswerMode(loadAnswerMode());
     setMicLang(loadMicLang());
@@ -465,8 +488,9 @@ export default function AssistantLauncher() {
   }
 
   async function submit(text: string) {
-    const trimmed = text.trim();
-    if ((!trimmed && attachments.length === 0) || busy) return;
+    const clip = voiceNote.clip;
+    const trimmed = text.trim() || voiceNote.transcript.trim();
+    if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
     setDraft("");
 
     // Auth source of truth that flips the instant a visitor signs in: the store is
@@ -520,6 +544,8 @@ export default function AssistantLauncher() {
         return;
       }
     }
+    if (clip) files.push(buildClipPart(clip));
+    voiceNote.consume();
     setAttachments([]);
     setAttachError("");
     void sendMessage({ text: trimmed, files });
@@ -701,7 +727,16 @@ export default function AssistantLauncher() {
                       {files.length ? (
                         <div className={`mb-1 flex flex-wrap gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}>
                           {files.map((file, index) =>
-                            (file.mediaType || "").startsWith("image/") ? (
+                            (file.mediaType || "").startsWith("audio/") ? (
+                              // A recorded voice note sent with the turn.
+                              <audio
+                                key={index}
+                                controls
+                                src={file.url}
+                                className="h-9 max-w-[220px] rounded-full"
+                                aria-label={file.filename || "voice note"}
+                              />
+                            ) : (file.mediaType || "").startsWith("image/") ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
                                 key={index}
@@ -807,7 +842,16 @@ export default function AssistantLauncher() {
                 <VoiceOptionsClose copy={copy} onClose={() => setShowVoiceOptions(false)} variant="launcher" />
               </div>
             ) : null}
-            <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${speechInput.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
+            {voiceNote.recording ? (
+              <div className="mb-1.5">
+                <VoiceNoteRecordingBar elapsedMs={voiceNote.elapsedMs} copy={copy} variant="launcher" onStop={voiceNote.stop} />
+              </div>
+            ) : voiceNote.clip ? (
+              <div className="mb-1.5">
+                <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="launcher" onRemove={voiceNote.clear} />
+              </div>
+            ) : null}
+            <div className={`flex items-end gap-1.5 rounded-[24px] bg-white px-1.5 py-1.5 shadow-sm transition ${micState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
@@ -830,7 +874,7 @@ export default function AssistantLauncher() {
                 }}
               />
               <MicButton
-                state={speechInput}
+                state={micState}
                 copy={copy}
                 disabled={disabled || busy}
                 variant="launcher"
@@ -848,7 +892,13 @@ export default function AssistantLauncher() {
                 }}
                 rows={1}
                 disabled={disabled}
-                placeholder={speechInput.listening && speechInput.interim ? speechInput.interim : copy.placeholder}
+                placeholder={
+                  voiceNote.recording
+                    ? copy.voiceNoteRecording
+                    : speechInput.listening && speechInput.interim
+                      ? speechInput.interim
+                      : copy.placeholder
+                }
                 aria-label={copy.placeholder}
                 data-no-translate
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-1 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
@@ -867,7 +917,7 @@ export default function AssistantLauncher() {
               ) : (
                 <button
                   type="submit"
-                  disabled={disabled || (!draft.trim() && attachments.length === 0)}
+                  disabled={disabled || (!draft.trim() && !voiceNote.transcript.trim() && attachments.length === 0 && !voiceNote.clip)}
                   title={copy.send}
                   aria-label={copy.send}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition disabled:opacity-45"

@@ -40,7 +40,7 @@ import {
   staffAssistantInstructions,
 } from "@/lib/assistant/staff-service";
 import { createStaffAssistantTools } from "@/lib/assistant/staff-tools";
-import { attachmentPartsOf, collapseAttachmentsForModel } from "@/lib/assistant/attachments";
+import { attachmentPartsOf, collapseAttachmentsForModel, stripAudioParts } from "@/lib/assistant/attachments";
 import {
   ATTACHMENT_DIRECTIVE,
   analyzeAttachmentParts,
@@ -125,10 +125,15 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => null)) as ChatBody | null;
-  const messages = trimMessages(body?.messages);
-  if (!messages || !messages.length) {
+  const rawMessages = trimMessages(body?.messages);
+  if (!rawMessages || !rawMessages.length) {
     return Response.json({ error: "invalid_payload", message: "No messages." }, { status: 400 });
   }
+
+  // Voice notes arrive as display-only `audio/*` file parts (the spoken
+  // transcript already travels as `text`). Drop them BEFORE any attachment
+  // analysis so a clip never hijacks the turn into `buildAttachmentAnswer`.
+  const messages = stripAudioParts(rawMessages);
 
   // Strip raw file parts (data URLs) before either the model or the mock sees
   // them; a compact text note naming the attachments is folded in instead.

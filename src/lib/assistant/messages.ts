@@ -53,6 +53,12 @@ export interface ClientAssistantCopy {
   micLangEn: string;
   micLangBn: string;
   voiceOptionsClose: string;
+  voiceNoteLabel: string;
+  voiceNotePlay: string;
+  voiceNotePause: string;
+  voiceNoteRemove: string;
+  voiceNoteRecording: string;
+  voiceNoteHint: string;
 }
 
 const BN: ClientAssistantCopy = {
@@ -107,6 +113,12 @@ const BN: ClientAssistantCopy = {
   micLangEn: "English",
   micLangBn: "বাংলা",
   voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
+  voiceNoteLabel: "ভয়েস নোট",
+  voiceNotePlay: "ভয়েস নোট শুনুন",
+  voiceNotePause: "ভয়েস নোট থামান",
+  voiceNoteRemove: "ভয়েস নোট মুছুন",
+  voiceNoteRecording: "রেকর্ড হচ্ছে…",
+  voiceNoteHint: "মাইকে চাপ দিয়ে বলুন — আপনার ভয়েস নোট তৈরি হবে",
 };
 
 const EN: ClientAssistantCopy = {
@@ -161,6 +173,12 @@ const EN: ClientAssistantCopy = {
   micLangEn: "English",
   micLangBn: "বাংলা",
   voiceOptionsClose: "Close voice options",
+  voiceNoteLabel: "Voice note",
+  voiceNotePlay: "Play voice note",
+  voiceNotePause: "Pause voice note",
+  voiceNoteRemove: "Remove voice note",
+  voiceNoteRecording: "Recording…",
+  voiceNoteHint: "Tap the mic and speak — your voice note will be created",
 };
 
 export function clientAssistantCopyFor(language: string): ClientAssistantCopy {
@@ -230,6 +248,12 @@ const STAFF_BN: StaffAssistantCopy = {
   micLangEn: "English",
   micLangBn: "বাংলা",
   voiceOptionsClose: "ভয়েস অপশন বন্ধ করুন",
+  voiceNoteLabel: "ভয়েস নোট",
+  voiceNotePlay: "ভয়েস নোট শুনুন",
+  voiceNotePause: "ভয়েস নোট থামান",
+  voiceNoteRemove: "ভয়েস নোট মুছুন",
+  voiceNoteRecording: "রেকর্ড হচ্ছে…",
+  voiceNoteHint: "মাইকে চাপ দিয়ে বলুন — আপনার ভয়েস নোট তৈরি হবে",
 };
 
 const STAFF_EN: StaffAssistantCopy = {
@@ -286,6 +310,12 @@ const STAFF_EN: StaffAssistantCopy = {
   micLangEn: "English",
   micLangBn: "বাংলা",
   voiceOptionsClose: "Close voice options",
+  voiceNoteLabel: "Voice note",
+  voiceNotePlay: "Play voice note",
+  voiceNotePause: "Pause voice note",
+  voiceNoteRemove: "Remove voice note",
+  voiceNoteRecording: "Recording…",
+  voiceNoteHint: "Tap the mic and speak — your voice note will be created",
 };
 
 export function staffAssistantCopyFor(language: string): StaffAssistantCopy {

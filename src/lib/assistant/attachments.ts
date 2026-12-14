@@ -90,3 +90,49 @@ export function collapseAttachmentsForModel(messages: UIMessage[]): {
   });
   return { messages: out, note: notes.join(" ") };
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Voice notes (audio input)                                           */
+/* ------------------------------------------------------------------ */
+/*
+ * The AI Assistant composer can record a real audio clip with `MediaRecorder`
+ * and show it as a playable voice note. The clip is carried purely as a
+ * display-only `file` part (mediaType `audio/*`) so the SENT user bubble can
+ * render a player. It must NEVER reach the answer path: `attachedFiles` is
+ * type-agnostic, so an audio part would otherwise hijack the turn into
+ * `buildAttachmentAnswer`. `stripAudioParts` removes those parts server-side
+ * before any attachment analysis, while the spoken transcript still travels as
+ * ordinary `text` (keeping the records answer identical to a typed turn).
+ */
+
+export function isAudioPart(part: FileUIPart): boolean {
+  return (part.mediaType || "").toLowerCase().startsWith("audio/");
+}
+
+/** Server-safe: drop every audio file part so it never triggers the attachment
+ *  answer. Non-audio files are left untouched. */
+
+/** Browser-only: turn a recorded clip into a display-only file part. Uses the
+ *  object URL so the sent bubble gets a playable `<audio>` without base64
+ *  inflation; the server strips it before the answer path. */
+export function buildClipPart(clip: { url: string; mimeType: string; durationMs: number }): FileUIPart {
+  return {
+    type: "file",
+    mediaType: clip.mimeType || "audio/webm",
+    filename: `voice-note-${Math.round(clip.durationMs / 1000)}s.webm`,
+    url: clip.url,
+  };
+}
+
+export function stripAudioParts(messages: UIMessage[]): UIMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "user") return message;
+    const parts = message.parts ?? [];
+    if (!parts.some((part) => part.type === "file" && isAudioPart(part as FileUIPart))) {
+      return message;
+    }
+    const kept = parts.filter((part) => !(part.type === "file" && isAudioPart(part as FileUIPart)));
+    return { ...message, parts: kept };
+  });
+}
