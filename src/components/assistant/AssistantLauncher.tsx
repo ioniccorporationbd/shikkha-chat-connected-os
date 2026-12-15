@@ -282,6 +282,7 @@ export default function AssistantLauncher() {
     },
   });
   // Real VOICE capture for the question; spoken words still travel as `text`.
+  const liveActiveRef = useRef(false);
   const voiceNote = useVoiceNote({
     language,
     resolveLang: () =>
@@ -295,6 +296,8 @@ export default function AssistantLauncher() {
     onAutoSubmit: () => {
       void submit("");
     },
+    // Live voice: drop an empty (word-less) recording so the loop re-arms.
+    shouldDiscardEmpty: () => liveActiveRef.current,
   });
   const micState: SpeechInputState = voiceNote.supported
     ? {
@@ -364,6 +367,9 @@ export default function AssistantLauncher() {
     getSpokenAnswer: () => assistantCaption,
     onSpokenQuestion: (spoken) => spokenQuestionRef.current(spoken),
   });
+  useEffect(() => {
+    liveActiveRef.current = liveVoice.active;
+  }, [liveVoice.active]);
 
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
@@ -528,10 +534,11 @@ export default function AssistantLauncher() {
     setAttachError("");
   }
 
-  async function submit(text: string) {
+  async function submit(text: string, force = false) {
     const clip = voiceNote.clip;
     const trimmed = text.trim() || voiceNote.transcript.trim();
-    if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
+    if (!trimmed && attachments.length === 0 && !clip) return;
+    if (busy && !force) return;
     setVoiceTurn(liveVoice.active || !!clip || !!voiceNote.transcript.trim() || dictatedRef.current);
     dictatedRef.current = false;
     setDraft("");
@@ -600,7 +607,9 @@ export default function AssistantLauncher() {
   // Indirection so the hook argument never references `submit` directly.
   useEffect(() => {
     spokenQuestionRef.current = (spoken) => {
-      void submit(spoken);
+      // The previous answer was just cancelled — give useChat a beat to settle
+      // so the new question is accepted as a fresh turn without a tap.
+      window.setTimeout(() => void submit(spoken, true), 60);
     };
   });
 

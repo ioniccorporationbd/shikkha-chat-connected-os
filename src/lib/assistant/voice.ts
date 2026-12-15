@@ -973,12 +973,19 @@ export function useVoiceNote({
   language,
   resolveLang,
   onAutoSubmit,
+  shouldDiscardEmpty,
 }: {
   language: string;
   resolveLang?: () => string;
   /** Called when a spoken question auto-finalizes after silence so the surface
    *  can send it as a normal turn (no manual Send tap). */
   onAutoSubmit?: () => void;
+  /**
+   * Live-voice continuous mode: when a silence auto-stop produced NO words at
+   * all (recognition failed), discard the empty recording instead of leaving a
+   * pending clip that would stall the hands-free loop.
+   */
+  shouldDiscardEmpty?: () => boolean;
 }): VoiceNoteState {
   const [recording, setRecording] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -1011,6 +1018,17 @@ export function useVoiceNote({
   const langRef = useRef(language);
   const resolveLangRef = useRef(resolveLang);
   const onAutoSubmitRef = useRef<(() => void) | undefined>(onAutoSubmit);
+  const onDiscardRef = useRef(shouldDiscardEmpty);
+  // Live speech-recognition session bookkeeping. `startSessionRef` bumps on
+  // every start/stop so stale async work (pending getUserMedia, late events)
+  // bails out; `recRestartRef` re-opens a recognition session Chrome killed
+  // after silence, so a continuous conversation never loses later words.
+  const startSessionRef = useRef(0);
+  const startingRef = useRef(false);
+  const recRestartRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const finalTextRef = useRef("");
+  const transcriptRef = useRef("");
+  const autoSubmitTickRef = useRef(0);
   // Voice-activity detection refs (mic level -> auto-stop on silence).
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -1029,7 +1047,14 @@ export function useVoiceNote({
   }, [language, resolveLang]);
   useEffect(() => {
     onAutoSubmitRef.current = onAutoSubmit;
-  }, [onAutoSubmit]);
+    onDiscardRef.current = shouldDiscardEmpty;
+  }, [onAutoSubmit, shouldDiscardEmpty]);
+  useEffect(() => {
+    transcriptRef.current = transcript;
+  }, [transcript]);
+  useEffect(() => {
+    autoSubmitTickRef.current = autoSubmitTick;
+  }, [autoSubmitTick]);
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -1068,10 +1093,15 @@ export function useVoiceNote({
   }, []);
 
   const stopRecognition = useCallback(() => {
+    startSessionRef.current += 1;
+    if (recRestartRef.current) {
+      clearTimeout(recRestartRef.current);
+      recRestartRef.current = null;
+    }
     const rec = recognitionRef.current;
     if (rec) {
       try {
-        rec.stop();
+        rec.abort();
       } catch {
         /* ignore */
       }
@@ -1080,6 +1110,8 @@ export function useVoiceNote({
   }, []);
 
   const stop = useCallback(() => {
+    startSessionRef.current += 1;
+    startingRef.current = false;
     stopRecognition();
     const mr = mediaRecorderRef.current;
     if (mr && mr.state !== "inactive") {
@@ -1106,6 +1138,7 @@ export function useVoiceNote({
         /* ignore */
       }
     }
+    finalTextRef.current = "";
     setClip(null);
     setTranscript("");
     setInterim("");
@@ -1115,6 +1148,7 @@ export function useVoiceNote({
   }, []);
 
   const consume = useCallback(() => {
+    finalTextRef.current = "";
     setClip(null);
     setTranscript("");
     setInterim("");
@@ -1146,6 +1180,14 @@ export function useVoiceNote({
       setError("unsupported");
       return;
     }
+    // One live recording session at a time — a second arming tick while the
+    // previous getUserMedia is still pending must not open a parallel recorder.
+    if (startingRef.current) return;
+    const currentMr = mediaRecorderRef.current;
+    if (currentMr && currentMr.state !== "inactive") return;
+    const session = startSessionRef.current + 1;
+    startSessionRef.current = session;
+    startingRef.current = true;
     // Fresh clip: drop any previous one + its transcript.
     const prev = clipRef.current;
     if (prev) {
@@ -1165,8 +1207,17 @@ export function useVoiceNote({
     setAutoSubmitTick(0);
 
     // 1) Silent transcript (best-effort): captured for the `text` half of the turn.
-    const Ctor = getRecognitionCtor();
-    if (Ctor) {
+    // Chrome ends a recognition session after a silent pause — restart it for
+    // as long as this recording lives so a continuous conversation never loses
+    // the words of a later question.
+    finalTextRef.current = "";
+    const launchRecognition = () => {
+      if (startSessionRef.current !== session) return;
+      const Ctor = getRecognitionCtor();
+      if (!Ctor) {
+        recognitionRef.current = null;
+        return;
+      }
       try {
         const recognition = new Ctor();
         recognition.lang = resolveLangRef.current
@@ -1184,26 +1235,58 @@ export function useVoiceNote({
             if (result.isFinal) finalChunk += said;
             else interimChunk += said;
           }
-          setInterim(interimChunk.trim());
-          const clean = finalChunk.trim();
-          if (clean) {
-            setTranscript((prevText) => (prevText ? `${prevText} ${clean}` : clean));
+          const cleanFinal = finalChunk.trim();
+          if (cleanFinal) {
+            finalTextRef.current = finalTextRef.current
+              ? `${finalTextRef.current} ${cleanFinal}`
+              : cleanFinal;
+          }
+          const interimText = interimChunk.trim();
+          setInterim(interimText);
+          // Live transcript = finals so far + current interim, so a silence
+          // auto-stop can send the question even when the browser never marked
+          // the last words "final".
+          const combined = `${finalTextRef.current} ${interimText}`.trim();
+          if (combined) setTranscript(combined);
+        };
+        recognition.onerror = (event) => {
+          const code = (event as unknown as { error?: string })?.error ?? "";
+          // Permission failures are terminal; everything else ("no-speech",
+          // "aborted", "network") restarts from onend.
+          if (code === "not-allowed" || code === "service-not-allowed") {
+            startSessionRef.current += 1;
           }
         };
-        recognition.onerror = () => {
-          /* transcript is best-effort; the clip still records */
+        recognition.onend = () => {
+          if (recognitionRef.current === recognition) recognitionRef.current = null;
+          if (startSessionRef.current !== session) return;
+          if (recRestartRef.current) clearTimeout(recRestartRef.current);
+          recRestartRef.current = setTimeout(launchRecognition, 200);
         };
         recognitionRef.current = recognition;
         recognition.start();
       } catch {
         recognitionRef.current = null;
       }
-    }
+    };
+    launchRecognition();
 
     // 2) The audible clip (required): shown as the composer's voice note.
     navigator.mediaDevices
       .getUserMedia({ audio: true })
       .then((stream) => {
+        // Stopped / restarted while the permission prompt was open — drop it.
+        if (startSessionRef.current !== session) {
+          stream.getTracks().forEach((track) => {
+            try {
+              track.stop();
+            } catch {
+              /* ignore */
+            }
+          });
+          return;
+        }
+        startingRef.current = false;
         streamRef.current = stream;
         const mimeType = pickRecorderMime();
         let recorder: MediaRecorder;
@@ -1250,6 +1333,9 @@ export function useVoiceNote({
         if (AudioCtor) {
           try {
             const audioCtx = new AudioCtor();
+            // Mobile browsers can hand back a suspended context; without
+            // resuming it the analyser reads silence and VAD never fires.
+            void audioCtx.resume?.().catch(() => {});
             const source = audioCtx.createMediaStreamSource(stream);
             const analyser = audioCtx.createAnalyser();
             analyser.fftSize = 512;
@@ -1303,6 +1389,8 @@ export function useVoiceNote({
         }
       })
       .catch((err: unknown) => {
+        if (startSessionRef.current !== session) return;
+        startingRef.current = false;
         const name = err && typeof err === "object" && "name" in err ? String((err as { name: unknown }).name) : "";
         setError(name === "NotAllowedError" ? "not-allowed" : "mic-failed");
         stopRecognition();
@@ -1318,13 +1406,27 @@ export function useVoiceNote({
   useEffect(() => {
     if (autoSubmitTick === 0) return;
     if (!clip) return;
-    if (!transcript.trim()) return;
-    // Fire at most once per finalized recording, even if a late recognition
-    // chunk lands after this effect first runs.
-    if (autoSubmitFiredRef.current === autoSubmitTick) return;
-    autoSubmitFiredRef.current = autoSubmitTick;
-    onAutoSubmitRef.current?.();
-  }, [autoSubmitTick, clip, transcript]);
+    if (transcript.trim()) {
+      // Fire at most once per finalized recording, even if a late recognition
+      // chunk lands after this effect first runs.
+      if (autoSubmitFiredRef.current === autoSubmitTick) return;
+      autoSubmitFiredRef.current = autoSubmitTick;
+      onAutoSubmitRef.current?.();
+      return;
+    }
+    // Silence stopped the clip but no words landed yet — recognition may still
+    // deliver a late result. In live voice (shouldDiscardEmpty) an empty clip
+    // is discarded after a short grace so the loop re-arms and keeps listening
+    // instead of stalling on a pending clip.
+    if (!onDiscardRef.current?.()) return;
+    const tickAtSchedule = autoSubmitTick;
+    const timer = setTimeout(() => {
+      if (autoSubmitTickRef.current !== tickAtSchedule) return;
+      if (!clipRef.current || transcriptRef.current.trim()) return;
+      clear();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [autoSubmitTick, clip, transcript, clear]);
 
   // Release the mic + any object URL when the surface unmounts.
   useEffect(() => {

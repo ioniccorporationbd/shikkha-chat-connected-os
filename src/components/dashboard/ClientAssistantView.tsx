@@ -217,6 +217,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
   // still transcribed silently and travel as the turn's `text` so the records
   // answer stays correct; the clip rides along as a display-only audio part.
   // Falls back to classic dictation when the browser cannot record.
+  const liveActiveRef = useRef(false);
   const voiceNote = useVoiceNote({
     language,
     resolveLang: () =>
@@ -230,6 +231,8 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     onAutoSubmit: () => {
       void submit("");
     },
+    // Live voice: drop an empty (word-less) recording so the loop re-arms.
+    shouldDiscardEmpty: () => liveActiveRef.current,
   });
   const micState: SpeechInputState = voiceNote.supported
     ? {
@@ -297,9 +300,14 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       }),
     getSpokenAnswer: () => assistantCaption,
     onSpokenQuestion: (spoken) => {
-      void submit(spoken);
+      // The previous answer was just cancelled — give useChat a beat to settle
+      // so the new question is accepted as a fresh turn without a tap.
+      window.setTimeout(() => void submit(spoken, true), 60);
     },
   });
+  useEffect(() => {
+    liveActiveRef.current = liveVoice.active;
+  }, [liveVoice.active]);
 
   // Track the last thing the user said/did so "Auto" mic language follows the
   // conversation language when the composer is empty.
@@ -403,13 +411,14 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
 
   // Plain function on purpose: `sendMessage` from useChat is re-created by the
   // hook, and the React Compiler lint rejects a manual useCallback around it.
-  async function submit(text: string) {
+  async function submit(text: string, force = false) {
     // The question can be typed, dictated, or spoken into a voice note. When a
     // clip is pending, the silent transcript is the turn's text; the clip is
     // attached separately as a display-only audio part.
     const clip = voiceNote.clip;
     const trimmed = text.trim() || voiceNote.transcript.trim();
-    if ((!trimmed && attachments.length === 0 && !clip) || busy) return;
+    if (!trimmed && attachments.length === 0 && !clip) return;
+    if (busy && !force) return;
     setVoiceTurn(liveVoice.active || !!clip || !!voiceNote.transcript.trim() || dictatedRef.current);
     dictatedRef.current = false;
     setDraft("");
