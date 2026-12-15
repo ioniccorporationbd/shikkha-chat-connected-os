@@ -987,7 +987,7 @@ export default function AssistantLauncher() {
                 >
                   <FiSquare size={14} />
                 </button>
-              ) : draft.trim() || voiceNote.transcript.trim() || attachments.length > 0 || voiceNote.clip ? (
+              ) : draft.trim() || attachments.length > 0 || (!liveVoice.active && (voiceNote.transcript.trim() || voiceNote.clip)) ? (
                 <button
                   type="submit"
                   disabled={disabled}
