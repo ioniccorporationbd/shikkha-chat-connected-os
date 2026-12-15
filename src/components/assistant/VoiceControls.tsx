@@ -407,17 +407,48 @@ export function VoiceReplyCard({
       ? Math.max(1, Math.round(measured.totalMs / 1000))
       : estimate;
 
+  // Wall-clock anchor so the elapsed label keeps ticking in step with the
+  // voice no matter what the audio element reports: chunk gaps, fetch
+  // latency, or browsers whose `audio.currentTime` stalls mid-clip would
+  // otherwise freeze the number. It re-anchors on every playback start and
+  // re-syncs to the real audio clock as soon as that clock starts moving.
+  const wallAnchorRef = useRef<number | null>(null);
+  const wallSyncedRef = useRef(false);
+  if (isActive && wallAnchorRef.current == null) {
+    wallAnchorRef.current = performance.now() - (measured?.elapsedMs ?? 0);
+    wallSyncedRef.current = false;
+  } else if (!isActive && wallAnchorRef.current != null) {
+    wallAnchorRef.current = null;
+    wallSyncedRef.current = false;
+  }
+  const measuredMs = isActive && measured ? measured.elapsedMs : 0;
+  if (isActive && measuredMs > 0 && !wallSyncedRef.current) {
+    // Real audio clock is alive — trust it and drop any fetch-latency lead.
+    wallSyncedRef.current = true;
+    wallAnchorRef.current = performance.now() - measuredMs;
+  }
+
   useEffect(() => {
     if (!isActive) return;
     const id = window.setInterval(() => setTick((n) => n + 1), 250);
     return () => window.clearInterval(id);
   }, [isActive]);
 
-  const shownElapsed =
-    isActive && measured && measured.elapsedMs > 0
-      ? Math.min(total, Math.floor(measured.elapsedMs / 1000))
+  const wallElapsedMs =
+    isActive && wallAnchorRef.current != null
+      ? performance.now() - wallAnchorRef.current
       : 0;
+  const shownElapsed = isActive
+    ? Math.min(total, Math.max(0, Math.floor(Math.max(measuredMs, wallElapsedMs) / 1000)))
+    : 0;
   const progress = total > 0 ? Math.min(1, shownElapsed / total) : 0;
+  // Gemini-style finished state: once playback ran to the end, keep the bar
+  // filled and show total/total until the user replays or a new turn starts.
+  const lastElapsedRef = useRef(0);
+  if (isActive) lastElapsedRef.current = shownElapsed;
+  const finished = !isActive && lastElapsedRef.current >= Math.max(1, total - 1);
+  const viewElapsed = isActive ? shownElapsed : finished ? total : 0;
+  const viewProgress = isActive ? progress : finished ? 1 : 0;
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
   const toggle = () => (isActive ? output.stop() : output.speak(text, cardId));
@@ -473,7 +504,7 @@ export function VoiceReplyCard({
           <div className="flex h-8 items-center justify-between gap-[2px]">
             {WAVE_BARS.map((height, index) => {
               // During playback, bars up to the progress point turn active.
-              const played = isActive && index / WAVE_BARS.length <= progress;
+              const played = (isActive || finished) && index / WAVE_BARS.length <= viewProgress;
               return (
                 <span
                   key={index}
@@ -483,9 +514,9 @@ export function VoiceReplyCard({
               );
             })}
           </div>
-          <div className="flex items-center justify-between text-[10px] tabular-nums leading-none text-[#9aa4ad]">
-            <span>{fmt(shownElapsed)}</span>
-            <span>{fmt(total)}</span>
+          <div className="flex items-center justify-between text-[11px] font-medium tabular-nums leading-none">
+            <span className={isActive ? "text-[#e11d48]" : "text-[#9aa4ad]"}>{fmt(viewElapsed)}</span>
+            <span className="text-[#9aa4ad]">{fmt(total)}</span>
           </div>
         </div>
       </div>
