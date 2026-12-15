@@ -542,6 +542,68 @@ function ttsParamsFor(text: string, uiLanguage: string): { lang: string; tl: "bn
   return { lang, tl };
 }
 
+/* --------------------------- TTS clip measurements -------------------------- */
+
+/**
+ * The player must know how long an answer really lasts (not a word-count
+ * guess), so the voice-reply card shows the true time. Each TTS chunk is
+ * fetched once (cached by lang + text); its mp3 duration is read from the
+ * audio metadata and summed into the answer's total. Playback reuses the very
+ * same cached blob, so measuring adds zero extra requests.
+ */
+const TTS_BLOB_MAX = 24;
+const ttsBlobCache = new Map<string, Promise<Blob>>();
+const ttsDurationCache = new Map<string, number>();
+
+function ttsKey(tl: "bn" | "en", text: string): string {
+  return `${tl}|${text}`;
+}
+
+function measureAudioDuration(blob: Blob): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof Audio === "undefined") {
+      resolve(0);
+      return;
+    }
+    let url = "";
+    try {
+      url = URL.createObjectURL(blob);
+    } catch {
+      resolve(0);
+      return;
+    }
+    const audio = new Audio();
+    let settled = false;
+    const done = (ms: number) => {
+      if (settled) return;
+      settled = true;
+      audio.onloadedmetadata = null;
+      audio.ondurationchange = null;
+      audio.onerror = null;
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+      resolve(Number.isFinite(ms) && ms > 0 ? ms : 0);
+    };
+    const read = () => {
+      const sec = audio.duration;
+      if (Number.isFinite(sec) && sec > 0) done(sec * 1000);
+    };
+    audio.preload = "metadata";
+    audio.onloadedmetadata = read;
+    audio.ondurationchange = read;
+    audio.onerror = () => done(0);
+    audio.src = url;
+    // Never hang a measurement forever.
+    setTimeout(() => {
+      const sec = audio.duration;
+      done(Number.isFinite(sec) ? sec * 1000 : 0);
+    }, 6000);
+  });
+}
+
 /**
  * Shared speech player used by BOTH the one-shot `speak()` and the streaming
  * `openStream()` path.
@@ -578,7 +640,19 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     currentDurationMs: number;
     audio: HTMLAudioElement | null;
     nativeStartedAt: number | null;
-  }>({ id: null, gen: -1, completedMs: 0, currentDurationMs: 0, audio: null, nativeStartedAt: null });
+    /** Sum of the measured durations of chunks still queued (not yet playing). */
+    queuedMs: (() => number) | null;
+  }>({
+    id: null,
+    gen: -1,
+    completedMs: 0,
+    currentDurationMs: 0,
+    audio: null,
+    nativeStartedAt: null,
+    queuedMs: null,
+  });
+  /** Nudges a re-render when a background duration measurement lands. */
+  const [, bumpMeasureRev] = useState(0);
 
   const setId = useCallback((id: string | null) => {
     activeIdRef.current = id;
@@ -614,22 +688,30 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     setId(null);
   }, [cancelAll, setId]);
 
-  /** One TTS chunk → audio blob from the authenticated server route. */
-  const fetchBlob = useCallback(
-    (text: string, tl: "bn" | "en", signal: AbortSignal): Promise<Blob> => {
-      return fetch("/api/assistant/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ lang: tl, text }),
-        signal,
-      }).then((res) => {
-        if (!res.ok) throw new Error(`tts ${res.status}`);
-        return res.blob();
-      });
-    },
-    [],
-  );
+  /** One TTS chunk → audio blob from the authenticated server route (cached). */
+  const fetchBlob = useCallback((text: string, tl: "bn" | "en"): Promise<Blob> => {
+    const key = ttsKey(tl, text);
+    const cached = ttsBlobCache.get(key);
+    if (cached) return cached;
+    const request = fetch("/api/assistant/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ lang: tl, text }),
+    }).then((res) => {
+      if (!res.ok) throw new Error(`tts ${res.status}`);
+      return res.blob();
+    });
+    ttsBlobCache.set(key, request);
+    if (ttsBlobCache.size > TTS_BLOB_MAX) {
+      const oldest = ttsBlobCache.keys().next().value;
+      if (oldest) ttsBlobCache.delete(oldest);
+    }
+    request.catch(() => {
+      if (ttsBlobCache.get(key) === request) ttsBlobCache.delete(key);
+    });
+    return request;
+  }, []);
 
   const playUnit = useCallback(
     (text: string, gen: number, prefetched?: Promise<Blob> | null): Promise<UnitResult> =>
@@ -709,7 +791,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
             finish("cancelled");
             return;
           }
-          const blobPromise = prefetched ?? fetchBlob(text, tl, controller.signal);
+          const blobPromise = prefetched ?? fetchBlob(text, tl);
           blobPromise
             .then((blob) => {
               if (settled) return;
@@ -814,6 +896,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         currentDurationMs: 0,
         audio: null,
         nativeStartedAt: null,
+        queuedMs: null,
       };
       setId(id ?? null);
       setSpeaking(true);
@@ -822,8 +905,39 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       let finished = false;
       let aborted = false;
       let pumping = false;
-      const queue: string[] = [];
+      type StreamUnit = { text: string; durMs: number };
+      const queue: StreamUnit[] = [];
       let prefetched: { text: string; blob: Promise<Blob> } | null = null;
+      // Exact total = finished chunks + the chunk playing now + the measured
+      // length of every chunk still queued. Measuring starts as soon as a chunk
+      // is queued and reuses the cached blob the player will fetch anyway.
+      liveRef.current.queuedMs = () => queue.reduce((sum, unit) => sum + unit.durMs, 0);
+
+      const makeUnit = (chunk: string): StreamUnit => {
+        const unit: StreamUnit = { text: chunk, durMs: 0 };
+        if (currentVoiceEngine() === "neural") {
+          const { tl } = ttsParamsFor(chunk, langRef.current);
+          const key = ttsKey(tl, chunk);
+          const known = ttsDurationCache.get(key);
+          if (known != null) {
+            unit.durMs = known;
+          } else {
+            fetchBlob(chunk, tl)
+              .then((blob) => measureAudioDuration(blob))
+              .then((ms) => {
+                if (ms > 0) {
+                  ttsDurationCache.set(key, ms);
+                  unit.durMs = ms;
+                  bumpMeasureRev((n) => n + 1);
+                }
+              })
+              .catch(() => {
+                /* duration measurement is best-effort */
+              });
+          }
+        }
+        return unit;
+      };
 
       const settleIfDone = () => {
         if (aborted || genRef.current !== gen) return;
@@ -839,7 +953,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       const enqueue = (piece: string) => {
         const clean = piece.trim();
         if (!clean) return;
-        for (const chunk of chunkForTts(clean, 180)) queue.push(chunk);
+        for (const chunk of chunkForTts(clean, 180)) queue.push(makeUnit(chunk));
       };
 
       /** Cut complete sentences out of the buffer and queue them. */
@@ -856,7 +970,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         if (buffer.length > 140) {
           const chunks = chunkForTts(buffer, 140);
           const tail = chunks.pop() ?? "";
-          for (const chunk of chunks) queue.push(chunk);
+          for (const chunk of chunks) queue.push(makeUnit(chunk));
           buffer = tail;
         }
         if (final && buffer.trim()) {
@@ -868,15 +982,14 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       /** Keep one chunk rendered ahead so gaps between sentences stay tiny. */
       const nextPrefetch = () => {
         if (currentVoiceEngine() === "device") return;
-        const upcoming = queue[0];
+        const upcoming = queue[0]?.text;
         if (!upcoming) {
           prefetched = null;
           return;
         }
         if (prefetched && prefetched.text === upcoming) return;
         const { tl } = ttsParamsFor(upcoming, langRef.current);
-        const controller = new AbortController();
-        const blob = fetchBlob(upcoming, tl, controller.signal);
+        const blob = fetchBlob(upcoming, tl);
         blob.catch(() => {
           /* the failure is surfaced by playUnit */
         });
@@ -888,7 +1001,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         pumping = true;
         try {
           while (queue.length && !aborted && genRef.current === gen) {
-            const next = queue.shift() as string;
+            const next = (queue.shift() as StreamUnit).text;
             const ready = prefetched && prefetched.text === next ? prefetched.blob : null;
             if (ready) prefetched = null;
             nextPrefetch();
@@ -943,7 +1056,12 @@ export function useSpeechOutput(language: string): SpeechOutputState {
 
   const progressFor = useCallback((id: string): SpeechProgress | null => {
     const live = liveRef.current;
-    if (live.id === id && live.gen === genRef.current && (live.audio || live.nativeStartedAt != null || live.completedMs > 0)) {
+    if (
+      live.id === id &&
+      live.gen === genRef.current &&
+      activeIdRef.current === id &&
+      (live.audio || live.nativeStartedAt != null || live.completedMs > 0)
+    ) {
       const audio = live.audio;
       const currentMs = audio
         ? audio.currentTime * 1000
@@ -954,8 +1072,9 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         audio && Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration * 1000
           : live.currentDurationMs;
+      const queuedMs = live.queuedMs ? live.queuedMs() : 0;
       const elapsedMs = live.completedMs + (curDur > 0 ? Math.min(currentMs, curDur) : 0);
-      const totalMs = live.completedMs + curDur;
+      const totalMs = live.completedMs + curDur + queuedMs;
       return { elapsedMs, totalMs, known: totalMs > 0 };
     }
     const stored = durationsRef.current.get(id);
