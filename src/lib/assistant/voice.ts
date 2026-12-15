@@ -559,6 +559,12 @@ function ttsKey(tl: "bn" | "en", text: string): string {
   return `${tl}|${text}`;
 }
 
+/** Rough read-time guess (used only until real audio timing is measured). */
+function estimateSpeechMs(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(2000, Math.round((words / 2.6) * 1000));
+}
+
 function measureAudioDuration(blob: Blob): Promise<number> {
   return new Promise((resolve) => {
     if (typeof Audio === "undefined") {
@@ -642,6 +648,8 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     nativeStartedAt: number | null;
     /** Sum of the measured durations of chunks still queued (not yet playing). */
     queuedMs: (() => number) | null;
+    /** The stream unit currently being played (used to attach its measurement). */
+    playingUnit: { text: string; durMs: number } | null;
   }>({
     id: null,
     gen: -1,
@@ -650,6 +658,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     audio: null,
     nativeStartedAt: null,
     queuedMs: null,
+    playingUnit: null,
   });
   /** Nudges a re-render when a background duration measurement lands. */
   const [, bumpMeasureRev] = useState(0);
@@ -756,6 +765,11 @@ export function useSpeechOutput(language: string): SpeechOutputState {
           utterance.lang = lang;
           utterance.rate = 1;
           const liveNative = liveRef.current;
+          if (liveNative.gen === gen) {
+            // Device voices give no duration up-front; use the read-time
+            // estimate while it speaks (the real time replaces it on end).
+            liveNative.currentDurationMs = estimateSpeechMs(text);
+          }
           utterance.onstart = () => {
             if (liveNative.gen === gen) liveNative.nativeStartedAt = performance.now();
           };
@@ -765,6 +779,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
                 liveNative.completedMs += performance.now() - liveNative.nativeStartedAt;
               }
               liveNative.nativeStartedAt = null;
+              liveNative.currentDurationMs = 0;
             }
             finish("done");
           };
@@ -897,6 +912,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         audio: null,
         nativeStartedAt: null,
         queuedMs: null,
+        playingUnit: null,
       };
       setId(id ?? null);
       setSpeaking(true);
@@ -911,7 +927,11 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       // Exact total = finished chunks + the chunk playing now + the measured
       // length of every chunk still queued. Measuring starts as soon as a chunk
       // is queued and reuses the cached blob the player will fetch anyway.
-      liveRef.current.queuedMs = () => queue.reduce((sum, unit) => sum + unit.durMs, 0);
+      liveRef.current.queuedMs = () =>
+        queue.reduce(
+          (sum, unit) => sum + (unit.durMs > 0 ? unit.durMs : estimateSpeechMs(unit.text)),
+          0,
+        );
 
       const makeUnit = (chunk: string): StreamUnit => {
         const unit: StreamUnit = { text: chunk, durMs: 0 };
@@ -928,6 +948,12 @@ export function useSpeechOutput(language: string): SpeechOutputState {
                 if (ms > 0) {
                   ttsDurationCache.set(key, ms);
                   unit.durMs = ms;
+                  // If this chunk is the one being spoken right now, its true
+                  // length becomes the current chunk's duration immediately.
+                  const live = liveRef.current;
+                  if (live.gen === gen && live.playingUnit === unit) {
+                    live.currentDurationMs = ms;
+                  }
                   bumpMeasureRev((n) => n + 1);
                 }
               })
@@ -1001,11 +1027,18 @@ export function useSpeechOutput(language: string): SpeechOutputState {
         pumping = true;
         try {
           while (queue.length && !aborted && genRef.current === gen) {
-            const next = (queue.shift() as StreamUnit).text;
+            const unit = queue.shift() as StreamUnit;
+            const next = unit.text;
+            const liveNow = liveRef.current;
+            if (liveNow.gen === gen) {
+              liveNow.playingUnit = unit;
+              liveNow.currentDurationMs = unit.durMs;
+            }
             const ready = prefetched && prefetched.text === next ? prefetched.blob : null;
             if (ready) prefetched = null;
             nextPrefetch();
             const result = await playUnit(next, gen, ready);
+            if (liveRef.current.gen === gen) liveRef.current.playingUnit = null;
             if (result === "cancelled") break;
           }
         } finally {
@@ -1063,17 +1096,21 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       (live.audio || live.nativeStartedAt != null || live.completedMs > 0)
     ) {
       const audio = live.audio;
-      const currentMs = audio
-        ? audio.currentTime * 1000
-        : live.nativeStartedAt != null
-          ? performance.now() - live.nativeStartedAt
-          : 0;
       const curDur =
         audio && Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration * 1000
           : live.currentDurationMs;
+      let currentMs = 0;
+      if (audio) {
+        const raw = audio.currentTime * 1000;
+        // Elapsed follows the real audio clock immediately, even before the
+        // chunk's duration is known (never waits for a measured total).
+        currentMs = curDur > 0 ? Math.min(raw, curDur) : raw;
+      } else if (live.nativeStartedAt != null) {
+        currentMs = performance.now() - live.nativeStartedAt;
+      }
       const queuedMs = live.queuedMs ? live.queuedMs() : 0;
-      const elapsedMs = live.completedMs + (curDur > 0 ? Math.min(currentMs, curDur) : 0);
+      const elapsedMs = live.completedMs + currentMs;
       const totalMs = live.completedMs + curDur + queuedMs;
       return { elapsedMs, totalMs, known: totalMs > 0 };
     }
