@@ -388,30 +388,35 @@ export function VoiceReplyCard({
   cardId: string;
 }) {
   const [copied, setCopied] = useState(false);
-  // Elapsed seconds while THIS card is the active speaker. It's only updated
-  // from inside the interval callback (never synchronously in the effect and
-  // never by reading a ref during render), keeping the React Compiler rules happy.
-  const [elapsed, setElapsed] = useState(0);
+  // Re-render heartbeat while THIS card is the active speaker so the real
+  // audio clock (output.progressFor) is sampled several times a second.
+  const [, setTick] = useState(0);
 
   const isActive = output.speaking && output.activeId === cardId;
 
-  // Total read-time estimate (~2.6 words/sec, Bangla/English mixed). Purely
-  // for the "0:00 / 0:12" label — the real length isn't known up-front.
-  const total = Math.max(2, Math.round(text.trim().split(/\s+/).filter(Boolean).length / 2.6));
+  // Real length measured from the spoken audio (neural clip duration or the
+  // device voice's actual spoken time). Until a measurement exists, fall back
+  // to a rough read-time guess so the label never sits empty.
+  const measured = output.progressFor(cardId);
+  const estimate = Math.max(
+    2,
+    Math.round(text.trim().split(/\s+/).filter(Boolean).length / 2.6),
+  );
+  const total =
+    measured && measured.known && measured.totalMs > 0
+      ? Math.max(1, Math.round(measured.totalMs / 1000))
+      : estimate;
 
-  // Run a per-second clock only while this card is the active speaker. The
-  // start time is a closure local, so activation always restarts at 0:00 and the
-  // display is gated by `isActive` (stale values never show when idle).
   useEffect(() => {
     if (!isActive) return;
-    const start = Date.now();
-    const id = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - start) / 1000));
-    }, 500);
+    const id = window.setInterval(() => setTick((n) => n + 1), 250);
     return () => window.clearInterval(id);
   }, [isActive]);
 
-  const shownElapsed = isActive ? Math.min(total, elapsed) : 0;
+  const shownElapsed =
+    isActive && measured && measured.elapsedMs > 0
+      ? Math.min(total, Math.floor(measured.elapsedMs / 1000))
+      : 0;
   const progress = total > 0 ? Math.min(1, shownElapsed / total) : 0;
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 

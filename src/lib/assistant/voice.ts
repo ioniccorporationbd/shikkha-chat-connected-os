@@ -435,6 +435,15 @@ export type SpeechStream = {
   cancel: () => void;
 };
 
+export type SpeechProgress = {
+  /** Played so far, in milliseconds (real audio clock, not an estimate). */
+  elapsedMs: number;
+  /** Total length known so far, in milliseconds. */
+  totalMs: number;
+  /** false while nothing measurable has played yet (caller may estimate). */
+  known: boolean;
+};
+
 export type SpeechOutputState = {
   supported: boolean;
   speaking: boolean;
@@ -444,6 +453,12 @@ export type SpeechOutputState = {
   stop: () => void;
   /** Open a stream so a streaming answer starts speaking on its first sentence. */
   openStream: (id?: string) => SpeechStream;
+  /**
+   * Real playback timing for a source id, measured from the actual audio
+   * (neural TTS clip duration / device-voice spoken time) — lets the voice
+   * reply card show the true length instead of a word-count guess.
+   */
+  progressFor: (id: string) => SpeechProgress | null;
 };
 
 function voiceFromList(voices: SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | null {
@@ -553,6 +568,17 @@ export function useSpeechOutput(language: string): SpeechOutputState {
   const genRef = useRef(0);
   /** Resolves the unit currently being spoken as "cancelled". */
   const cancelUnitRef = useRef<(() => void) | null>(null);
+  /** Measured total duration (ms) per source id, once a playback completes. */
+  const durationsRef = useRef<Map<string, number>>(new Map());
+  /** Live timing for the stream that is currently playing. */
+  const liveRef = useRef<{
+    id: string | null;
+    gen: number;
+    completedMs: number;
+    currentDurationMs: number;
+    audio: HTMLAudioElement | null;
+    nativeStartedAt: number | null;
+  }>({ id: null, gen: -1, completedMs: 0, currentDurationMs: 0, audio: null, nativeStartedAt: null });
 
   const setId = useCallback((id: string | null) => {
     activeIdRef.current = id;
@@ -647,7 +673,19 @@ export function useSpeechOutput(language: string): SpeechOutputState {
           const utterance = new SpeechSynthesisUtterance(text);
           utterance.lang = lang;
           utterance.rate = 1;
-          utterance.onend = () => finish("done");
+          const liveNative = liveRef.current;
+          utterance.onstart = () => {
+            if (liveNative.gen === gen) liveNative.nativeStartedAt = performance.now();
+          };
+          utterance.onend = () => {
+            if (liveNative.gen === gen) {
+              if (liveNative.nativeStartedAt != null) {
+                liveNative.completedMs += performance.now() - liveNative.nativeStartedAt;
+              }
+              liveNative.nativeStartedAt = null;
+            }
+            finish("done");
+          };
           utterance.onerror = () => onFail();
           void ensureVoices().then((voices) => {
             if (settled) return;
@@ -682,7 +720,27 @@ export function useSpeechOutput(language: string): SpeechOutputState {
               const url = URL.createObjectURL(blob);
               const audio = new Audio(url);
               audio.preload = "auto";
+              const liveAudio = liveRef.current;
+              const trackCurrent = () => {
+                if (liveAudio.gen !== gen) return;
+                liveAudio.audio = audio;
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                  liveAudio.currentDurationMs = audio.duration * 1000;
+                }
+              };
+              audio.onloadedmetadata = trackCurrent;
+              audio.ondurationchange = trackCurrent;
+              trackCurrent();
               const release = () => {
+                if (liveAudio.gen === gen && liveAudio.audio === audio) {
+                  const measured =
+                    Number.isFinite(audio.duration) && audio.duration > 0
+                      ? audio.duration * 1000
+                      : liveAudio.currentDurationMs;
+                  liveAudio.completedMs += measured;
+                  liveAudio.audio = null;
+                  liveAudio.currentDurationMs = 0;
+                }
                 try {
                   URL.revokeObjectURL(url);
                 } catch {
@@ -749,6 +807,14 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     (id?: string): SpeechStream => {
       cancelAll();
       const gen = genRef.current;
+      liveRef.current = {
+        id: id ?? null,
+        gen,
+        completedMs: 0,
+        currentDurationMs: 0,
+        audio: null,
+        nativeStartedAt: null,
+      };
       setId(id ?? null);
       setSpeaking(true);
 
@@ -762,6 +828,10 @@ export function useSpeechOutput(language: string): SpeechOutputState {
       const settleIfDone = () => {
         if (aborted || genRef.current !== gen) return;
         if (pumping || !finished || queue.length || buffer.trim()) return;
+        const live = liveRef.current;
+        if (live.gen === gen && live.id && live.completedMs > 0) {
+          durationsRef.current.set(live.id, live.completedMs);
+        }
         setId(null);
         setSpeaking(false);
       };
@@ -871,6 +941,28 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     [openStream],
   );
 
+  const progressFor = useCallback((id: string): SpeechProgress | null => {
+    const live = liveRef.current;
+    if (live.id === id && live.gen === genRef.current && (live.audio || live.nativeStartedAt != null || live.completedMs > 0)) {
+      const audio = live.audio;
+      const currentMs = audio
+        ? audio.currentTime * 1000
+        : live.nativeStartedAt != null
+          ? performance.now() - live.nativeStartedAt
+          : 0;
+      const curDur =
+        audio && Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration * 1000
+          : live.currentDurationMs;
+      const elapsedMs = live.completedMs + (curDur > 0 ? Math.min(currentMs, curDur) : 0);
+      const totalMs = live.completedMs + curDur;
+      return { elapsedMs, totalMs, known: totalMs > 0 };
+    }
+    const stored = durationsRef.current.get(id);
+    if (stored && stored > 0) return { elapsedMs: 0, totalMs: stored, known: true };
+    return null;
+  }, []);
+
   // Warm the voice cache on mount so the first answer already has the right
   // (Bangla) voice available.
   useEffect(() => {
@@ -884,7 +976,7 @@ export function useSpeechOutput(language: string): SpeechOutputState {
     };
   }, [cancelAll]);
 
-  return { supported: speechOutputSupported(), speaking, activeId, speak, stop, openStream };
+  return { supported: speechOutputSupported(), speaking, activeId, speak, stop, openStream, progressFor };
 }
 
 
