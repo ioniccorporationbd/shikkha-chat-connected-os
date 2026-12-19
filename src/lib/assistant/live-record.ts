@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Records a finished live-voice conversation into the user's Frappe Help Desk
- * (HD Ticket) through `POST /api/assistant/conversation`.
+ * Records a finished live-voice conversation into the user's `AI Conversation
+ * Log` doctype (never a Help Desk ticket) through
+ * `POST /api/assistant/conversation`.
  *
  * The hook watches `active` (the live-voice loop on/off switch). When a call
  * ends, every user/assistant message produced since the call started is sent
@@ -70,6 +71,7 @@ export function useLiveVoiceRecorder({
       body: JSON.stringify({
         turns,
         language,
+        source: "live-voice",
         startedAt: startedAtRef.current,
         endedAt: new Date().toISOString(),
       }),

@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Same-origin proxy that records a finished AI-assistant conversation (live
- * voice or typed) into the user's Help Desk: it inserts a real HD Ticket via
+ * voice or typed) into the dedicated `AI Conversation Log` doctype — never an
+ * HD Ticket, so nothing shows up on /helpdesk/tickets:
  *
  *   POST -> shikkha_os.api.v1.assistant_chat.record_conversation
  *
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
     body: {
       turns,
       language: typeof body.language === "string" ? body.language : "bn",
+      source: typeof body.source === "string" ? body.source : "live-voice",
       started_at: typeof body.startedAt === "string" ? body.startedAt : "",
       ended_at: typeof body.endedAt === "string" ? body.endedAt : "",
     },

@@ -8739,8 +8739,11 @@ const server = createServer(async (request, response) => {
 
   // --- AI assistant conversation recorder (mirrors
   // shikkha_os.api.v1.assistant_chat.record_conversation) -------------------- //
-  // The ERP inserts an HD Ticket owned by the signed-in user; the mock keeps
-  // the validated payload for probes at GET /__mock/assistant-conversations.
+  // The ERP inserts ONE `AI Conversation Log` (dedicated doctype — NOT an HD
+  // Ticket, nothing lands on /helpdesk/tickets): the session user is linked in
+  // `user`, the customer name / email / mobile number come from the session
+  // contact, and every turn is an `AI Conversation Turn` child row. The mock
+  // stores the same shape for probes at GET /__mock/assistant-conversations.
   if (method === "shikkha_os.api.v1.assistant_chat.record_conversation") {
     const email = userFor(request);
     const account = email ? DEMO_USERS[email] : null;
@@ -8758,25 +8761,42 @@ const server = createServer(async (request, response) => {
               (turn.role === "user" || turn.role === "assistant") &&
               String(turn.text ?? "").trim(),
           )
-          .map((turn) => ({ role: turn.role, text: String(turn.text).trim().slice(0, 4000) }))
+          .map((turn) => ({ role: turn.role, message: String(turn.text).trim().slice(0, 4000) }))
       : [];
     if (!turns.length || !turns.some((turn) => turn.role === "user")) {
-      failure(response, 417, "ValidationError", "Nothing to record.", "Help Desk");
+      failure(response, 417, "ValidationError", "Nothing to record.", "AI Conversation Log");
       return;
     }
+    const key = String(email).toLowerCase();
+    const linked = linkedCustomers[key];
+    const customerRow = linked ? customerDocs.find((row) => row.name === linked.name) : null;
+    const profile = account.profile || {};
+    const sourceKey = String(data.source ?? "").trim().toLowerCase();
+    const source = ["live-voice", "live_voice", "voice"].includes(sourceKey)
+      ? "Live Voice"
+      : sourceKey === "chat"
+        ? "Chat"
+        : "Live Voice";
     const seq = mockAssistantConversations.length + 1;
-    const ticketName = `HD-ASSIST-${String(seq).padStart(5, "0")}`;
+    const logName = `AICONV-2026-${String(seq).padStart(5, "0")}`;
     mockAssistantConversations.push({
-      name: ticketName,
-      owner: String(email).toLowerCase(),
+      name: logName,
+      user: key,
+      owner: key,
+      customer_name: customerRow?.customer_name || profile.full_name || email,
+      email: customerRow?.email_id || profile.email || key,
+      mobile: customerRow?.mobile_no || profile.mobile || "",
+      contact: customerRow ? `Contact ${customerRow.name}` : "",
       language: String(data.language ?? "bn"),
+      source,
+      turn_count: turns.length,
       startedAt: String(data.started_at ?? ""),
       endedAt: String(data.ended_at ?? ""),
       turns,
       recordedAt: new Date().toISOString(),
     });
-    console.log(`[mock-frappe] ASSISTANT CONVERSATION ${ticketName} (${turns.length} turns) for ${email}`);
-    ok(response, { recorded: true, ticket: { name: ticketName, turns: turns.length } });
+    console.log(`[mock-frappe] AI CONVERSATION LOG ${logName} (${turns.length} turns) for ${email}`);
+    ok(response, { recorded: true, conversation: { name: logName, turns: turns.length } });
     return;
   }
 
