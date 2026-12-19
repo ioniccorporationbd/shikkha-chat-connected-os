@@ -7069,6 +7069,28 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === "/__mock/hd-tickets") {
+    // Every Help Desk ticket the mock has stored (seeded + created) — a test
+    // probe for the assistant ticket-creation flow.
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(
+      JSON.stringify({
+        tickets: hdTicketList.map((row) => ({
+          ownerKey: row.ownerKey,
+          support: row.support,
+          id: row.ticket.id,
+          subject: row.ticket.subject,
+          ticketType: row.ticket.ticketType,
+          priority: row.ticket.priority,
+          department: row.ticket.department,
+          contact: row.ticket.contact,
+          relatedRoute: row.ticket.relatedRoute,
+        })),
+      })
+    );
+    return;
+  }
+
   if (url.pathname === "/__mock/files") {
     // `_createdMs` is a local test knob; the ERP has no such column.
     const files = hdFileList.map(({ _createdMs, ...row }) => row);
@@ -8902,6 +8924,12 @@ const server = createServer(async (request, response) => {
         return failure(response, 417, "ValidationError", message, "Help Desk");
       };
 
+      // Test knob for the AI-assistant error-reporting path: a subject carrying
+      // "[fail-create]" forces an ERP failure so the assistant's console +
+      // Error Log reporting can be asserted end-to-end.
+      if (text("subject").includes("[fail-create]")) {
+        return fail("Simulated ERP failure for the assistant error-log test.");
+      }
       if (text("subject").length < 4) return fail("Please enter a subject (4-140 characters).");
       if (!text("ticketType")) return fail("Please choose a valid category.");
       if (!text("priority")) return fail("Please choose a valid priority.");

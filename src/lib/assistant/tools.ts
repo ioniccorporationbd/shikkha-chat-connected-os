@@ -4,8 +4,14 @@
  * Each tool reads the caller's OWN records through the session `sid` (see
  * `data.ts`) and returns a SMALL, plain JSON result — the model never receives
  * account numbers, GL names, emails or file URLs, only the facts it needs to
- * answer the question. Tools are read-only; there is no tool that can create,
- * submit or cancel anything.
+ * answer the question.
+ *
+ * READ-ONLY except ONE write tool: `createMyTicket` creates a real Help Desk
+ * ticket (`HD Ticket`) for the signed-in Website User only, through the same
+ * `help_desk.create_ticket` the `/clientDashboard/help-desk/new` form uses —
+ * gated by `getTicketFormOptions` (which reports `can_create_ticket` from the
+ * account's ERP `user_type`). Nothing else can be created, submitted, paid,
+ * cancelled or changed.
  */
 import "server-only";
 
@@ -13,6 +19,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import {
+  createMyTicket,
   fetchMyCustomerProfile,
   fetchMyOverview,
   fetchMyPaymentEntries,
@@ -24,9 +31,12 @@ import {
   fetchMyTickets,
   fetchMyUserProfile,
   fetchServiceBuildInvoice,
+  fetchTicketEligibility,
+  fetchTicketFormOptions,
   fetchTicketThread,
   fetchMyTicketDetail,
   formatMoney,
+  reportAssistantFailure,
 } from "@/lib/assistant/data";
 
 export function createAssistantTools(sid: string) {
@@ -425,6 +435,107 @@ export function createAssistantTools(sid: string) {
             rate: formatMoney(it.rate, inv.currency),
             amount: formatMoney(it.amount, inv.currency),
           })),
+        };
+      },
+    }),
+
+    getTicketFormOptions: tool({
+      description:
+        "Call this FIRST whenever the customer asks to create / open / raise a new support ticket. It tells you whether the signed-in account may create a ticket (only a Website User account can — the same account that can open the /clientDashboard/help-desk/new form), the customer's prefilled name/email/mobile, and the ERP's configured ticket categories, priorities and departments. If can_create_ticket is false, tell the customer politely and do NOT call createMyTicket.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const [eligibility, options] = await Promise.all([fetchTicketEligibility(sid), fetchTicketFormOptions(sid)]);
+        if (!eligibility.ok) return { error: eligibility.reason, message: eligibility.message };
+        if (!options.ok) {
+          void reportAssistantFailure(sid, "assistant:ticket-options", options.message, { reason: options.reason });
+          return { error: options.reason, message: options.message };
+        }
+        if (!eligibility.data.eligible) {
+          return {
+            can_create_ticket: false,
+            user_type: eligibility.data.userType || undefined,
+            message:
+              "This account is not a Website User account, so a ticket cannot be created through the assistant. Tell the customer politely that tickets here are created only from a Website User (customer portal) account, then stop — do not call createMyTicket.",
+          };
+        }
+        return {
+          can_create_ticket: true,
+          user_type: eligibility.data.userType,
+          prefill: {
+            name: eligibility.data.fullName || undefined,
+            email: eligibility.data.email || undefined,
+            mobile: eligibility.data.mobile || undefined,
+          },
+          categories: options.data.types,
+          priorities: options.data.priorities,
+          departments: options.data.teams,
+          note: "Ask the customer the New Ticket form questions — name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department and description (15-8000 chars). Offer ONLY the categories, priorities and departments listed here, verbatim.",
+        };
+      },
+    }),
+
+    createMyTicket: tool({
+      description:
+        "Create a real Help Desk ticket (HD Ticket) on the ERP for the signed-in Website User, linked to their customer account (it appears in the Help Desk ticket list). Call ONLY after getTicketFormOptions returned can_create_ticket: true, the customer answered the New Ticket form questions, and every value is confirmed. Never invent categories, priorities or departments.",
+      inputSchema: z.object({
+        subject: z.string().describe("Ticket subject in the customer's own words, 4-140 characters."),
+        ticketType: z.string().describe("Category — exactly one of the categories returned by getTicketFormOptions."),
+        priority: z.string().describe("Priority — exactly one of the priorities returned by getTicketFormOptions."),
+        department: z.string().describe("Department — exactly one of the departments returned by getTicketFormOptions."),
+        description: z.string().describe("Full description of the problem or request, 15-8000 characters."),
+        preferredContact: z.enum(["mobile", "email", "both"]).describe("How support should contact the customer back."),
+        contactName: z.string().optional().describe("Customer name for the ticket; omit to use the account profile name."),
+        contactEmail: z.string().optional().describe("Contact email; omit to use the account email."),
+        contactMobile: z.string().optional().describe("Contact mobile number; required when preferredContact is mobile or both (10+ digits); omit to use the profile mobile."),
+      }),
+      execute: async (input) => {
+        const eligibility = await fetchTicketEligibility(sid);
+        if (!eligibility.ok) return { created: false, error: eligibility.reason, message: eligibility.message };
+        if (!eligibility.data.eligible) {
+          return {
+            created: false,
+            error: "not_website_user",
+            message: "Only a Website User account can create a ticket through the assistant. Do not retry.",
+          };
+        }
+        // Check the picks against the ERP's configured lists before writing so
+        // the model can correct a value instead of getting a round-trip refusal.
+        const options = await fetchTicketFormOptions(sid);
+        if (!options.ok) {
+          void reportAssistantFailure(sid, "assistant:ticket-options", options.message, { reason: options.reason });
+          return { created: false, error: options.reason, message: options.message };
+        }
+        const problems: string[] = [];
+        if (options.data.types.length && !options.data.types.includes(input.ticketType)) {
+          problems.push(`ticketType must be one of: ${options.data.types.join(", ")}`);
+        }
+        if (options.data.priorities.length && !options.data.priorities.includes(input.priority)) {
+          problems.push(`priority must be one of: ${options.data.priorities.join(", ")}`);
+        }
+        if (options.data.teams.length && !options.data.teams.includes(input.department)) {
+          problems.push(`department must be one of: ${options.data.teams.join(", ")}`);
+        }
+        if (problems.length) return { created: false, error: "validation", message: problems.join("; ") };
+
+        const result = await createMyTicket(sid, input);
+        if (!result.ok) return { created: false, error: result.reason, message: result.message };
+        const t = result.data;
+        return {
+          created: true,
+          ticket: {
+            id: t.id,
+            subject: t.subject,
+            status: t.statusLabel || t.status,
+            priority: t.priority,
+            category: t.type,
+            department: t.department,
+            created: t.created || undefined,
+            duplicate: t.duplicate || undefined,
+            url: t.url,
+          },
+          message: t.duplicate
+            ? "An identical open ticket already exists — tell the customer about that existing ticket id; do not create another."
+            : "Ticket created and linked to the customer account. Quote the ticket id and status to the customer.",
         };
       },
     }),

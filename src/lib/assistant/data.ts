@@ -1,5 +1,7 @@
 /**
- * Read-only data access for the customer AI Assistant.
+ * Data access for the customer AI Assistant — read-only EXCEPT `createMyTicket`,
+ * which creates a real Help Desk ticket for the caller's own Website User account
+ * through the same `help_desk.create_ticket` the portal form uses.
  *
  * Every function takes the caller's own `sid` and calls the SAME whitelisted
  * methods the dashboard pages already use — `list_mine` for payments and
@@ -1116,4 +1118,253 @@ export async function fetchMyCustomerProfile(
       since: str(doc.creation),
     },
   };
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* Ticket creation (write path)                                                */
+/* -------------------------------------------------------------------------- */
+
+/** The values the portal's "New Ticket" form lets a Website User pick from. */
+export interface AssistantTicketFormOptions {
+  types: string[];
+  priorities: string[];
+  teams: string[];
+}
+
+/**
+ * The ERP's configured HD Ticket Type / Priority / Team lists. The assistant
+ * must offer these verbatim — never invented categories — exactly like the
+ * `/clientDashboard/help-desk/new` form does (`help_desk.options`).
+ */
+export async function fetchTicketFormOptions(
+  sid: string
+): Promise<AssistantDataResult<AssistantTicketFormOptions>> {
+  const result = await callFrappe<Row>("shikkha_os.api.v1.help_desk.options?language=en", {
+    sid,
+    timeoutMs: 12_000,
+  });
+  if (!result.ok) {
+    if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403) return { ok: false, reason: "not_permitted", message: failureMessage(result.message) };
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Row;
+  const types = (Array.isArray(doc.types) ? doc.types : []).map((t) => str(t)).filter(Boolean);
+  const priorities = (Array.isArray(doc.priorities) ? doc.priorities : [])
+    .map((entry) => {
+      if (entry && typeof entry === "object") {
+        const row = entry as Row;
+        // `name` is the HD Ticket Priority doc name the ERP accepts verbatim;
+        // `id` is its lower-case key — the name is preferred when present.
+        return str(row.name) || str(row.id);
+      }
+      return str(entry);
+    })
+    .filter(Boolean);
+  const teams = (Array.isArray(doc.teams) ? doc.teams : []).map((t) => str(t)).filter(Boolean);
+  return { ok: true, data: { types, priorities, teams: teams.map((t) => str(t)).filter(Boolean) } };
+}
+
+export interface AssistantTicketEligibility {
+  eligible: boolean;
+  userType: string;
+  fullName: string;
+  email: string;
+  mobile: string;
+}
+
+/**
+ * The assistant may only create a ticket for a Website User (customer portal)
+ * account — the same account type that can open the Help Desk "New Ticket"
+ * form. Any other `user_type` (e.g. System User) is politely declined.
+ */
+export async function fetchTicketEligibility(
+  sid: string
+): Promise<AssistantDataResult<AssistantTicketEligibility>> {
+  const profile = await fetchMyUserProfile(sid);
+  if (!profile.ok) return profile;
+  const p = profile.data;
+  return {
+    ok: true,
+    data: {
+      eligible: p.userType === "Website User",
+      userType: p.userType,
+      fullName: p.fullName || p.name || "",
+      email: p.email || "",
+      mobile: p.mobile || p.phone || "",
+    },
+  };
+}
+
+export interface AssistantCreateTicketInput {
+  subject: string;
+  ticketType: string;
+  priority: string;
+  department: string;
+  description: string;
+  preferredContact: "mobile" | "email" | "both";
+  contactName?: string;
+  contactEmail?: string;
+  contactMobile?: string;
+}
+
+export interface AssistantCreatedTicket {
+  id: string;
+  subject: string;
+  status: string;
+  statusLabel: string;
+  priority: string;
+  type: string;
+  department: string;
+  created: string;
+  duplicate: boolean;
+  url: string;
+}
+
+/**
+ * Create a real Help Desk ticket on the ERP with the caller's own session —
+ * the exact same payload the `/clientDashboard/help-desk/new` form posts
+ * through `/api/help-desk/tickets` (`help_desk.create_ticket`). The backend
+ * links the ticket to the session customer (creating / reusing the HD Customer
+ * contact when needed), so it shows up in the Help Desk list linked to the
+ * customer. Every failure is written to both the server console and the ERP
+ * Error Log (`/desk/system/error-log`) via `reportAssistantFailure`.
+ */
+export async function createMyTicket(
+  sid: string,
+  input: AssistantCreateTicketInput
+): Promise<AssistantDataResult<AssistantCreatedTicket>> {
+  const subject = str(input.subject);
+  const description = str(input.description);
+  const ticketType = str(input.ticketType);
+  const priority = str(input.priority);
+  const department = str(input.department);
+  const preferredContact = input.preferredContact;
+
+  if (subject.length < 4 || subject.length > 140) {
+    return { ok: false, reason: "validation", message: "Please enter a subject (4-140 characters)." };
+  }
+  if (!ticketType) return { ok: false, reason: "validation", message: "Please choose a ticket type." };
+  if (!priority) return { ok: false, reason: "validation", message: "Please choose a priority." };
+  if (!department) return { ok: false, reason: "validation", message: "Please choose a department." };
+  if (description.length < 15 || description.length > 8000) {
+    return { ok: false, reason: "validation", message: "Please describe the problem (15-8000 characters)." };
+  }
+  if (!["mobile", "email", "both"].includes(preferredContact)) {
+    return { ok: false, reason: "validation", message: "Preferred contact must be mobile, email or both." };
+  }
+
+  // Fall back to the session account's own contact details when the customer
+  // did not type them — the assistant never lets the browser pick an identity.
+  const profile = await fetchMyUserProfile(sid);
+  const p = profile.ok ? profile.data : null;
+  const contactName = str(input.contactName) || p?.fullName || p?.name || "";
+  const contactEmail = str(input.contactEmail) || p?.email || "";
+  const contactMobile = str(input.contactMobile) || p?.mobile || p?.phone || "";
+  const mobileDigits = contactMobile.replace(/\D/g, "");
+  if ((preferredContact === "mobile" || preferredContact === "both") && mobileDigits.length < 10) {
+    return { ok: false, reason: "validation", message: "Please provide a valid mobile number (at least 10 digits)." };
+  }
+
+  const body = {
+    subject,
+    ticketType,
+    priority,
+    description,
+    department,
+    relatedRoute: "/clientDashboard/help-desk",
+    contact: {
+      name: contactName,
+      email: contactEmail,
+      mobile: contactMobile,
+      preferredContact,
+    },
+    language: "en",
+  };
+
+  const result = await callFrappe<Row>("shikkha_os.api.v1.help_desk.create_ticket", {
+    sid,
+    httpMethod: "POST",
+    body,
+    timeoutMs: 30_000,
+  });
+
+  if (!result.ok) {
+    if (result.status === 401) {
+      return { ok: false, reason: "not_signed_in", message: result.message };
+    }
+    if (result.status === 403) {
+      const message = failureMessage(result.message);
+      void reportAssistantFailure(sid, "assistant:create-ticket", message, { code: result.code, status: 403 });
+      return { ok: false, reason: "not_permitted", message };
+    }
+    const message = failureMessage(result.message);
+    const validation = result.status === 417 || result.code === "validation_error";
+    void reportAssistantFailure(sid, "assistant:create-ticket", message, {
+      code: result.code,
+      status: result.status,
+      subject,
+      ticketType,
+      priority,
+      department,
+    });
+    return { ok: false, reason: validation ? "validation" : "upstream", message };
+  }
+
+  const payload = (result.data ?? {}) as Row;
+  const ticketRow = (payload.ticket ?? payload) as Row;
+  const id = str(ticketRow.id) || str(ticketRow.name) || str(payload.name);
+  const created: AssistantCreatedTicket = {
+    id,
+    subject: str(ticketRow.subject) || subject,
+    status: str(ticketRow.status) || "Open",
+    statusLabel: str(ticketRow.statusLabel) || str(ticketRow.status) || "Open",
+    priority: str(ticketRow.priority) || priority,
+    type: str(ticketRow.type) || str(ticketRow.ticketType) || str(ticketRow.category) || ticketType,
+    department: str(ticketRow.department) || department,
+    created: str(ticketRow.created) || str(ticketRow.createdAt) || "",
+    duplicate: Boolean(payload.duplicate),
+    url: id ? `https://dash.shikkhachat.com/helpdesk/tickets/${encodeURIComponent(id)}` : "https://dash.shikkhachat.com/helpdesk/tickets",
+  };
+  return { ok: true, data: created };
+}
+
+/**
+ * Record an assistant-side failure on the server console AND in the ERP Error
+ * Log (the same `client_log.report` sink the browser `reportClientError` uses,
+ * surfaced at `https://dash.shikkhachat.com/desk/system/error-log`). Never
+ * throws — logging must not break the chat.
+ */
+export async function reportAssistantFailure(
+  sid: string,
+  scope: string,
+  message: string,
+  detail?: unknown
+): Promise<void> {
+  const text = str(message) || "Assistant request failed";
+  try {
+    console.error(`[assistant] ${scope}: ${text}${detail ? ` ${JSON.stringify(detail)}` : ""}`);
+  } catch {
+    /* console unavailable */
+  }
+  try {
+    let detailText: string | undefined;
+    if (typeof detail === "string") detailText = detail.slice(0, 2000);
+    else if (detail !== undefined) detailText = JSON.stringify(detail).slice(0, 2000);
+    await callFrappe("shikkha_os.api.v1.client_log.report", {
+      sid,
+      httpMethod: "POST",
+      timeoutMs: 10_000,
+      body: {
+        scope,
+        message: text.slice(0, 500),
+        detail: detailText,
+        page: "/clientDashboard/assistant",
+        user_agent: "shikkha-connected-os assistant server tool",
+      },
+    });
+  } catch {
+    /* error logging must never break the assistant */
+  }
 }

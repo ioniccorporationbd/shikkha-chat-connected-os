@@ -18,6 +18,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
 
 import {
+  createMyTicket,
   fetchMyCustomerProfile,
   fetchMyOverview,
   fetchMyPayments,
@@ -25,7 +26,10 @@ import {
   fetchMyServiceBuild,
   fetchMyTickets,
   fetchMyUserProfile,
+  fetchTicketEligibility,
+  fetchTicketFormOptions,
   formatMoney,
+  reportAssistantFailure,
   type AssistantDataResult,
 } from "@/lib/assistant/data";
 
@@ -333,8 +337,36 @@ export function assistantInstructions(): string {
     "  can never read another person's — if a tool says not_linked, say the account has no Customer",
     "  profile linked yet.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, ৳12,500.00 BDT, dates as given).",
-    "- You cannot create, submit, pay, cancel or change anything. If the customer wants an action,",
-    "  point them to the relevant panel (Help Desk for tickets, Payments for paying, Proposals for orders).",
+    "- TICKET CREATION — the ONLY action you can take: you can create a new Help Desk ticket, and ONLY for a",
+    "  Website User account. Follow these steps exactly, in order:",
+    "  1. When the customer asks to create / open / raise / submit a new ticket (e.g. 'create a ticket',",
+    "     'নতুন টিকেট খুলতে চাই', 'complaint submit করব'), call getTicketFormOptions FIRST.",
+    "     It returns can_create_ticket, the customer's prefilled name/email/mobile, and the ERP's configured",
+    "     categories, priorities and departments.",
+    "  2. If can_create_ticket is false (the account is not a Website User), do NOT call createMyTicket.",
+    "     Tell the customer politely that tickets through this assistant can only be created from a Website User",
+    "     (customer portal) account, and that they can use the Help Desk panel when signed in as a customer.",
+    "  3. If can_create_ticket is true, ask the customer ALL the questions of the Help Desk 'New Ticket' form",
+    "     (/clientDashboard/help-desk/new) in ONE numbered message, in the customer's language, with the",
+    "     choices listed exactly as the tool returned them:",
+    "     a) Name for the ticket — show the prefilled name and ask them to confirm or correct it.",
+    "     b) Email — show the prefilled email and ask them to confirm or change it.",
+    "     c) Mobile number — show the prefilled mobile; needed when they pick mobile or both as contact.",
+    "     d) Preferred contact — they must pick: mobile, email or both.",
+    "     e) Subject — a short one-line title, at least 4 characters.",
+    "     f) Category — they must pick ONE of the categories returned by getTicketFormOptions.",
+    "     g) Priority — they must pick ONE of the priorities returned by getTicketFormOptions.",
+    "     h) Department — they must pick ONE of the departments returned by getTicketFormOptions.",
+    "     i) Description — the full problem or request, at least 15 characters.",
+    "     Never invent categories, priorities or departments — only offer the values from the tool.",
+    "  4. Wait for the answers. If a required answer is missing or not one of the offered options, ask again for",
+    "     just that item. When every item is present and valid, call createMyTicket ONCE with the final values.",
+    "     When it returns created: true, tell the customer the ticket id, subject, category, priority, department",
+    "     and status it returned — the ticket appears in the Help Desk list (/helpdesk/tickets) linked to their",
+    "     customer account. Never say a ticket was created unless createMyTicket returned created: true; if it",
+    "     returned an error, say the ticket could not be created and quote its message plainly.",
+    "- You cannot submit, pay, cancel or change anything ELSE. For any other action, point the customer to",
+    "  the relevant panel (Help Desk for tickets, Payments for paying, Proposals for orders).",
     "",
     "Style:",
     "- LANGUAGE RULE (must follow): reply in the SAME language as the customer's last message. If the message is in Bangla (Bangla script) — whether typed or spoken — write your ENTIRE answer in Bangla, even though the tool data (ids, statuses, field names) is in English; keep those quoted values verbatim but wrap them in Bangla sentences. If the message is in English, answer in English. Never answer an English question in Bangla or a Bangla question in English.",
@@ -581,4 +613,358 @@ export async function buildRecordsAnswer(
   if (options.note) lines.push("", options.note);
   else lines.push("", "(Demo mode: this answer was built from your records without a model.)");
   return lines.join("\n");
+}
+
+
+/* -------------------------------------------------------------------------- */
+/* AI_MOCK=1 deterministic ticket-creation flow                                */
+/* -------------------------------------------------------------------------- */
+
+/** One turn of the transcript the mock path inspects (role + plain text). */
+export interface AssistantMockTurn {
+  role: string;
+  text: string;
+}
+
+const TICKET_INTENT_EN =
+  /\b(?:create|raise|submit|file|log|make|add)\s+(?:a\s+|an\s+|me\s+a\s+)?(?:new\s+|support\s+)?ticket\b|\bnew\s+ticket\b|\bopen\s+(?:a\s+)?(?:new\s+)?ticket\b/i;
+const TICKET_INTENT_BN =
+  /নতুন\s+টিকেট|টিকেট(?:\s*টা|\s*টি)?\s*(?:খুলতে|খুলব|খুলো|খোলো|করতে|করব|বানাতে|দাখিল|জমা)/;
+
+/** True when the message asks to create / open a brand-new ticket. */
+export function isTicketCreationIntent(text: string): boolean {
+  return TICKET_INTENT_EN.test(text) || TICKET_INTENT_BN.test(text);
+}
+
+type ParsedTicketFields = {
+  name?: string;
+  email?: string;
+  mobile?: string;
+  preferredContact?: string;
+  subject?: string;
+  ticketType?: string;
+  priority?: string;
+  department?: string;
+  description?: string;
+};
+
+const TICKET_FIELD_ALIASES: Record<string, keyof ParsedTicketFields> = {
+  name: "name",
+  "full name": "name",
+  "your name": "name",
+  "customer name": "name",
+  "আপনার নাম": "name",
+  "নাম": "name",
+  email: "email",
+  "e-mail": "email",
+  "ইমেইল": "email",
+  "ইমেল": "email",
+  mobile: "mobile",
+  "mobile number": "mobile",
+  "mobile no": "mobile",
+  phone: "mobile",
+  "phone number": "mobile",
+  "মোবাইল": "mobile",
+  "মোবাইল নম্বর": "mobile",
+  "ফোন": "mobile",
+  "ফোন নম্বর": "mobile",
+  "preferred contact": "preferredContact",
+  "preferred contact method": "preferredContact",
+  "contact preference": "preferredContact",
+  preferred: "preferredContact",
+  contact: "preferredContact",
+  "how to contact": "preferredContact",
+  "যোগাযোগ": "preferredContact",
+  "পছন্দের যোগাযোগ": "preferredContact",
+  subject: "subject",
+  "বিষয়": "subject",
+  "টিকেটের বিষয়": "subject",
+  "শিরোনাম": "subject",
+  category: "ticketType",
+  "ticket type": "ticketType",
+  type: "ticketType",
+  "ক্যাটাগরি": "ticketType",
+  "টিকেট টাইপ": "ticketType",
+  "ধরন": "ticketType",
+  priority: "priority",
+  "প্রায়োরিটি": "priority",
+  "গুরুত্ব": "priority",
+  "অগ্রাধিকার": "priority",
+  department: "department",
+  team: "department",
+  "বিভাগ": "department",
+  "ডিপার্টমেন্ট": "department",
+  "টিম": "department",
+  description: "description",
+  problem: "description",
+  details: "description",
+  "বিবরণ": "description",
+  "বিস্তারিত": "description",
+  "সমস্যা": "description",
+  "বর্ণনা": "description",
+};
+
+function cleanFieldValue(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Parse "Label: value" lines (and a multi-line Description) from a message. */
+function parseTicketFields(text: string): { fields: ParsedTicketFields; found: number } {
+  const fields: ParsedTicketFields = {};
+  let collecting = false;
+  const lines = text.split(/\r?\n/);
+
+  for (const line of lines) {
+    const match = line.match(/^\s*(?:[-•*]\s*|\d+[.)]\s*)?([^:：]{1,48}?)\s*[:：]\s*(.*)$/);
+    if (match) {
+      const key = cleanFieldValue(match[1]).toLowerCase();
+      const value = cleanFieldValue(match[2]);
+      const field = TICKET_FIELD_ALIASES[key];
+      if (field) {
+        collecting = field === "description";
+        if (value) {
+          if (field === "description") fields.description = values(fields.description, value);
+          else fields[field] = value;
+        }
+        continue;
+      }
+    }
+    if (collecting) {
+      const extra = line.trim();
+      if (extra) fields.description = values(fields.description, extra);
+    }
+  }
+  return { fields, found: Object.keys(fields).length };
+}
+
+function values(existing: string | undefined, next: string): string {
+  return existing ? `${existing}\n${next}` : next;
+}
+
+function normalizePreferredContact(raw: string | undefined): "mobile" | "email" | "both" | "" {
+  const text = (raw || "").toLowerCase();
+  if (!text) return "";
+  if (/both|দুটো|দুই|উভয়/.test(text)) return "both";
+  if (/(mobile|phone|sms|মোবাইল|ফোন)/.test(text) && /(email|e-mail|mail|ইমেইল|ইমেল)/.test(text)) return "both";
+  if (/(email|e-mail|mail|ইমেইল|ইমেল)/.test(text)) return "email";
+  if (/(mobile|phone|sms|মোবাইল|ফোন)/.test(text)) return "mobile";
+  return "";
+}
+
+function matchOption(raw: string | undefined, options: string[]): string {
+  const value = (raw || "").trim();
+  if (!value) return "";
+  if (!options.length) return value;
+  const lower = value.toLowerCase();
+  const exact = options.find((option) => option.toLowerCase() === lower);
+  if (exact) return exact;
+  const partial = options.find(
+    (option) => option.toLowerCase().includes(lower) || lower.includes(option.toLowerCase())
+  );
+  return partial || "";
+}
+
+const TICKET_QUESTION_MARKERS = ["নতুন টিকেট তৈরির জন্য", "To create a new ticket"];
+
+/**
+ * Deterministic AI_MOCK=1 path for "create a ticket": checks the Website User
+ * gate, asks the New Ticket form questions, parses the answers and creates a
+ * real Help Desk ticket through the same `createMyTicket` the live tool uses.
+ * Returns null when the conversation is not about creating a ticket, so the
+ * normal records answer handles it.
+ */
+export async function buildTicketMockAnswer(
+  sid: string,
+  turns: AssistantMockTurn[],
+  options: { note?: string } = {}
+): Promise<string | null> {
+  const cleaned = turns.filter((turn) => turn.role === "user" || turn.role === "assistant");
+  let lastUserIndex = -1;
+  for (let index = cleaned.length - 1; index >= 0; index -= 1) {
+    if (cleaned[index].role === "user" && cleaned[index].text.trim()) {
+      lastUserIndex = index;
+      break;
+    }
+  }
+  if (lastUserIndex < 0) return null;
+  const lastUser = cleaned[lastUserIndex].text.trim();
+  const bangla = /[\u0980-\u09FF]/.test(lastUser);
+  const noteLine = options.note ? `\n\n${options.note}` : "";
+
+  const intent = isTicketCreationIntent(lastUser);
+  const parsed = parseTicketFields(lastUser);
+  const askedBefore = cleaned
+    .slice(0, lastUserIndex)
+    .some(
+      (turn) =>
+        turn.role === "assistant" && TICKET_QUESTION_MARKERS.some((marker) => turn.text.includes(marker))
+    );
+  const looksLikeAnswers = parsed.found >= 3 && Boolean(parsed.fields.subject || parsed.fields.description);
+  if (!intent && !looksLikeAnswers && !askedBefore) return null;
+
+  const eligibility = await fetchTicketEligibility(sid);
+  if (!eligibility.ok) {
+    void reportAssistantFailure(sid, "assistant:ticket-eligibility", eligibility.message, {
+      reason: eligibility.reason,
+    });
+    return bangla
+      ? `একাউন্টের তথ্য যাচাই করা যায়নি, তাই টিকেট তৈরি করা হয়নি (${clipReason(eligibility.message)})।${noteLine}`
+      : `I could not verify the account, so no ticket was created (${clipReason(eligibility.message)}).${noteLine}`;
+  }
+
+  if (!eligibility.data.eligible) {
+    const userType = eligibility.data.userType || (bangla ? "অজানা" : "unknown");
+    return bangla
+      ? `দুঃখিত, এই অ্যাসিস্ট্যান্ট থেকে নতুন টিকেট শুধু Website User (কাস্টমার পোর্টাল) অ্যাকাউন্ট দিয়ে তৈরি করা যায়। আপনার অ্যাকাউন্টের ধরন: ${userType}। কাস্টমার একাউন্টে লগইন করে Help Desk প্যানেল (/clientDashboard/help-desk/new) ব্যবহার করুন।${noteLine}`
+      : `Sorry — tickets through this assistant can only be created from a Website User (customer portal) account. This account's user type is: ${userType}. Please sign in with a customer account and use the Help Desk panel (/clientDashboard/help-desk/new).${noteLine}`;
+  }
+
+  const formOptions = await fetchTicketFormOptions(sid);
+  if (!formOptions.ok) {
+    void reportAssistantFailure(sid, "assistant:ticket-options", formOptions.message, {
+      reason: formOptions.reason,
+    });
+    return bangla
+      ? `টিকেটের অপশনগুলো আনা যায়নি, তাই টিকেট তৈরি করা হয়নি (${clipReason(formOptions.message)})।${noteLine}`
+      : `I could not load the ticket form choices, so no ticket was created (${clipReason(formOptions.message)}).${noteLine}`;
+  }
+
+  const prefillName = eligibility.data.fullName || "";
+  const prefillEmail = eligibility.data.email || "";
+  const prefillMobile = eligibility.data.mobile || "";
+
+  // Stage 1 — the customer asked to create a ticket: ask the form questions.
+  if (!looksLikeAnswers && intent) {
+    const lines = bangla
+      ? [
+          "নতুন টিকেট তৈরির জন্য নিচের তথ্যগুলো একসাথে লিখে পাঠান (প্রতিটি লাইনে \"নাম: মান\" আকারে):",
+          "",
+          `- Name (আপনার নাম): ${prefillName}`,
+          `- Email: ${prefillEmail}`,
+          `- Mobile: ${prefillMobile}`,
+          "- Preferred contact (mobile / email / both): ",
+          "- Subject (সংক্ষিপ্ত বিষয়, কমপক্ষে ৪ অক্ষর): ",
+          `- Category (একটি বাছুন): ${formOptions.data.types.join(", ")}`,
+          `- Priority (একটি বাছুন): ${formOptions.data.priorities.join(", ")}`,
+          `- Department (একটি বাছুন): ${formOptions.data.teams.join(", ")}`,
+          "- Description (বিস্তারিত সমস্যা, কমপক্ষে ১৫ অক্ষর): ",
+          "",
+          "সবগুলো পেলে আমি টিকেটটি তৈরি করে টিকেট আইডি জানিয়ে দেব।",
+        ]
+      : [
+          "To create a new ticket, please send these details (one \"Label: value\" per line):",
+          "",
+          `- Name: ${prefillName}`,
+          `- Email: ${prefillEmail}`,
+          `- Mobile: ${prefillMobile}`,
+          "- Preferred contact (mobile / email / both): ",
+          "- Subject (short title, at least 4 characters): ",
+          `- Category (pick one): ${formOptions.data.types.join(", ")}`,
+          `- Priority (pick one): ${formOptions.data.priorities.join(", ")}`,
+          `- Department (pick one): ${formOptions.data.teams.join(", ")}`,
+          "- Description (full details, at least 15 characters): ",
+          "",
+          "Once I have all of these I will create the ticket and give you its id.",
+        ];
+    return `${lines.join("\n")}${noteLine}`;
+  }
+
+  // Stage 2 — collect the answers, validate, create the ticket.
+  const subject = (parsed.fields.subject || "").trim();
+  const description = (parsed.fields.description || "").trim();
+  const category = matchOption(parsed.fields.ticketType, formOptions.data.types);
+  const priority = matchOption(parsed.fields.priority, formOptions.data.priorities);
+  const department = matchOption(parsed.fields.department, formOptions.data.teams);
+  const contactName = (parsed.fields.name || "").trim() || prefillName;
+  const contactEmail = (parsed.fields.email || "").trim() || prefillEmail;
+  const contactMobile = (parsed.fields.mobile || "").trim() || prefillMobile;
+  const preferredContact =
+    normalizePreferredContact(parsed.fields.preferredContact) ||
+    (contactMobile.replace(/\D/g, "").length >= 10 ? "both" : "email");
+
+  const missing: string[] = [];
+  if (subject.length < 4 || subject.length > 140) missing.push(bangla ? "Subject (৪-১৪০ অক্ষর)" : "Subject (4-140 characters)");
+  if (!category) {
+    missing.push(
+      bangla
+        ? `Category (একটি বাছুন: ${formOptions.data.types.join(", ")})`
+        : `Category (pick one: ${formOptions.data.types.join(", ")})`
+    );
+  }
+  if (!priority) {
+    missing.push(
+      bangla
+        ? `Priority (একটি বাছুন: ${formOptions.data.priorities.join(", ")})`
+        : `Priority (pick one: ${formOptions.data.priorities.join(", ")})`
+    );
+  }
+  if (!department) {
+    missing.push(
+      bangla
+        ? `Department (একটি বাছুন: ${formOptions.data.teams.join(", ")})`
+        : `Department (pick one: ${formOptions.data.teams.join(", ")})`
+    );
+  }
+  if (description.length < 15 || description.length > 8000) {
+    missing.push(bangla ? "Description (১৫-৮০০০ অক্ষর)" : "Description (15-8000 characters)");
+  }
+  if ((preferredContact === "mobile" || preferredContact === "both") && contactMobile.replace(/\D/g, "").length < 10) {
+    missing.push(bangla ? "Mobile (কমপক্ষে ১০ ডিজিট)" : "Mobile (at least 10 digits)");
+  }
+  if (missing.length) {
+    const head = bangla
+      ? "টিকেট তৈরি করতে এখনো এই তথ্যগুলো দরকার:"
+      : "To create the ticket I still need these:";
+    return `${head}\n${missing.map((item) => `- ${item}`).join("\n")}\n\n${
+      bangla ? 'উদাহরণ: "Subject: ..." — প্রতিটি লাইনে একটি করে।' : 'Example: "Subject: ..." — one item per line.'
+    }${noteLine}`;
+  }
+
+  const result = await createMyTicket(sid, {
+    subject,
+    ticketType: category,
+    priority,
+    department,
+    description,
+    preferredContact,
+    contactName,
+    contactEmail,
+    contactMobile,
+  });
+  if (!result.ok) {
+    return bangla
+      ? `দুঃখিত, টিকেট তৈরি করা যায়নি — কারণ: ${clipReason(result.message)}`
+      : `Sorry, the ticket could not be created — reason: ${clipReason(result.message)}`;
+  }
+  const ticket = result.data;
+  const lines = bangla
+    ? [
+        ticket.duplicate ? "একই বিষয়ে আগেই একটি টিকেট আছে, নতুন টিকেট তৈরি হয়নি।" : "নতুন টিকেট তৈরি হয়েছে।",
+        "",
+        `- টিকেট আইডি: ${ticket.id}`,
+        `- বিষয়: ${ticket.subject}`,
+        `- ক্যাটাগরি: ${ticket.type}`,
+        `- প্রায়োরিটি: ${ticket.priority}`,
+        `- ডিপার্টমেন্ট: ${ticket.department}`,
+        `- স্ট্যাটাস: ${ticket.statusLabel || ticket.status}`,
+        "",
+        `টিকেটটি হেল্প ডেস্ক তালিকায় (https://dash.shikkhachat.com/helpdesk/tickets) আপনার কাস্টমার অ্যাকাউন্টের সাথে যুক্ত অবস্থায় দেখা যাবে।`,
+      ]
+    : [
+        ticket.duplicate ? "An identical open ticket already exists, so no new ticket was created." : "New ticket created.",
+        "",
+        `- Ticket id: ${ticket.id}`,
+        `- Subject: ${ticket.subject}`,
+        `- Category: ${ticket.type}`,
+        `- Priority: ${ticket.priority}`,
+        `- Department: ${ticket.department}`,
+        `- Status: ${ticket.statusLabel || ticket.status}`,
+        "",
+        `The ticket appears in the Help Desk list (https://dash.shikkhachat.com/helpdesk/tickets) linked to your customer account.`,
+      ];
+  return `${lines.join("\n")}${noteLine}`;
 }

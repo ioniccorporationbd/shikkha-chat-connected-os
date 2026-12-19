@@ -33,8 +33,10 @@ import {
   assistantVisionModel,
   assistantVisionRequestOptions,
   buildRecordsAnswer,
+  buildTicketMockAnswer,
   mockAssistantAnswer,
   providerErrorReason,
+  type AssistantMockTurn,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
 import { attachmentPartsOf, collapseAttachmentsForModel, stripAudioParts } from "@/lib/assistant/attachments";
@@ -67,6 +69,16 @@ function lastUserText(messages: UIMessage[]): string {
     if (text) return text;
   }
   return "";
+}
+
+function transcriptOf(messages: UIMessage[]): AssistantMockTurn[] {
+  return messages.map((message) => ({
+    role: message.role,
+    text: (message.parts ?? [])
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n")
+      .trim(),
+  }));
 }
 
 function trimMessages(raw: unknown): UIMessage[] | null {
@@ -135,9 +147,14 @@ export async function POST(request: Request) {
   // Demo/CI mode: no provider key needed; streams an answer built from the
   // caller's own records (or the attachment analysis) through the same data layer.
   if (assistantMockMode()) {
+    // Ticket creation gets a deterministic flow (gate -> questions -> create)
+    // so the AI_MOCK run exercises the real write path end-to-end.
+    const ticketAnswer = attachedFiles.length
+      ? null
+      : await buildTicketMockAnswer(sid, transcriptOf(collapsed.messages));
     const answer = attachedFiles.length
       ? buildAttachmentAnswer(insights, lastUserText(collapsed.messages))
-      : await mockAssistantAnswer(sid, lastUserText(collapsed.messages));
+      : ticketAnswer ?? (await mockAssistantAnswer(sid, lastUserText(collapsed.messages)));
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         const id = `mock-${Date.now()}`;
