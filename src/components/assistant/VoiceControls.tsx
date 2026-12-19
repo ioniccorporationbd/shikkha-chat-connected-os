@@ -465,7 +465,7 @@ export function LiveVoiceCallScreen({
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[10.5px] font-semibold text-[#7dd3fc]">{copy.liveCallYou}</p>
-            <p className="mt-0.5 break-words text-[12.5px] leading-snug text-white/90">
+            <p className="mt-0.5 line-clamp-2 break-words text-[12.5px] leading-snug text-white/90">
               {live.heard || lastUser || "…"}
             </p>
           </div>
@@ -486,7 +486,7 @@ export function LiveVoiceCallScreen({
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[10.5px] font-semibold text-[#c4b5fd]">{copy.liveCallAssistant}</p>
-            <p className="mt-0.5 break-words text-[12.5px] leading-snug text-white/90">
+            <p className="mt-0.5 line-clamp-3 break-words text-[12.5px] leading-snug text-white/90">
               {live.phase === "thinking" && !lastAssistant
                 ? copy.liveCallSubThinking
                 : lastAssistant || "…"}

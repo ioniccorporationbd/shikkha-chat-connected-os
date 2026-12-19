@@ -7042,6 +7042,12 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === "/__mock/last-otp") {
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(JSON.stringify(globalThis.__mockLastLoginOtp || {}));
+    return;
+  }
+
   if (url.pathname === "/__mock/assistant-conversations") {
     if (request.method === "DELETE") {
       mockAssistantConversations.length = 0;
@@ -8248,6 +8254,9 @@ const server = createServer(async (request, response) => {
 
     // eslint-disable-next-line no-console
     console.log(`[mock-frappe] LOGIN OTP ${email} = ${code}`);
+    // Probe hook: GET /__mock/last-otp hands the newest code to an E2E script
+    // whose mock runs in a separate process (no log tail needed).
+    globalThis.__mockLastLoginOtp = { email, code };
 
     const smsOk = process.env.MOCK_SMS_FAIL !== "1";
     ok(response, {
