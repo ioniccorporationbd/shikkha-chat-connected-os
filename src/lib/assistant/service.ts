@@ -348,17 +348,22 @@ export function assistantInstructions(): string {
     "     createMyTicket. Tell the customer politely that tickets here are created only from a customer account",
     "     and that they can use the Help Desk panel (/clientDashboard/help-desk/new) when signed in as a customer.",
     "  3. If can_create_ticket is true, ask the customer ALL the questions of the Help Desk 'New Ticket' form",
-    "     (/clientDashboard/help-desk/new) in ONE numbered message, in the customer's language, with the",
-    "     choices listed exactly as the tool returned them:",
+    "     (/clientDashboard/help-desk/new) in ONE message, in the customer's language, using the FORM'S OWN",
+    "     FIELD LABELS from the tool's labels object, with the choices listed exactly as the tool returned them",
+    "     (Bangla labels: আপনার নাম, ইমেইল, মোবাইল নম্বর, যোগাযোগের পছন্দের মাধ্যম, বিষয়, ক্যাটাগরি, প্রায়োরিটি,",
+    "     বিভাগ, সমস্যার বিবরণ, অতিরিক্ত (ঐচ্ছিক) — English: Your name, Email, Mobile number, Preferred contact",
+    "     method, Subject, Category, Priority, Department, Problem description, Additional (optional)):",
     "     a) Name for the ticket — show the prefilled name and ask them to confirm or correct it.",
     "     b) Email — show the prefilled email and ask them to confirm or change it.",
     "     c) Mobile number — show the prefilled mobile; needed when they pick mobile or both as contact.",
-    "     d) Preferred contact — they must pick: mobile, email or both.",
+    "     d) Preferred contact method — they must pick: mobile, email or both.",
     "     e) Subject — a short one-line title, at least 4 characters.",
     "     f) Category — they must pick ONE of the categories returned by getTicketFormOptions.",
     "     g) Priority — they must pick ONE of the priorities returned by getTicketFormOptions.",
     "     h) Department — they must pick ONE of the departments returned by getTicketFormOptions.",
-    "     i) Description — the full problem or request, at least 15 characters.",
+    "     i) Problem description — the full problem or request, at least 15 characters.",
+    "     j) Additional (optional) — any team, link or extra info; they may write none. Pass it as",
+    "        additionalInfo to createMyTicket (never ask twice and never make it required).",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
     "  4. Wait for the answers. If a required answer is missing or not one of the offered options, ask again for",
     "     just that item. When every item is present and valid, call createMyTicket ONCE with the final values.",
@@ -647,6 +652,7 @@ type ParsedTicketFields = {
   priority?: string;
   department?: string;
   description?: string;
+  extra?: string;
 };
 
 const TICKET_FIELD_ALIASES: Record<string, keyof ParsedTicketFields> = {
@@ -677,6 +683,7 @@ const TICKET_FIELD_ALIASES: Record<string, keyof ParsedTicketFields> = {
   "how to contact": "preferredContact",
   "যোগাযোগ": "preferredContact",
   "পছন্দের যোগাযোগ": "preferredContact",
+  "যোগাযোগের পছন্দের মাধ্যম": "preferredContact",
   subject: "subject",
   "বিষয়": "subject",
   "টিকেটের বিষয়": "subject",
@@ -699,10 +706,22 @@ const TICKET_FIELD_ALIASES: Record<string, keyof ParsedTicketFields> = {
   description: "description",
   problem: "description",
   details: "description",
+  "problem description": "description",
   "বিবরণ": "description",
   "বিস্তারিত": "description",
   "সমস্যা": "description",
   "বর্ণনা": "description",
+  "সমস্যার বিবরণ": "description",
+  extra: "extra",
+  "additional": "extra",
+  "additional (optional)": "extra",
+  "additional info": "extra",
+  additionalinfo: "extra",
+  other: "extra",
+  "অতিরিক্ত": "extra",
+  "অতিরিক্ত (ঐচ্ছিক)": "extra",
+  "অতিরিক্ত তথ্য": "extra",
+  "অতিরিক্ত তথ্য (ঐচ্ছিক)": "extra",
 };
 
 function cleanFieldValue(raw: string): string {
@@ -842,32 +861,34 @@ export async function buildTicketMockAnswer(
   if (!looksLikeAnswers && intent) {
     const lines = bangla
       ? [
-          "নতুন টিকেট তৈরির জন্য নিচের তথ্যগুলো একসাথে লিখে পাঠান (প্রতিটি লাইনে \"নাম: মান\" আকারে):",
+          "নতুন টিকেট তৈরির জন্য হেল্প ডেস্ক ফর্মের (/clientDashboard/help-desk/new) প্রশ্নগুলো—প্রতিটি লাইনে \"লেবেল: মান\" আকারে উত্তর দিন:",
           "",
-          `- Name (আপনার নাম): ${prefillName}`,
-          `- Email: ${prefillEmail}`,
-          `- Mobile: ${prefillMobile}`,
-          "- Preferred contact (mobile / email / both): ",
-          "- Subject (সংক্ষিপ্ত বিষয়, কমপক্ষে ৪ অক্ষর): ",
-          `- Category (একটি বাছুন): ${formOptions.data.types.join(", ")}`,
-          `- Priority (একটি বাছুন): ${formOptions.data.priorities.join(", ")}`,
-          `- Department (একটি বাছুন): ${formOptions.data.teams.join(", ")}`,
-          "- Description (বিস্তারিত সমস্যা, কমপক্ষে ১৫ অক্ষর): ",
+          `- আপনার নাম: ${prefillName}`,
+          `- ইমেইল: ${prefillEmail}`,
+          `- মোবাইল নম্বর: ${prefillMobile}`,
+          "- যোগাযোগের পছন্দের মাধ্যম (mobile / email / both): ",
+          "- বিষয় (সংক্ষিপ্ত শিরোনাম, কমপক্ষে ৪ অক্ষর): ",
+          `- ক্যাটাগরি (একটি বাছুন): ${formOptions.data.types.join(", ")}`,
+          `- প্রায়োরিটি (একটি বাছুন): ${formOptions.data.priorities.join(", ")}`,
+          `- বিভাগ (একটি বাছুন): ${formOptions.data.teams.join(", ")}`,
+          "- সমস্যার বিবরণ (বিস্তারিত সমস্যা, কমপক্ষে ১৫ অক্ষর): ",
+          "- অতিরিক্ত (ঐচ্ছিক): টিম, লিংক বা বাড়তি কোনো তথ্য থাকলে লিখুন — না থাকলে \"নেই\" লিখুন",
           "",
           "সবগুলো পেলে আমি টিকেটটি তৈরি করে টিকেট আইডি জানিয়ে দেব।",
         ]
       : [
-          "To create a new ticket, please send these details (one \"Label: value\" per line):",
+          "To create a new ticket, please answer the Help Desk form (/clientDashboard/help-desk/new) questions — one \"Label: value\" per line:",
           "",
-          `- Name: ${prefillName}`,
+          `- Your name: ${prefillName}`,
           `- Email: ${prefillEmail}`,
-          `- Mobile: ${prefillMobile}`,
-          "- Preferred contact (mobile / email / both): ",
+          `- Mobile number: ${prefillMobile}`,
+          "- Preferred contact method (mobile / email / both): ",
           "- Subject (short title, at least 4 characters): ",
           `- Category (pick one): ${formOptions.data.types.join(", ")}`,
           `- Priority (pick one): ${formOptions.data.priorities.join(", ")}`,
           `- Department (pick one): ${formOptions.data.teams.join(", ")}`,
-          "- Description (full details, at least 15 characters): ",
+          "- Problem description (full details, at least 15 characters): ",
+          '- Additional (optional): any team, link or extra info — write "none" if there is nothing',
           "",
           "Once I have all of these I will create the ticket and give you its id.",
         ];
@@ -876,7 +897,15 @@ export async function buildTicketMockAnswer(
 
   // Stage 2 — collect the answers, validate, create the ticket.
   const subject = (parsed.fields.subject || "").trim();
-  const description = (parsed.fields.description || "").trim();
+  const extraRaw = (parsed.fields.extra || "").trim();
+  const extra =
+    /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|-|—)$/i.test(extraRaw) ? "" : extraRaw;
+  const description = [
+    (parsed.fields.description || "").trim(),
+    extra ? `${bangla ? "অতিরিক্ত" : "Additional"}: ${extra}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const category = matchOption(parsed.fields.ticketType, formOptions.data.types);
   const priority = matchOption(parsed.fields.priority, formOptions.data.priorities);
   const department = matchOption(parsed.fields.department, formOptions.data.teams);

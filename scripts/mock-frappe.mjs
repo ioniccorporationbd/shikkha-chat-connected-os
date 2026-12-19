@@ -7104,6 +7104,7 @@ const server = createServer(async (request, response) => {
           department: row.ticket.department,
           contact: row.ticket.contact,
           relatedRoute: row.ticket.relatedRoute,
+          description: row.ticket.description,
         })),
       })
     );

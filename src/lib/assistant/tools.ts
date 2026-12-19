@@ -482,7 +482,33 @@ export function createAssistantTools(sid: string) {
           categories: options.data.types,
           priorities: options.data.priorities,
           departments: options.data.teams,
-          note: "Ask the customer the New Ticket form questions — name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department and description (15-8000 chars). Offer ONLY the categories, priorities and departments listed here, verbatim.",
+          labels: {
+            bn: {
+              name: "আপনার নাম",
+              email: "ইমেইল",
+              mobile: "মোবাইল নম্বর",
+              preferredContact: "যোগাযোগের পছন্দের মাধ্যম",
+              subject: "বিষয়",
+              category: "ক্যাটাগরি",
+              priority: "প্রায়োরিটি",
+              department: "বিভাগ",
+              description: "সমস্যার বিবরণ",
+              additional: "অতিরিক্ত (ঐচ্ছিক)",
+            },
+            en: {
+              name: "Your name",
+              email: "Email",
+              mobile: "Mobile number",
+              preferredContact: "Preferred contact method",
+              subject: "Subject",
+              category: "Category",
+              priority: "Priority",
+              department: "Department",
+              description: "Problem description",
+              additional: "Additional (optional)",
+            },
+          },
+          note: "Ask the customer the New Ticket form (/clientDashboard/help-desk/new) questions in ONE message, using the form's own field labels from `labels` for the customer's language: name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department, description (15-8000 chars) and optional additional info (team / link / extra text; 'none' allowed — pass it as additionalInfo). Offer ONLY the categories, priorities and departments listed here, verbatim.",
         };
       },
     }),
@@ -500,6 +526,10 @@ export function createAssistantTools(sid: string) {
         contactName: z.string().optional().describe("Customer name for the ticket; omit to use the account profile name."),
         contactEmail: z.string().optional().describe("Contact email; omit to use the account email."),
         contactMobile: z.string().optional().describe("Contact mobile number; required when preferredContact is mobile or both (10+ digits); omit to use the profile mobile."),
+        additionalInfo: z
+          .string()
+          .optional()
+          .describe("Optional extra info from the form's 'Additional (optional)' section (team, link or extra text). Omit when the customer has nothing to add or says none."),
       }),
       execute: async (input) => {
         const eligibility = await fetchTicketEligibility(sid);
@@ -531,7 +561,23 @@ export function createAssistantTools(sid: string) {
         }
         if (problems.length) return { created: false, error: "validation", message: problems.join("; ") };
 
-        const result = await createMyTicket(sid, input);
+        // The form's "Additional (optional)" section: fold any extra text into the
+        // description (the chat has no file upload; files can be attached later).
+        const extra = (input.additionalInfo || "").trim();
+        const extraIsNone = /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|-|—)$/i.test(extra);
+        const extraLabel = /[\u0980-\u09FF]/.test(extra) ? "অতিরিক্ত" : "Additional";
+        const description = extra && !extraIsNone ? `${input.description}\n\n${extraLabel}: ${extra}` : input.description;
+        const result = await createMyTicket(sid, {
+          subject: input.subject,
+          ticketType: input.ticketType,
+          priority: input.priority,
+          department: input.department,
+          description,
+          preferredContact: input.preferredContact,
+          contactName: input.contactName,
+          contactEmail: input.contactEmail,
+          contactMobile: input.contactMobile,
+        });
         if (!result.ok) return { created: false, error: result.reason, message: result.message };
         const t = result.data;
         return {
