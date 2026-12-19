@@ -3960,6 +3960,10 @@ const hdThreads = new Map();
 // Every frontend failure the portal reports through client_log.report, kept so
 // GET /__mock/client-log can hand them back to a probe.
 const clientLogEntries = [];
+// AI assistant live-voice conversations recorded via
+// `shikkha_os.api.v1.assistant_chat.record_conversation` — exposed to probes at
+// GET /__mock/assistant-conversations.
+const mockAssistantConversations = [];
 let hdMessageSeq = 0;
 
 function hdKey(message) {
@@ -7038,6 +7042,17 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === "/__mock/assistant-conversations") {
+    if (request.method === "DELETE") {
+      mockAssistantConversations.length = 0;
+      ok(response, { cleared: true });
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(JSON.stringify({ conversations: mockAssistantConversations }));
+    return;
+  }
+
   if (url.pathname === "/__mock/expense-payment-entries") {
     ok(response, { entries: expensePaymentEntries });
     return;
@@ -8710,6 +8725,49 @@ const server = createServer(async (request, response) => {
       checked_in: logType === "IN",
       verified: true,
     });
+    return;
+  }
+
+  // --- AI assistant conversation recorder (mirrors
+  // shikkha_os.api.v1.assistant_chat.record_conversation) -------------------- //
+  // The ERP inserts an HD Ticket owned by the signed-in user; the mock keeps
+  // the validated payload for probes at GET /__mock/assistant-conversations.
+  if (method === "shikkha_os.api.v1.assistant_chat.record_conversation") {
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 403, "PermissionError", "You are not permitted to access this resource. Login to access", "Method Not Allowed");
+      return;
+    }
+    const body = (await readBody(request)) || {};
+    const data = typeof body.data === "object" && body.data ? body.data : body;
+    const turns = Array.isArray(data.turns)
+      ? data.turns
+          .filter(
+            (turn) =>
+              turn &&
+              (turn.role === "user" || turn.role === "assistant") &&
+              String(turn.text ?? "").trim(),
+          )
+          .map((turn) => ({ role: turn.role, text: String(turn.text).trim().slice(0, 4000) }))
+      : [];
+    if (!turns.length || !turns.some((turn) => turn.role === "user")) {
+      failure(response, 417, "ValidationError", "Nothing to record.", "Help Desk");
+      return;
+    }
+    const seq = mockAssistantConversations.length + 1;
+    const ticketName = `HD-ASSIST-${String(seq).padStart(5, "0")}`;
+    mockAssistantConversations.push({
+      name: ticketName,
+      owner: String(email).toLowerCase(),
+      language: String(data.language ?? "bn"),
+      startedAt: String(data.started_at ?? ""),
+      endedAt: String(data.ended_at ?? ""),
+      turns,
+      recordedAt: new Date().toISOString(),
+    });
+    console.log(`[mock-frappe] ASSISTANT CONVERSATION ${ticketName} (${turns.length} turns) for ${email}`);
+    ok(response, { recorded: true, ticket: { name: ticketName, turns: turns.length } });
     return;
   }
 

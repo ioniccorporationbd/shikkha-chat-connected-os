@@ -9,7 +9,7 @@
  * presentational and themed per surface via the `variant` prop.
  */
 import { useEffect, useRef, useState } from "react";
-import { FiCheck, FiCopy, FiHeadphones, FiPlay, FiPause, FiRotateCcw, FiMic, FiSquare, FiVolume2, FiX, FiTrash2 } from "react-icons/fi";
+import { FiCheck, FiCopy, FiHeadphones, FiPlay, FiPause, FiRotateCcw, FiMic, FiMicOff, FiPhoneOff, FiSquare, FiVolume2, FiX, FiTrash2 } from "react-icons/fi";
 
 import type { AnswerMode, LiveVoiceState, MicLang, SpeechInputState, SpeechOutputState } from "@/lib/assistant/voice";
 import type { ClientAssistantCopy } from "@/lib/assistant/messages";
@@ -328,6 +328,217 @@ export function LiveVoiceBar({
       >
         <FiSquare size={11} />
       </button>
+    </div>
+  );
+}
+
+const LIVE_WAVE_BARS = [10, 18, 26, 14, 22, 12, 20];
+
+/** Animated equalizer bars shown either side of the live-call orb. */
+function LiveWave({ reverse = false }: { reverse?: boolean }) {
+  return (
+    <span className={`flex items-center gap-[3px] ${reverse ? "flex-row-reverse" : ""}`} aria-hidden>
+      {LIVE_WAVE_BARS.map((height, index) => (
+        <span
+          key={index}
+          className="ai-live-bar w-[3px] rounded-full"
+          style={{
+            height: `${height}px`,
+            background: "linear-gradient(180deg,#7dd3fc,#a78bfa)",
+            animationDelay: `${index * 0.12}s`,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * Full-panel live voice call screen (Gemini-style) shown inside the AI
+ * assistant while a hands-free conversation is running: glowing orb, phase
+ * status, the running transcript and mute / interrupt / end controls.
+ * The composer stays visible underneath, so the user can keep typing.
+ */
+export function LiveVoiceCallScreen({
+  live,
+  copy,
+  lastUser,
+  lastAssistant,
+  variant = "dashboard",
+}: {
+  live: LiveVoiceState;
+  copy: ClientAssistantCopy;
+  lastUser: string;
+  lastAssistant: string;
+  variant?: Variant;
+}) {
+  if (!live.active) return null;
+  const muted = live.muted;
+  const headline = muted
+    ? copy.liveCallMute
+    : live.phase === "speaking"
+      ? copy.voicePhaseSpeaking
+      : live.phase === "thinking"
+        ? copy.voicePhaseThinking
+        : copy.voicePhaseListening;
+  const subline = muted
+    ? ""
+    : live.heard
+      ? `“${live.heard}”`
+      : live.phase === "speaking"
+        ? copy.liveCallSubSpeaking
+        : live.phase === "thinking"
+          ? copy.liveCallSubThinking
+          : copy.liveCallSubListening;
+  const shell =
+    variant === "dashboard"
+      ? "min-h-[340px] rounded-[22px]"
+      : "rounded-none";
+
+  return (
+    <div
+      data-live-call=""
+      className={`relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-3 text-white ${shell}`}
+      style={{ background: "linear-gradient(165deg,#081233 0%,#13206e 34%,#1d2f9e 60%,#3a22a8 100%)" }}
+    >
+      {/* Top pill: live voice conversation */}
+      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-medium text-white/90">
+        <span className="flex items-end gap-[2px]" aria-hidden>
+          <span className="h-[5px] w-[2px] rounded-full bg-white/80" />
+          <span className="h-[9px] w-[2px] rounded-full bg-white/80" />
+          <span className="h-[6px] w-[2px] rounded-full bg-white/80" />
+        </span>
+        {copy.voiceScreenTitle}
+      </span>
+
+      {/* Orb with waves */}
+      <div className="mt-3 flex w-full shrink-0 items-center justify-center gap-2.5">
+        <LiveWave />
+        <div className="relative flex h-[126px] w-[126px] shrink-0 items-center justify-center">
+          {!muted && (
+            <>
+              <span className="ai-live-ring absolute inset-0 rounded-full border border-[#7dd3fc]/50" aria-hidden />
+              <span
+                className="ai-live-ring absolute inset-0 rounded-full border border-[#a78bfa]/40"
+                style={{ animationDelay: "0.7s" }}
+                aria-hidden
+              />
+            </>
+          )}
+          <span
+            className={`absolute inset-[10px] rounded-full blur-xl ${muted ? "opacity-30" : "ai-live-orb-glow"}`}
+            style={{ background: "radial-gradient(circle at 35% 30%,#7dd3fc,#4f46e5 55%,#7c3aed 100%)" }}
+            aria-hidden
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (muted) live.toggleMute();
+              else live.interrupt();
+            }}
+            title={muted ? copy.liveCallUnmute : copy.voiceInterrupt}
+            aria-label={muted ? copy.liveCallUnmute : copy.voiceInterrupt}
+            className={`relative flex h-[88px] w-[88px] items-center justify-center rounded-full border border-white/25 shadow-[0_0_40px_rgba(99,102,241,0.55)] transition-transform active:scale-95 ${
+              muted ? "opacity-60" : live.phase === "speaking" ? "scale-105" : ""
+            }`}
+            style={{ background: "radial-gradient(circle at 32% 26%,#93c5fd 0%,#4f46e5 46%,#7c3aed 100%)" }}
+          >
+            <span className="text-[32px] leading-none text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.55)]" aria-hidden>
+              ✦
+            </span>
+          </button>
+        </div>
+        <LiveWave reverse />
+      </div>
+
+      {/* Phase status */}
+      <div className="mt-2 shrink-0 text-center" role="status" aria-live="polite">
+        <p className="text-[17px] font-bold leading-tight">{headline}</p>
+        {subline ? <p className="mt-1 text-[12px] text-white/70">{subline}</p> : null}
+      </div>
+
+      {/* Running transcript */}
+      <div className="mt-2.5 w-full max-w-[420px] shrink-0 rounded-2xl border border-white/15 bg-white/[0.08] p-3 backdrop-blur-sm">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0ea5e9]/25 text-[#7dd3fc]">
+            <FiMic size={14} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-semibold text-[#7dd3fc]">{copy.liveCallYou}</p>
+            <p className="mt-0.5 break-words text-[12.5px] leading-snug text-white/90">
+              {live.heard || lastUser || "…"}
+            </p>
+          </div>
+          <span className="mt-1 flex h-4 shrink-0 items-end gap-[2px]" aria-hidden>
+            {[4, 10, 7, 12].map((height, index) => (
+              <span
+                key={index}
+                className="ai-live-bar w-[2px] rounded-full bg-[#7dd3fc]"
+                style={{ height: `${height}px`, animationDelay: `${index * 0.15}s` }}
+              />
+            ))}
+          </span>
+        </div>
+        <div className="my-2.5 h-px bg-white/10" />
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7c3aed]/30 text-[15px] text-[#c4b5fd]">
+            ✦
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-semibold text-[#c4b5fd]">{copy.liveCallAssistant}</p>
+            <p className="mt-0.5 break-words text-[12.5px] leading-snug text-white/90">
+              {live.phase === "thinking" && !lastAssistant
+                ? copy.liveCallSubThinking
+                : lastAssistant || "…"}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Controls: mute · orb mic · end */}
+      <div className="mt-3 flex shrink-0 items-center justify-center gap-6 pb-1">
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={live.toggleMute}
+            title={muted ? copy.liveCallUnmute : copy.liveCallMute}
+            aria-label={muted ? copy.liveCallUnmute : copy.liveCallMute}
+            aria-pressed={muted}
+            className={`flex h-11 w-11 items-center justify-center rounded-full border transition ${
+              muted
+                ? "border-white/60 bg-white/25 text-white"
+                : "border-white/15 bg-white/10 text-white/85 hover:bg-white/20"
+            }`}
+          >
+            {muted ? <FiMic size={16} /> : <FiMicOff size={16} />}
+          </button>
+          <span className="text-[10px] text-white/70">{muted ? copy.liveCallUnmute : copy.liveCallMute}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (muted) live.toggleMute();
+            else live.interrupt();
+          }}
+          title={copy.voiceInterrupt}
+          aria-label={copy.voiceInterrupt}
+          className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-white/70 bg-gradient-to-br from-[#60a5fa] via-[#4f46e5] to-[#7c3aed] text-white shadow-[0_0_24px_rgba(99,102,241,0.6)] transition active:scale-95"
+        >
+          <FiMic size={22} />
+        </button>
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={live.stop}
+            title={copy.liveCallEnd}
+            aria-label={copy.liveCallEnd}
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ef4444] text-white shadow-[0_0_18px_rgba(239,68,68,0.5)] transition hover:bg-[#dc2626]"
+          >
+            <FiPhoneOff size={16} />
+          </button>
+          <span className="text-[10px] text-white/70">{copy.liveCallEnd}</span>
+        </div>
+      </div>
     </div>
   );
 }

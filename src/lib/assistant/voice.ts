@@ -1780,6 +1780,10 @@ export type LiveVoiceState = {
   heard: string;
   /** Recoverable mic problem that paused the loop ("" when fine). */
   error: string;
+  /** `true` while the user muted the mic during a live call (loop stays on). */
+  muted: boolean;
+  /** Flip mic mute during a live call — the loop itself stays active. */
+  toggleMute: () => void;
   /** Flip the loop on/off (off also stops the mic + any playback at once). */
   toggle: () => void;
   /** Force it off without going through `toggle`. */
@@ -1854,6 +1858,10 @@ export function useLiveVoice({
     stopChatRef.current = stopChat;
   }, [stopChat]);
   const [heard, setHeard] = useState("");
+  // Desired mute state; the effective mute only applies while a call is live,
+  // so ending a call always brings the mic back without an effect reset.
+  const [mutedWanted, setMutedWanted] = useState(false);
+  const muted = active && mutedWanted;
   const busyRef = useRef(busy);
   const resolveLangRef = useRef(resolveLang);
   const spokenAnswerRef = useRef(getSpokenAnswer);
@@ -1888,14 +1896,14 @@ export function useLiveVoice({
   // is in flight / recording / awaiting review, open the mic after a short
   // grace so a just-arrived answer can start speaking before we listen again.
   useEffect(() => {
-    if (!active || hidden) return;
+    if (!active || hidden || muted) return;
     if (busy || speaking || recording || clipPending) return;
     const timer = window.setTimeout(() => {
       setHeard("");
       start();
     }, 320);
     return () => window.clearTimeout(timer);
-  }, [active, hidden, busy, speaking, recording, clipPending, start]);
+  }, [active, hidden, muted, busy, speaking, recording, clipPending, start]);
 
   // Release everything if the component unmounts mid-conversation.
   useEffect(() => {
@@ -1919,7 +1927,7 @@ export function useLiveVoice({
   // question cancels the current answer and is submitted instead. The normal
   // arming effect re-opens the recorder for the next question afterwards.
   useEffect(() => {
-    if (!active || hidden) return;
+    if (!active || hidden || muted) return;
     if (phase !== "speaking" && phase !== "thinking") return;
     const Ctor = getRecognitionCtor();
     if (!Ctor) return;
@@ -2052,9 +2060,10 @@ export function useLiveVoice({
       }
       rec = null;
     };
-  }, [active, hidden, phase, stopSpeech]);
+  }, [active, hidden, muted, phase, stopSpeech]);
 
   const toggle = () => {
+    setMutedWanted(false);
     if (active) {
       setWanted(false);
       return;
@@ -2064,9 +2073,15 @@ export function useLiveVoice({
   };
 
   const stop = () => {
+    setMutedWanted(false);
     setWanted(false);
     stopNote();
     stopSpeech();
+  };
+
+  const toggleMute = () => {
+    setHeard("");
+    setMutedWanted((current) => !current);
   };
 
   const interrupt = () => {
@@ -2075,6 +2090,7 @@ export function useLiveVoice({
     // listen for the follow-up immediately.
     stopSpeech();
     if (busy) stopChatRef.current?.();
+    setMutedWanted(false);
     start();
   };
 
@@ -2084,6 +2100,8 @@ export function useLiveVoice({
     phase,
     heard,
     error: fatalError ? voiceNote.error : "",
+    muted,
+    toggleMute,
     toggle,
     stop,
     interrupt,

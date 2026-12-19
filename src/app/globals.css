@@ -2668,3 +2668,54 @@ html[data-lang="en"] .language-toggle-knob {
     min-width: 56rem !important;
   }
 }
+
+
+/* AI assistant live voice call screen: orb glow + waveform bars + ring pulse. */
+@keyframes ai-live-orb {
+  0%, 100% {
+    transform: scale(0.95);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.95;
+  }
+}
+.ai-live-orb-glow {
+  animation: ai-live-orb 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes ai-live-ring {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.ai-live-ring {
+  animation: ai-live-ring 2.2s ease-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes ai-live-bar {
+  0%, 100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.ai-live-bar {
+  transform-origin: center;
+  animation: ai-live-bar 1.05s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-live-orb-glow,
+  .ai-live-ring,
+  .ai-live-bar {
+    animation: none;
+  }
+}

@@ -70,6 +70,15 @@ export interface ClientAssistantCopy {
   voiceInterrupt: string;
   voiceTapToFinish: string;
   voiceTapToSend: string;
+  liveCallYou: string;
+  liveCallAssistant: string;
+  liveCallMute: string;
+  liveCallUnmute: string;
+  liveCallEnd: string;
+  liveCallSubListening: string;
+  liveCallSubThinking: string;
+  liveCallSubSpeaking: string;
+  liveCallKeyboard: string;
   voiceEngineLabel: string;
   voiceEngineNeural: string;
   voiceEngineDevice: string;
@@ -145,6 +154,15 @@ const BN: ClientAssistantCopy = {
   voiceInterrupt: "উত্তর থামিয়ে নতুন প্রশ্ন করুন — “স্টপ” বলুন বা থামান চাপুন",
   voiceTapToFinish: "বলা শেষ হলে চাপুন",
   voiceTapToSend: "পাঠাতে চাপুন",
+  liveCallYou: "আপনি (কথা বলছেন)",
+  liveCallAssistant: "Shikkha Chat (উত্তর দিচ্ছে)",
+  liveCallMute: "মাইক বন্ধ",
+  liveCallUnmute: "মাইক চালু",
+  liveCallEnd: "কথোপকথন শেষ",
+  liveCallSubListening: "নিরিব্ধে কথা বলুন",
+  liveCallSubThinking: "একটু অপেক্ষা করুন…",
+  liveCallSubSpeaking: "থামাতে চাইলে অর্বে চাপুন",
+  liveCallKeyboard: "লিখে জিজ্ঞাসা করুন",
   voiceEngineLabel: "ভয়েসের মান",
   voiceEngineNeural: "নিউরাল (স্বাভাবিক)",
   voiceEngineDevice: "ডিভাইস ভয়েস",
@@ -221,6 +239,15 @@ const EN: ClientAssistantCopy = {
   voiceInterrupt: "Stop the answer and ask a new question — say “stop” or tap stop",
   voiceTapToFinish: "Tap when you're done asking",
   voiceTapToSend: "Tap to send",
+  liveCallYou: "You (speaking)",
+  liveCallAssistant: "Shikkha Chat (answering)",
+  liveCallMute: "Mute mic",
+  liveCallUnmute: "Unmute mic",
+  liveCallEnd: "End conversation",
+  liveCallSubListening: "Speak freely",
+  liveCallSubThinking: "Please wait…",
+  liveCallSubSpeaking: "Tap the orb to interrupt",
+  liveCallKeyboard: "Type instead",
   voiceEngineLabel: "Voice quality",
   voiceEngineNeural: "Neural (natural)",
   voiceEngineDevice: "Device voice",
@@ -312,6 +339,15 @@ const STAFF_BN: StaffAssistantCopy = {
   voiceInterrupt: "উত্তর থামিয়ে নতুন প্রশ্ন করুন — “স্টপ” বলুন বা থামান চাপুন",
   voiceTapToFinish: "বলা শেষ হলে চাপুন",
   voiceTapToSend: "পাঠাতে চাপুন",
+  liveCallYou: "আপনি (কথা বলছেন)",
+  liveCallAssistant: "Shikkha Chat (উত্তর দিচ্ছে)",
+  liveCallMute: "মাইক বন্ধ",
+  liveCallUnmute: "মাইক চালু",
+  liveCallEnd: "কথোপকথন শেষ",
+  liveCallSubListening: "নিরিব্ধে কথা বলুন",
+  liveCallSubThinking: "একটু অপেক্ষা করুন…",
+  liveCallSubSpeaking: "থামাতে চাইলে অর্বে চাপুন",
+  liveCallKeyboard: "লিখে জিজ্ঞাসা করুন",
   voiceEngineLabel: "ভয়েসের মান",
   voiceEngineNeural: "নিউরাল (স্বাভাবিক)",
   voiceEngineDevice: "ডিভাইস ভয়েস",
@@ -390,6 +426,15 @@ const STAFF_EN: StaffAssistantCopy = {
   voiceInterrupt: "Stop the answer and ask a new question — say “stop” or tap stop",
   voiceTapToFinish: "Tap when you're done asking",
   voiceTapToSend: "Tap to send",
+  liveCallYou: "You (speaking)",
+  liveCallAssistant: "Shikkha Chat (answering)",
+  liveCallMute: "Mute mic",
+  liveCallUnmute: "Unmute mic",
+  liveCallEnd: "End conversation",
+  liveCallSubListening: "Speak freely",
+  liveCallSubThinking: "Please wait…",
+  liveCallSubSpeaking: "Tap the orb to interrupt",
+  liveCallKeyboard: "Type instead",
   voiceEngineLabel: "Voice quality",
   voiceEngineNeural: "Neural (natural)",
   voiceEngineDevice: "Device voice",

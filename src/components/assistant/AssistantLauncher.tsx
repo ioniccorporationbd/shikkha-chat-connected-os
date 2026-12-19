@@ -36,7 +36,7 @@ import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { FiArrowUp, FiFile, FiImage, FiPlus, FiRefreshCw, FiSquare, FiX } from "react-icons/fi";
-import { MdGraphicEq } from "react-icons/md";
+import { MdGraphicEq, MdKeyboard } from "react-icons/md";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -48,7 +48,7 @@ import { clientAssistantCopyFor, staffAssistantCopyFor } from "@/lib/assistant/m
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceBar, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceCallScreen, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -65,6 +65,7 @@ import {
   type MicLang,
   type SpeechInputState,
 } from "@/lib/assistant/voice";
+import { useLiveVoiceRecorder } from "@/lib/assistant/live-record";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
 const CLIENT_CHAT_API = "/api/assistant/chat";
@@ -370,6 +371,31 @@ export default function AssistantLauncher() {
   useEffect(() => {
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
+
+  // Record every finished live-voice conversation into Help Desk (HD Ticket)
+  // on the user's Frappe site — fire-and-forget via /api/assistant/conversation
+  // so a failed record never breaks the chat.
+  useLiveVoiceRecorder({
+    active: liveVoice.active,
+    language,
+    messages,
+    textOf,
+    onError: (recordError) =>
+      reportClientError({
+        scope: "assistant-launcher:record-live-voice",
+        message:
+          recordError instanceof Error ? recordError.message : "live voice conversation record failed",
+        detail: { language, path: pathname },
+      }),
+  });
+
+  // Live-call transcript: latest user/assistant text shown on the call screen.
+  const liveLastText = (role: "user" | "assistant") => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === role) return textOf(messages[i]);
+    }
+    return "";
+  };
 
   // The composer mic runs the SAME hands-free live-voice service chat as the
   // waveform button: tap → mic arms → speak → the answer is spoken → the mic
@@ -730,7 +756,17 @@ export default function AssistantLauncher() {
             </div>
           </header>
 
-          {/* Messages area. */}
+          {/* Messages area — during a live voice call the Gemini-style call
+              screen takes over the scroll area. */}
+          {liveVoice.active ? (
+            <LiveVoiceCallScreen
+              live={liveVoice}
+              copy={copy}
+              lastUser={liveLastText("user")}
+              lastAssistant={liveLastText("assistant")}
+              variant="launcher"
+            />
+          ) : (
           <div
             ref={scrollRef}
             className="flex-1 overflow-y-auto px-3 py-3"
@@ -876,6 +912,7 @@ export default function AssistantLauncher() {
               </div>
             ) : null}
           </div>
+          )}
 
           {/* Error / status footnotes. */}
           {error ? (
@@ -913,12 +950,6 @@ export default function AssistantLauncher() {
                 </div>
               ) : null}
               {attachError ? <p className="mt-1 text-[10.5px] text-[#b91c1c]">{attachError}</p> : null}
-            </div>
-          ) : null}
-
-          {liveVoice.active ? (
-            <div className="shrink-0 px-2.5 pb-1.5" style={{ backgroundColor: WA.inputBg }}>
-              <LiveVoiceBar live={liveVoice} copy={copy} variant="launcher" onStop={liveVoice.stop} />
             </div>
           ) : null}
 
@@ -995,14 +1026,29 @@ export default function AssistantLauncher() {
                 data-no-translate
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
               />
-              <MicButton
-                state={liveMicState}
-                copy={copy}
-                disabled={(disabled || busy) && !liveVoice.active}
-                variant="launcher"
-                labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
-                onActivate={() => setShowVoiceOptions(true)}
-              />
+              {liveVoice.active ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    liveVoice.stop();
+                    requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                  title={copy.liveCallKeyboard}
+                  aria-label={copy.liveCallKeyboard}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54]"
+                >
+                  <MdKeyboard size={19} />
+                </button>
+              ) : (
+                <MicButton
+                  state={liveMicState}
+                  copy={copy}
+                  disabled={(disabled || busy) && !liveVoice.active}
+                  variant="launcher"
+                  labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
+                  onActivate={() => setShowVoiceOptions(true)}
+                />
+              )}
               {busy ? (
                 <button
                   type="button"

@@ -16,7 +16,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import Image from "next/image";
 import { FiArrowUp, FiFile, FiImage, FiPlus, FiRefreshCw, FiSquare, FiUser, FiX } from "react-icons/fi";
-import { MdGraphicEq } from "react-icons/md";
+import { MdGraphicEq, MdKeyboard } from "react-icons/md";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
@@ -24,7 +24,7 @@ import { clientAssistantCopyFor, type ClientAssistantCopy } from "@/lib/assistan
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceBar, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceCallScreen, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -42,6 +42,7 @@ import {
   type SpeechInputState,
   type SpeechOutputState,
 } from "@/lib/assistant/voice";
+import { useLiveVoiceRecorder } from "@/lib/assistant/live-record";
 
 type AssistantStatus = {
   configured: boolean;
@@ -309,6 +310,31 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
+  // Record every finished live-voice conversation into Help Desk (HD Ticket)
+  // on the user's Frappe site — fire-and-forget via /api/assistant/conversation
+  // so a failed record never breaks the chat.
+  useLiveVoiceRecorder({
+    active: liveVoice.active,
+    language,
+    messages,
+    textOf,
+    onError: (recordError) =>
+      reportClientError({
+        scope: "client-assistant:record-live-voice",
+        message:
+          recordError instanceof Error ? recordError.message : "live voice conversation record failed",
+        detail: { language },
+      }),
+  });
+
+  // Live-call transcript: latest user/assistant text shown on the call screen.
+  const liveLastText = (role: "user" | "assistant") => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === role) return textOf(messages[i]);
+    }
+    return "";
+  };
+
   // The composer mic runs the SAME hands-free live-voice service chat as the
   // waveform button: tap → mic arms → speak → the answer is spoken → the mic
   // re-opens for the next question. Falls back to the old record/dictate
@@ -540,6 +566,15 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
       ) : null}
 
       <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] p-3.5">
+        {liveVoice.active ? (
+          <LiveVoiceCallScreen
+            live={liveVoice}
+            copy={copy}
+            lastUser={liveLastText("user")}
+            lastAssistant={liveLastText("assistant")}
+            variant="dashboard"
+          />
+        ) : (
         <div
           ref={scrollRef}
           className="flex max-h-[54vh] min-h-[340px] flex-col gap-3.5 overflow-y-auto px-1 py-1.5"
@@ -594,6 +629,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             </div>
           ) : null}
         </div>
+        )}
 
         {error ? (
           <div className="mt-2 rounded-2xl border border-[color-mix(in_srgb,#ef4444_25%,transparent)] bg-[color-mix(in_srgb,#ef4444_8%,var(--color-white))] px-3 py-2 text-[11.5px] text-[#b91c1c]">
@@ -661,12 +697,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
           </div>
         ) : null}
 
-        {liveVoice.active ? (
-          <div className="mt-2">
-            <LiveVoiceBar live={liveVoice} copy={copy} variant="dashboard" onStop={liveVoice.stop} />
-          </div>
-        ) : null}
-
         <form
           className="mt-2"
           onSubmit={(event) => {
@@ -722,13 +752,28 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               data-no-translate
               className="ai-composer-textarea max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
             />
-            <MicButton
-              state={liveMicState}
-              copy={copy}
-              disabled={(disabled || busy) && !liveVoice.active}
-              labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
-              onActivate={() => setShowVoiceOptions(true)}
-            />
+            {liveVoice.active ? (
+              <button
+                type="button"
+                onClick={() => {
+                  liveVoice.stop();
+                  requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+                title={copy.liveCallKeyboard}
+                aria-label={copy.liveCallKeyboard}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[color-mix(in_srgb,var(--color-primary)_75%,transparent)] transition hover:bg-[color-mix(in_srgb,var(--color-primary)_8%,transparent)]"
+              >
+                <MdKeyboard size={19} />
+              </button>
+            ) : (
+              <MicButton
+                state={liveMicState}
+                copy={copy}
+                disabled={(disabled || busy) && !liveVoice.active}
+                labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
+                onActivate={() => setShowVoiceOptions(true)}
+              />
+            )}
             {busy ? (
               <button
                 type="button"
