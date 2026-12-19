@@ -1172,19 +1172,25 @@ export interface AssistantTicketEligibility {
   fullName: string;
   email: string;
   mobile: string;
-  /** Customer id linked to the signed-in account (e.g. CUST-0001). */
+  /** Customer id linked to the signed-in account (e.g. CUST-0001), when one exists already. */
   customer?: string;
   customerName?: string;
   /** Why the account cannot create tickets (absent when eligible). */
-  reason?: "not_website_user" | "not_customer";
+  reason?: "not_website_user";
 }
 
 /**
- * The assistant may only create a ticket for a CUSTOMER account: a Website
- * User whose login is linked to a Customer record (the same account that can
- * open the Help Desk "New Ticket" form at /clientDashboard/help-desk/new).
- * Any other `user_type` (e.g. System User) or a Website User with no linked
- * Customer record is politely declined — `reason` says which check failed.
+ * The assistant may only create a ticket for a CUSTOMER account — a Website
+ * User (or a user holding the `Customer` role), the same audience that can
+ * open the Help Desk "New Ticket" form at /clientDashboard/help-desk/new.
+ *
+ * NOTE: an existing linked Customer record is NOT required. ERP
+ * `help_desk.create_ticket` itself creates the `Contact` + `HD Customer` for
+ * the session user and sets `HD Ticket.customer` (`_ensure_contact_for_user`
+ * / `_ensure_customer_for_contact`), so an "untied" website customer can
+ * create a ticket and gets linked to a customer by that flow. Requiring a
+ * pre-linked customer here wrongly blocked those customers.
+ * Any other account (e.g. a plain System User / staff) is politely declined.
  */
 export async function fetchTicketEligibility(
   sid: string
@@ -1198,11 +1204,18 @@ export async function fetchTicketEligibility(
     email: p.email || "",
     mobile: p.mobile || p.phone || "",
   };
-  if (p.userType !== "Website User") {
+  // A customer account = Website User (portal) or a user holding the
+  // `Customer` role — exactly the accounts `help_desk.create_ticket` accepts
+  // (`_ensure_helpdesk_role`: {"Customer", "Website User"}).
+  const isCustomerAccount =
+    p.userType === "Website User" ||
+    p.roles.includes("Customer") ||
+    p.roles.includes("Website User");
+  if (!isCustomerAccount) {
     return { ok: true, data: { ...base, eligible: false, reason: "not_website_user" } };
   }
-  // A Website User is only a customer when a Customer record is linked to the
-  // account — resolved from the session, exactly like the client portal does.
+  // A pre-linked Customer record is optional — the ERP creates + links the
+  // Contact/HD Customer at ticket-creation time. Read it only to show it.
   const customer = await fetchMyCustomerProfile(sid);
   if (customer.ok) {
     return {
@@ -1215,10 +1228,8 @@ export async function fetchTicketEligibility(
       },
     };
   }
-  if (customer.reason === "not_linked") {
-    return { ok: true, data: { ...base, eligible: false, reason: "not_customer" } };
-  }
-  return customer;
+  if (customer.reason === "not_signed_in") return customer;
+  return { ok: true, data: { ...base, eligible: true } };
 }
 
 export interface AssistantCreateTicketInput {
