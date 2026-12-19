@@ -514,7 +514,7 @@ export function createAssistantTools(sid: string) {
               additional: "Additional (optional)",
             },
           },
-          note: "Ask the customer the New Ticket form (/clientDashboard/help-desk/new) questions in ONE message, using the form's own field labels from `labels` for the customer's language: name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department, description (15-8000 chars) and optional additional info (team / link / extra text; 'none' allowed — pass it as additionalInfo). Offer ONLY the categories, priorities and departments listed here, verbatim.",
+          note: "Ask the New Ticket form (/clientDashboard/help-desk/new) questions ONE AT A TIME — one single question per message, then wait for the answer. Use the form's own field labels from `labels` for the customer's language: name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department, description (15-8000 chars), then Additional (optional) as its own yes/no question. If the customer says yes to Additional (optional), ask two more questions one at a time — 'যে পেজে সমস্যা হয়েছে' (page where the problem happened) and 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment, 'none' allowed) — and pass page + screenshot/attachment + any extra text together as additionalInfo. Offer ONLY the categories, priorities and departments listed here, verbatim.",
         };
       },
     }),

@@ -53,7 +53,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const MAX_MESSAGES = 24;
+// 24 was too small for the one-question-at-a-time ticket interview: a full
+// interview is ~15 answers + 15 questions, so older turns were trimmed and
+// already-answered questions got asked again.
+const MAX_MESSAGES = 60;
 const MAX_TEXT_CHARS = 4000;
 
 type ChatBody = { messages?: unknown };

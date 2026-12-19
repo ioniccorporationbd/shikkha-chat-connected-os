@@ -347,32 +347,38 @@ export function assistantInstructions(): string {
     "  2. If can_create_ticket is false (the account is not a Website User / customer account), do NOT call",
     "     createMyTicket. Tell the customer politely that tickets here are created only from a customer account",
     "     and that they can use the Help Desk panel (/clientDashboard/help-desk/new) when signed in as a customer.",
-    "  3. If can_create_ticket is true, ask the customer ALL the questions of the Help Desk 'New Ticket' form",
-    "     (/clientDashboard/help-desk/new) in ONE message, in the customer's language, using the FORM'S OWN",
-    "     FIELD LABELS from the tool's labels object, with the choices listed exactly as the tool returned them",
-    "     (Bangla labels: আপনার নাম, ইমেইল, মোবাইল নম্বর, যোগাযোগের পছন্দের মাধ্যম, বিষয়, ক্যাটাগরি, প্রায়োরিটি,",
-    "     বিভাগ, সমস্যার বিবরণ, অতিরিক্ত (ঐচ্ছিক) — English: Your name, Email, Mobile number, Preferred contact",
-    "     method, Subject, Category, Priority, Department, Problem description, Additional (optional)):",
-    "     a) Name for the ticket — show the prefilled name and ask them to confirm or correct it.",
-    "     b) Email — show the prefilled email and ask them to confirm or change it.",
-    "     c) Mobile number — show the prefilled mobile; needed when they pick mobile or both as contact.",
+    "  3. If can_create_ticket is true, ask the Help Desk 'New Ticket' form questions (/clientDashboard/help-desk/new)",
+    "     ONE AT A TIME: send exactly ONE question in a message, then STOP and wait for the customer's answer.",
+    "     NEVER ask two questions, and NEVER list several questions or labels, in the same message. Ask in the",
+    "     customer's language, using the FORM'S OWN FIELD LABELS from the tool's labels object, with the choices",
+    "     listed exactly as the tool returned them (Bangla labels: আপনার নাম, ইমেইল, মোবাইল নম্বর, যোগাযোগের",
+    "     পছন্দের মাধ্যম, বিষয়, ক্যাটাগরি, প্রায়োরিটি, বিভাগ, সমস্যার বিবরণ, অতিরিক্ত (ঐচ্ছিক) — English: Your name,",
+    "     Email, Mobile number, Preferred contact method, Subject, Category, Priority, Department, Problem",
+    "     description, Additional (optional)), in this order, one per message:",
+    "     a) Name for the ticket — show the prefilled name and ask if it is right (say yes) or give a new name.",
+    "     b) Email — show the prefilled email and ask if it is right or give a different one.",
+    "     c) Mobile number — show the prefilled mobile and ask if it is right or give a different one.",
     "     d) Preferred contact method — they must pick: mobile, email or both.",
     "     e) Subject — a short one-line title, at least 4 characters.",
     "     f) Category — they must pick ONE of the categories returned by getTicketFormOptions.",
     "     g) Priority — they must pick ONE of the priorities returned by getTicketFormOptions.",
     "     h) Department — they must pick ONE of the departments returned by getTicketFormOptions.",
     "     i) Problem description — the full problem or request, at least 15 characters.",
-    "     j) Additional (optional) — any team, link or extra info; they may say none. Pass it as",
-    "        additionalInfo to createMyTicket (never ask twice and never make it required).",
+    "     j) অতিরিক্ত (ঐচ্ছিক) / Additional (optional) — ask it as its OWN yes/no question: 'অতিরিক্ত তথ্য দিতে চান?' / 'Would you",
+    "        like to add any additional info?'. If the customer says no, move on. If the customer says yes, ask",
+    "        TWO more questions, one per message: first 'যে পেজে সমস্যা হয়েছে' (the page where the problem",
+    "        happened), then 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment — they may say none). Pass all of it",
+    "        (page + screenshot/attachment + any extra info) as additionalInfo to createMyTicket.",
+    "        Never make it required and never ask it twice.",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
-    "  4. Wait for the answers, answering in one message or in several short ones — accept partial answers.",
-    "     The customer answers BY VOICE (their speech is transcribed to text), so the whole flow is",
-    "     voice-controlled: NEVER ask them to type, write, copy or press anything — no codes, no 'type YES',",
-    "     no 'লিখুন হ্যাঁ'; every question must be answerable just by speaking.",
+    "  4. STRICT ONE-QUESTION-AT-A-TIME: after a question, do NOT ask the next question until the customer has",
+    "     answered the one you just asked. One question in the message, then wait. The customer answers BY VOICE",
+    "     (their speech is transcribed to text), so the whole flow is voice-controlled: NEVER ask them to type,",
+    "     write, copy or press anything — no codes, no 'type YES', no 'লিখুন হ্যাঁ'; every question must be",
+    "     answerable just by speaking.",
     "  4a. NEVER repeat a question the customer already answered in this conversation. Keep a running list of",
-    "     the answers given so far; when something required is still missing or invalid (e.g. a category not",
-    "     from the offered list), ask ONLY for those remaining items, one short line each, and do not re-list",
-    "     the items already answered (at most say briefly that you already have them, e.g. 'নাম ও ইমেইল পেয়েছি').",
+    "     the answers given so far; when a required answer is missing or invalid (e.g. a category not from the",
+    "     offered list), ask ONLY that one question again, never re-listing the items already answered.",
     "  5. When every item is present and valid, ask ONE short confirmation question answerable by voice, e.g.",
     "     'আমি এখন টিকেটটি তৈরি করব — হ্যাঁ বলুন' or 'Shall I create the ticket now? Say yes or no.'. Any",
     "     spoken or typed yes — হ্যাঁ, জি, আচ্ছা, ঠিক আছে, হুম, yes, yeah, ok, okay, sure, go ahead — counts:",
@@ -817,6 +823,252 @@ function spokenAffirmative(text: string): boolean {
   return spokenHas(t, SPOKEN_YES);
 }
 
+// ---------- One-question-at-a-time ticket interview (AI_MOCK=1) ----------
+type TicketQuestionKey =
+  | "name"
+  | "email"
+  | "mobile"
+  | "preferredContact"
+  | "subject"
+  | "ticketType"
+  | "priority"
+  | "department"
+  | "description"
+  | "extraAsk"
+  | "extraPage"
+  | "extraShot";
+
+/** Markers of each mock question — a fixed phrase in the question copy below. */
+const TICKET_QUESTION_MARKERS_BY_KEY: Array<[TicketQuestionKey, string[]]> = [
+  ["extraAsk", ["অতিরিক্ত তথ্য দিতে চান", "add any additional info"]],
+  ["extraPage", ["যে পেজে সমস্যা হয়েছে সেটি বলুন", "Which page did the problem happen on"]],
+  ["extraShot", ["স্ক্রিনশট / সংযুক্তি আছে কি", "screenshot / attachment"]],
+  ["name", ["আপনার নাম কী", "What is your name?"]],
+  ["email", ["আপনার ইমেইল ঠিকানা কী", "What is your email address"]],
+  ["mobile", ["আপনার মোবাইল নম্বর কী", "What is your mobile number"]],
+  ["preferredContact", ["যোগাযোগের পছন্দের মাধ্যম কোনটি", "Which is your preferred contact method"]],
+  ["subject", ["টিকেটের বিষয় কী", "What is the ticket subject"]],
+  ["ticketType", ["ক্যাটাগরি কোনটি", "Which category is it"]],
+  ["priority", ["প্রায়োরিটি কোনটি", "Which priority is it"]],
+  ["department", ["বিভাগ কোনটি", "Which department is it"]],
+  ["description", ["সমস্যার বিবরণ বলুন", "Please describe the problem"]],
+];
+
+function detectTicketQuestion(text: string): TicketQuestionKey | null {
+  for (const [key, markers] of TICKET_QUESTION_MARKERS_BY_KEY) {
+    if (markers.some((marker) => text.includes(marker))) return key;
+  }
+  return null;
+}
+
+type TicketQuestionContext = {
+  prefillName: string;
+  prefillEmail: string;
+  prefillMobile: string;
+  types: string[];
+  priorities: string[];
+  teams: string[];
+};
+
+type TicketQuestionState = {
+  fields: ParsedTicketFields;
+  answered: Set<TicketQuestionKey>;
+  extraChoice: "" | "yes" | "no";
+  extraPage: string;
+  extraShot: string;
+  awaiting: TicketQuestionKey | null;
+  invalid: TicketQuestionKey | null;
+  questionAsked: boolean;
+  answerText: string;
+};
+
+const NONE_LIKE_RE = /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|nothing|-|—)$/i;
+
+/** "যে পেজে সমস্যা হয়েছে: /x" -> "/x" (bare answers may still carry a label). */
+function stripExtraLabel(text: string): string {
+  if (/^https?:\/\//i.test(text)) return text;
+  const match = text.match(/^([^:：\n]{1,48})[:：]\s*(.+)$/);
+  if (!match) return text;
+  const key = match[1].trim().toLowerCase();
+  if (/যে পেজে সমস্যা|স্ক্রিনশট|সংযুক্তি|page|screenshot|attachment/.test(key)) return match[2].trim();
+  return text;
+}
+
+/** Copy for one interview question (the marker phrases above must stay intact). */
+function ticketQuestionText(key: TicketQuestionKey, bangla: boolean, ctx: TicketQuestionContext): string {
+  const types = ctx.types.join(", ");
+  const priorities = ctx.priorities.join(", ");
+  const teams = ctx.teams.join(", ");
+  switch (key) {
+    case "name":
+      if (bangla) {
+        return ctx.prefillName
+          ? `আপনার নাম কী? (এখনকার নাম: ${ctx.prefillName} — ঠিক থাকলে "হ্যাঁ" বলুন, বদলাতে চাইলে নতুন নাম বলুন)`
+          : "আপনার নাম কী?";
+      }
+      return ctx.prefillName
+        ? `What is your name? (current name: ${ctx.prefillName} — say "yes" to keep it, or tell me a new name)`
+        : "What is your name?";
+    case "email":
+      if (bangla) {
+        return ctx.prefillEmail
+          ? `আপনার ইমেইল ঠিকানা কী? (এখনকার ইমেইল: ${ctx.prefillEmail} — ঠিক থাকলে "হ্যাঁ" বলুন, বদলাতে চাইলে নতুন ইমেইল বলুন)`
+          : "আপনার ইমেইল ঠিকানা কী?";
+      }
+      return ctx.prefillEmail
+        ? `What is your email address? (current email: ${ctx.prefillEmail} — say "yes" to keep it, or tell me a different one)`
+        : "What is your email address?";
+    case "mobile":
+      if (bangla) {
+        return ctx.prefillMobile
+          ? `আপনার মোবাইল নম্বর কী? (এখনকার নম্বর: ${ctx.prefillMobile} — ঠিক থাকলে "হ্যাঁ" বলুন, বদলাতে চাইলে নতুন নম্বর বলুন)`
+          : "আপনার মোবাইল নম্বর কী?";
+      }
+      return ctx.prefillMobile
+        ? `What is your mobile number? (current number: ${ctx.prefillMobile} — say "yes" to keep it, or tell me a different one)`
+        : "What is your mobile number?";
+    case "preferredContact":
+      return bangla
+        ? "যোগাযোগের পছন্দের মাধ্যম কোনটি — mobile, email নাকি both?"
+        : "Which is your preferred contact method — mobile, email or both?";
+    case "subject":
+      return bangla
+        ? "টিকেটের বিষয় কী? (সংক্ষিপ্ত শিরোনাম, কমপক্ষে ৪ অক্ষর)"
+        : "What is the ticket subject? (a short title, at least 4 characters)";
+    case "ticketType":
+      return bangla ? `ক্যাটাগরি কোনটি? (একটি বাছুন: ${types})` : `Which category is it? (pick one: ${types})`;
+    case "priority":
+      return bangla ? `প্রায়োরিটি কোনটি? (একটি বাছুন: ${priorities})` : `Which priority is it? (pick one: ${priorities})`;
+    case "department":
+      return bangla ? `বিভাগ কোনটি? (একটি বাছুন: ${teams})` : `Which department is it? (pick one: ${teams})`;
+    case "description":
+      return bangla ? "সমস্যার বিবরণ বলুন (কমপক্ষে ১৫ অক্ষর)।" : "Please describe the problem (at least 15 characters).";
+    case "extraAsk":
+      return bangla
+        ? "অতিরিক্ত (ঐচ্ছিক) — অতিরিক্ত তথ্য দিতে চান? (হ্যাঁ / না)"
+        : "Additional (optional) — would you like to add any additional info? (yes / no)";
+    case "extraPage":
+      return bangla ? "যে পেজে সমস্যা হয়েছে সেটি বলুন।" : "Which page did the problem happen on?";
+    case "extraShot":
+      return bangla
+        ? 'স্ক্রিনশট / সংযুক্তি আছে কি? থাকলে নাম বা বিবরণ বলুন, না থাকলে "নেই" বলুন।'
+        : 'Do you have a screenshot / attachment? Describe it, or say "none".';
+  }
+}
+
+/** Interpret one bare answer (no "Label:" prefix) to the question we just asked. */
+function applyTicketAnswer(
+  state: TicketQuestionState,
+  key: TicketQuestionKey,
+  raw: string,
+  ctx: TicketQuestionContext
+): void {
+  const text = raw.trim();
+  if (!text) return;
+  const words = spokenWords(text);
+  const yes = spokenAffirmative(text);
+  const no = spokenHas(words, SPOKEN_NO) || NONE_LIKE_RE.test(text);
+  const setField = (field: keyof ParsedTicketFields, value: string) => {
+    state.fields[field] = value;
+    state.answered.add(key);
+  };
+  switch (key) {
+    case "name": {
+      if (yes && ctx.prefillName) setField("name", ctx.prefillName);
+      else if (!no) setField("name", cleanFieldValue(text));
+      else state.invalid = key;
+      break;
+    }
+    case "email": {
+      if (yes && ctx.prefillEmail) {
+        setField("email", ctx.prefillEmail);
+        break;
+      }
+      const found = text.match(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+      if (found) setField("email", found[0]);
+      else state.invalid = key;
+      break;
+    }
+    case "mobile": {
+      if (yes && ctx.prefillMobile) {
+        setField("mobile", ctx.prefillMobile);
+        break;
+      }
+      if (text.replace(/\D/g, "").length >= 10) setField("mobile", cleanFieldValue(text));
+      else state.invalid = key;
+      break;
+    }
+    case "preferredContact": {
+      const value = normalizePreferredContact(text);
+      if (value) setField("preferredContact", value);
+      else state.invalid = key;
+      break;
+    }
+    case "subject": {
+      const value = cleanFieldValue(text);
+      if (value.length >= 4 && value.length <= 140) setField("subject", value);
+      else state.invalid = key;
+      break;
+    }
+    case "ticketType":
+    case "priority":
+    case "department": {
+      const options = key === "ticketType" ? ctx.types : key === "priority" ? ctx.priorities : ctx.teams;
+      const match = matchOption(text, options);
+      if (match) setField(key, match);
+      else state.invalid = key;
+      break;
+    }
+    case "description": {
+      if (text.length >= 15 && text.length <= 8000) setField("description", text);
+      else state.invalid = key;
+      break;
+    }
+    case "extraAsk": {
+      if (yes) {
+        state.extraChoice = "yes";
+        state.answered.add("extraAsk");
+      } else if (no) {
+        state.extraChoice = "no";
+        state.answered.add("extraAsk");
+      } else state.invalid = key;
+      break;
+    }
+    case "extraPage": {
+      state.extraPage = NONE_LIKE_RE.test(text) ? "" : cleanFieldValue(stripExtraLabel(text));
+      state.answered.add("extraPage");
+      break;
+    }
+    case "extraShot": {
+      state.extraShot = NONE_LIKE_RE.test(text) ? "" : cleanFieldValue(stripExtraLabel(text));
+      state.answered.add("extraShot");
+      break;
+    }
+  }
+}
+
+/** The NEXT single question to ask, or null when every answer is present. */
+function nextTicketQuestion(state: TicketQuestionState, ctx: TicketQuestionContext): TicketQuestionKey | null {
+  const f = state.fields;
+  if (!(f.name || "").trim()) return "name";
+  if (!(f.email || "").trim() || !/@/.test(f.email || "")) return "email";
+  if ((f.mobile || "").replace(/\D/g, "").length < 10) return "mobile";
+  if (!normalizePreferredContact(f.preferredContact)) return "preferredContact";
+  const subject = (f.subject || "").trim();
+  if (subject.length < 4 || subject.length > 140) return "subject";
+  if (!matchOption(f.ticketType, ctx.types)) return "ticketType";
+  if (!matchOption(f.priority, ctx.priorities)) return "priority";
+  if (!matchOption(f.department, ctx.teams)) return "department";
+  const baseDesc = (f.description || "").trim();
+  if (baseDesc.length < 15 || baseDesc.length > 8000) return "description";
+  if (!state.answered.has("extraAsk")) return "extraAsk";
+  if (state.extraChoice === "yes") {
+    if (!state.answered.has("extraPage")) return "extraPage";
+    if (!state.answered.has("extraShot")) return "extraShot";
+  }
+  return null;
+}
+
 /**
  * Deterministic AI_MOCK=1 path for "create a ticket": checks the Website User
  * gate, asks the New Ticket form questions, parses the answers and creates a
@@ -848,12 +1100,24 @@ export async function buildTicketMockAnswer(
     .slice(0, lastUserIndex)
     .some(
       (turn) =>
-        turn.role === "assistant" && TICKET_QUESTION_MARKERS.some((marker) => turn.text.includes(marker))
+        turn.role === "assistant" &&
+        (TICKET_QUESTION_MARKERS.some((marker) => turn.text.includes(marker)) ||
+          detectTicketQuestion(turn.text) !== null)
+    );
+  const alreadyCreated = cleaned
+    .slice(0, lastUserIndex)
+    .some(
+      (turn) =>
+        turn.role === "assistant" &&
+        /নতুন টিকেট তৈরি হয়েছে।|New ticket created\.|একই বিষয়ে আগেই একটি টিকেট আছে|An identical open ticket already exists/.test(
+          turn.text
+        )
     );
   const looksLikeAnswers = parsed.found >= 3 && Boolean(parsed.fields.subject || parsed.fields.description);
   const previousAssistant =
     lastUserIndex > 0 && cleaned[lastUserIndex - 1].role === "assistant" ? cleaned[lastUserIndex - 1].text : "";
   const confirmPending = TICKET_CONFIRM_MARKERS.some((marker) => previousAssistant.includes(marker));
+  if (!intent && alreadyCreated) return null;
   if (!intent && !looksLikeAnswers && !askedBefore && !confirmPending) return null;
 
   const eligibility = await fetchTicketEligibility(sid);
@@ -886,72 +1150,93 @@ export async function buildTicketMockAnswer(
   const prefillName = eligibility.data.fullName || "";
   const prefillEmail = eligibility.data.email || "";
   const prefillMobile = eligibility.data.mobile || "";
+  const questionCtx: TicketQuestionContext = {
+    prefillName,
+    prefillEmail,
+    prefillMobile,
+    types: formOptions.data.types,
+    priorities: formOptions.data.priorities,
+    teams: formOptions.data.teams,
+  };
 
-  // Stage 1 — the customer asked to create a ticket: ask the form questions.
-  if (!looksLikeAnswers && intent) {
-    const lines = bangla
-      ? [
-          "নতুন টিকেট তৈরির জন্য হেল্প ডেস্ক ফর্মের (/clientDashboard/help-desk/new) প্রশ্নগুলো—উত্তর মুখে বলুন, অথবা \"লেবেল: মান\" আকারে লিখুন:",
-          "",
-          `- আপনার নাম: ${prefillName}`,
-          `- ইমেইল: ${prefillEmail}`,
-          `- মোবাইল নম্বর: ${prefillMobile}`,
-          "- যোগাযোগের পছন্দের মাধ্যম (mobile / email / both): ",
-          "- বিষয় (সংক্ষিপ্ত শিরোনাম, কমপক্ষে ৪ অক্ষর): ",
-          `- ক্যাটাগরি (একটি বাছুন): ${formOptions.data.types.join(", ")}`,
-          `- প্রায়োরিটি (একটি বাছুন): ${formOptions.data.priorities.join(", ")}`,
-          `- বিভাগ (একটি বাছুন): ${formOptions.data.teams.join(", ")}`,
-          "- সমস্যার বিবরণ (বিস্তারিত সমস্যা, কমপক্ষে ১৫ অক্ষর): ",
-          "- অতিরিক্ত (ঐচ্ছিক): টিম, লিংক বা বাড়তি তথ্য থাকলে বলুন — না থাকলে \"নেই\" বলুন",
-          "",
-          "সবগুলো পেলে আমি টিকেটটি তৈরি করে টিকেট আইডি জানিয়ে দেব।",
-        ]
-      : [
-          "To create a new ticket, answer the Help Desk form (/clientDashboard/help-desk/new) questions — speak your answers, or write one \"Label: value\" per line:",
-          "",
-          `- Your name: ${prefillName}`,
-          `- Email: ${prefillEmail}`,
-          `- Mobile number: ${prefillMobile}`,
-          "- Preferred contact method (mobile / email / both): ",
-          "- Subject (short title, at least 4 characters): ",
-          `- Category (pick one): ${formOptions.data.types.join(", ")}`,
-          `- Priority (pick one): ${formOptions.data.priorities.join(", ")}`,
-          `- Department (pick one): ${formOptions.data.teams.join(", ")}`,
-          "- Problem description (full details, at least 15 characters): ",
-          '- Additional (optional): any team, link or extra info — say "none" if there is nothing',
-          "",
-          "Once I have all of these I will create the ticket and give you its id.",
-        ];
-    return `${lines.join("\n")}${noteLine}`;
-  }
-
-  // Stage 2 — collect the answers, validate, create the ticket. Answers are
-  // accumulated across the WHOLE conversation (the mock is stateless): every
-  // earlier user message contributes its fields, the current message wins —
-  // so a question the customer already answered is never asked again, and a
-  // short voice confirmation turn ("হ্যাঁ") reuses the earlier answers.
-  const yes = confirmPending && spokenAffirmative(lastUser);
-  const answerFields: Record<string, string> = {};
-  let answerText = "";
-  for (let index = 0; index <= lastUserIndex; index += 1) {
-    const turn = cleaned[index];
-    if (turn.role !== "user") continue;
-    const earlier = index === lastUserIndex ? parsed : parseTicketFields(turn.text);
-    if (earlier.found < 1) continue;
-    for (const [key, value] of Object.entries(earlier.fields)) {
-      if (value) answerFields[key] = value;
+  // One-question-at-a-time interview, rebuilt from the transcript every call
+  // (the mock is stateless): walk the turns in order; an assistant question
+  // sets what the customer's next message answers. Answers are accumulated
+  // across the WHOLE conversation, so an answered question is never repeated.
+  const state: TicketQuestionState = {
+    fields: {},
+    answered: new Set<TicketQuestionKey>(),
+    extraChoice: "",
+    extraPage: "",
+    extraShot: "",
+    awaiting: null,
+    invalid: null,
+    questionAsked: askedBefore,
+    answerText: "",
+  };
+  const restartFlow = intent && alreadyCreated;
+  if (!restartFlow) {
+    for (let index = 0; index <= lastUserIndex; index += 1) {
+      const turn = cleaned[index];
+      if (turn.role === "assistant") {
+        const asked = detectTicketQuestion(turn.text);
+        state.awaiting = asked;
+        if (asked) state.questionAsked = true;
+        continue;
+      }
+      const labeled = index === lastUserIndex ? parsed : parseTicketFields(turn.text);
+      if (labeled.found >= 1) {
+        for (const [key, value] of Object.entries(labeled.fields)) {
+          if (value) state.fields[key as keyof ParsedTicketFields] = value;
+        }
+        state.answerText = turn.text;
+      } else if (state.awaiting) {
+        const awaiting = state.awaiting;
+        applyTicketAnswer(state, awaiting, turn.text, questionCtx);
+        if (state.invalid !== awaiting) state.answerText = turn.text;
+      }
+      state.awaiting = null;
     }
-    answerText = turn.text;
   }
   // keep the reply language of the answers messages, not of a short "হ্যাঁ" turn
-  if (answerText) bangla = /[\u0980-\u09FF]/.test(answerText);
+  if (state.answerText) bangla = /[\u0980-\u09FF]/.test(state.answerText);
+
+  const answerFields = state.fields;
   const subject = (answerFields.subject || "").trim();
+
+  // Ask exactly ONE question and wait for its answer; the intro line is only
+  // on the very first question of the interview.
+  const nextQuestion = nextTicketQuestion(state, questionCtx);
+  if (nextQuestion) {
+    const intro = state.questionAsked
+      ? ""
+      : `${
+          bangla
+            ? "নতুন টিকেট তৈরির জন্য কয়েকটি প্রশ্ন করব — একবারে একটি করে উত্তর দিন।"
+            : "To create a new ticket I will ask a few questions — answer one at a time."
+        }\n\n`;
+    const retry =
+      state.invalid === nextQuestion
+        ? bangla
+          ? "দুঃখিত, উত্তরটি ঠিক বুঝিনি — আবার বলুন। "
+          : "Sorry, I could not read that answer — please answer again. "
+        : "";
+    return `${intro}${retry}${ticketQuestionText(nextQuestion, bangla, questionCtx)}${noteLine}`;
+  }
+
   const extraRaw = (answerFields.extra || "").trim();
-  const extra =
-    /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|-|—)$/i.test(extraRaw) ? "" : extraRaw;
+  const extra = NONE_LIKE_RE.test(extraRaw) ? "" : extraRaw;
+  const extraParts: string[] = [];
+  if (state.extraPage) {
+    extraParts.push(`${bangla ? "যে পেজে সমস্যা হয়েছে" : "Page where the problem happened"}: ${state.extraPage}`);
+  }
+  if (state.extraShot) {
+    extraParts.push(`${bangla ? "স্ক্রিনশট / সংযুক্তি" : "Screenshot / attachment"}: ${state.extraShot}`);
+  }
+  if (extra) extraParts.push(extra);
   const description = [
     (answerFields.description || "").trim(),
-    extra ? `${bangla ? "অতিরিক্ত" : "Additional"}: ${extra}` : "",
+    extraParts.length ? `${bangla ? "অতিরিক্ত" : "Additional"}: ${extraParts.join("; ")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1003,6 +1288,8 @@ export async function buildTicketMockAnswer(
     }${noteLine}`;
   }
 
+  const yes = confirmPending && spokenAffirmative(lastUser);
+
   // Voice-controlled confirmation: never ask the customer to type anything —
   // ask one short spoken question and accept a spoken/typed yes.
   if (!confirmPending) {
@@ -1013,6 +1300,14 @@ export async function buildTicketMockAnswer(
     );
   }
   if (!yes) {
+    // A detail changed during confirmation: re-confirm with the new values.
+    if (parsed.found > 0) {
+      return (
+        (bangla
+          ? "ঠিক আছে, তথ্য হালনাগাদ করেছি। আমি এখন টিকেটটি তৈরি করব — হ্যাঁ বলুন (হ্যাঁ / না)।"
+          : "Okay, I updated that. Shall I create the ticket now? Say yes or no.") + noteLine
+      );
+    }
     return (
       (bangla
         ? "ঠিক আছে — টিকেট তৈরি করা হয়নি। কোনো তথ্য বদলাতে চাইলে নতুন মান বলুন।"
