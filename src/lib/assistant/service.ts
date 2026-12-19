@@ -365,10 +365,14 @@ export function assistantInstructions(): string {
     "     j) Additional (optional) — any team, link or extra info; they may say none. Pass it as",
     "        additionalInfo to createMyTicket (never ask twice and never make it required).",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
-    "  4. Wait for the answers. If a required answer is missing or not one of the offered options, ask again for",
-    "     just that item. The customer answers BY VOICE (their speech is transcribed to text), so the whole flow",
-    "     is voice-controlled: NEVER ask them to type, write, copy or press anything — no codes, no 'type YES',",
+    "  4. Wait for the answers, answering in one message or in several short ones — accept partial answers.",
+    "     The customer answers BY VOICE (their speech is transcribed to text), so the whole flow is",
+    "     voice-controlled: NEVER ask them to type, write, copy or press anything — no codes, no 'type YES',",
     "     no 'লিখুন হ্যাঁ'; every question must be answerable just by speaking.",
+    "  4a. NEVER repeat a question the customer already answered in this conversation. Keep a running list of",
+    "     the answers given so far; when something required is still missing or invalid (e.g. a category not",
+    "     from the offered list), ask ONLY for those remaining items, one short line each, and do not re-list",
+    "     the items already answered (at most say briefly that you already have them, e.g. 'নাম ও ইমেইল পেয়েছি').",
     "  5. When every item is present and valid, ask ONE short confirmation question answerable by voice, e.g.",
     "     'আমি এখন টিকেটটি তৈরি করব — হ্যাঁ বলুন' or 'Shall I create the ticket now? Say yes or no.'. Any",
     "     spoken or typed yes — হ্যাঁ, জি, আচ্ছা, ঠিক আছে, হুম, yes, yeah, ok, okay, sure, go ahead — counts:",
@@ -921,25 +925,26 @@ export async function buildTicketMockAnswer(
     return `${lines.join("\n")}${noteLine}`;
   }
 
-  // Stage 2 — collect the answers, validate, create the ticket. On a voice
-  // confirmation turn ("হ্যাঁ" / "yes") the answers come from the most recent
-  // earlier user message that carried them (the mock is stateless).
+  // Stage 2 — collect the answers, validate, create the ticket. Answers are
+  // accumulated across the WHOLE conversation (the mock is stateless): every
+  // earlier user message contributes its fields, the current message wins —
+  // so a question the customer already answered is never asked again, and a
+  // short voice confirmation turn ("হ্যাঁ") reuses the earlier answers.
   const yes = confirmPending && spokenAffirmative(lastUser);
-  let answerFields = parsed.fields;
-  if (yes) {
-    for (let index = lastUserIndex - 1; index >= 0; index -= 1) {
-      const turn = cleaned[index];
-      if (turn.role !== "user") continue;
-      const earlier = parseTicketFields(turn.text);
-      if (earlier.found >= 3) {
-        answerFields = earlier.fields;
-        // keep the reply language of the answers message, not of the short
-        // "হ্যাঁ" confirmation turn
-        bangla = /[\u0980-\u09FF]/.test(turn.text);
-        break;
-      }
+  const answerFields: Record<string, string> = {};
+  let answerText = "";
+  for (let index = 0; index <= lastUserIndex; index += 1) {
+    const turn = cleaned[index];
+    if (turn.role !== "user") continue;
+    const earlier = index === lastUserIndex ? parsed : parseTicketFields(turn.text);
+    if (earlier.found < 1) continue;
+    for (const [key, value] of Object.entries(earlier.fields)) {
+      if (value) answerFields[key] = value;
     }
+    answerText = turn.text;
   }
+  // keep the reply language of the answers messages, not of a short "হ্যাঁ" turn
+  if (answerText) bangla = /[\u0980-\u09FF]/.test(answerText);
   const subject = (answerFields.subject || "").trim();
   const extraRaw = (answerFields.extra || "").trim();
   const extra =
@@ -991,8 +996,8 @@ export async function buildTicketMockAnswer(
   }
   if (missing.length) {
     const head = bangla
-      ? "টিকেট তৈরি করতে এখনো এই তথ্যগুলো দরকার:"
-      : "To create the ticket I still need these:";
+      ? "আগে দেওয়া উত্তরগুলো পেয়েছি; এখনো দরকার শুধু এগুলো:"
+      : "I have your earlier answers; I still need only these:";
     return `${head}\n${missing.map((item) => `- ${item}`).join("\n")}\n\n${
       bangla ? 'উদাহরণ: "Subject: ..." — প্রতিটি লাইনে একটি করে।' : 'Example: "Subject: ..." — one item per line.'
     }${noteLine}`;
