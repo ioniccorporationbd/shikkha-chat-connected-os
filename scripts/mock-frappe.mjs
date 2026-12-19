@@ -8891,6 +8891,24 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    if (hdAction === "ticket_eligibility") {
+      // Mirrors shikkha_os.api.v1.help_desk.ticket_eligibility: the ERP's own
+      // rule (`_ensure_helpdesk_role`) decides, from the account's real roles.
+      const hdRoles = Array.isArray(account.profile?.roles) ? account.profile.roles.map(String) : [];
+      const hdUserType = String(account.profile?.user_type ?? "");
+      const hdEligible = hdRoles.some((role) => ["HD Customer", "Customer", "Website User"].includes(role));
+      ok(response, {
+        user: String(email),
+        user_type: hdUserType,
+        roles: hdRoles,
+        eligible: hdEligible,
+        full_name: String(account.profile?.full_name ?? ""),
+        email: String(email),
+        mobile: String(account.profile?.mobile_no ?? account.profile?.phone_no ?? ""),
+      });
+      return;
+    }
+
     if (hdAction === "upload_attachment") {
       const body = await readBody(request);
       const name = String(body?.file_name ?? "attachment.png").replace(/[^\w.\-]+/g, "_");

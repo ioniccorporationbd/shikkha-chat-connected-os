@@ -461,6 +461,12 @@ export function createAssistantTools(sid: string) {
         }
         if (!eligibility.data.eligible) {
           const reason = eligibility.data.reason || "not_website_user";
+          void reportAssistantFailure(
+            sid,
+            "assistant:ticket-eligibility",
+            "Ticket creation declined: the signed-in account is not a customer account",
+            { reason, user_type: eligibility.data.userType || "", roles: eligibility.data.roles || [], email: eligibility.data.email || "" }
+          );
           return {
             can_create_ticket: false,
             reason,
@@ -536,6 +542,12 @@ export function createAssistantTools(sid: string) {
         if (!eligibility.ok) return { created: false, error: eligibility.reason, message: eligibility.message };
         if (!eligibility.data.eligible) {
           const reason = eligibility.data.reason || "not_website_user";
+          void reportAssistantFailure(
+            sid,
+            "assistant:ticket-eligibility",
+            "Ticket creation declined: the signed-in account is not a customer account",
+            { reason, user_type: eligibility.data.userType || "", roles: eligibility.data.roles || [], email: eligibility.data.email || "" }
+          );
           return {
             created: false,
             error: reason,

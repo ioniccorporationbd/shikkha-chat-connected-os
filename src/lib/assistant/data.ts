@@ -1250,6 +1250,8 @@ export async function fetchTicketFormOptions(
 export interface AssistantTicketEligibility {
   eligible: boolean;
   userType: string;
+  /** Roles the ERP reports for the signed-in account (diagnostics only). */
+  roles?: string[];
   fullName: string;
   email: string;
   mobile: string;
@@ -1276,11 +1278,51 @@ export interface AssistantTicketEligibility {
 export async function fetchTicketEligibility(
   sid: string
 ): Promise<AssistantDataResult<AssistantTicketEligibility>> {
+  const CUSTOMER_ROLES = ["HD Customer", "Customer", "Website User"];
+  // Authoritative first: the ERP answers with the exact rule
+  // `help_desk.create_ticket` enforces (`_ensure_helpdesk_role`) and the
+  // account's real roles, so the customer decision is never a client-side
+  // guess about `user_type`. Older deployments without the method fall through
+  // to the profile read below.
+  const live = await callFrappe<Row>("shikkha_os.api.v1.help_desk.ticket_eligibility", { sid });
+  if (live.ok) {
+    const doc = (live.data ?? {}) as Row;
+    const roles = (Array.isArray(doc.roles) ? doc.roles : []).map((r) => str(r)).filter(Boolean);
+    const liveBase = {
+      userType: str(doc.user_type),
+      roles,
+      fullName: str(doc.full_name),
+      email: str(doc.email),
+      mobile: str(doc.mobile),
+    };
+    if (doc.eligible !== true) {
+      return { ok: true, data: { ...liveBase, eligible: false, reason: "not_website_user" } };
+    }
+    const customer = await fetchMyCustomerProfile(sid);
+    if (customer.ok) {
+      return {
+        ok: true,
+        data: {
+          ...liveBase,
+          eligible: true,
+          customer: customer.data.name,
+          customerName: customer.data.customerName,
+        },
+      };
+    }
+    if (customer.reason === "not_signed_in") return customer;
+    return { ok: true, data: { ...liveBase, eligible: true } };
+  }
+  if (live.status === 401 || live.code === "not_permitted") {
+    return { ok: false, reason: "not_signed_in", message: live.message };
+  }
   const profile = await fetchMyUserProfile(sid);
   if (!profile.ok) return profile;
   const p = profile.data;
+  const roles = (p.roles || []).map((role) => str(role).trim().toLowerCase()).filter(Boolean);
   const base = {
     userType: p.userType,
+    roles: p.roles || [],
     fullName: p.fullName || p.name || "",
     email: p.email || "",
     mobile: p.mobile || p.phone || "",
@@ -1289,9 +1331,9 @@ export async function fetchTicketEligibility(
   // roles `help_desk.create_ticket` accepts (mirrors backend
   // `_ensure_helpdesk_role`: grants HD Customer to {"Customer","Website User"}
   // holders, and HD Customer itself is accepted as-is).
-  const CUSTOMER_ROLES = ["HD Customer", "Customer", "Website User"];
   const isCustomerAccount =
-    p.userType === "Website User" || p.roles.some((role) => CUSTOMER_ROLES.includes(role));
+    p.userType.trim().toLowerCase() === "website user" ||
+    roles.some((role) => CUSTOMER_ROLES.some((allowed) => allowed.toLowerCase() === role));
   if (!isCustomerAccount) {
     return { ok: true, data: { ...base, eligible: false, reason: "not_website_user" } };
   }
