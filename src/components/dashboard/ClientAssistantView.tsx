@@ -309,6 +309,26 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
+  // The composer mic runs the SAME hands-free live-voice service chat as the
+  // waveform button: tap → mic arms → speak → the answer is spoken → the mic
+  // re-opens for the next question. Falls back to the old record/dictate
+  // behavior on browsers where live voice cannot run.
+  const liveMicState: SpeechInputState = liveVoice.supported
+    ? {
+        supported: true,
+        listening: liveVoice.active,
+        interim: "",
+        error: "",
+        start: () => {
+          if (!liveVoice.active) liveVoice.toggle();
+        },
+        stop: () => {
+          if (liveVoice.active) liveVoice.toggle();
+        },
+        toggle: liveVoice.toggle,
+      }
+    : micState;
+
   // Track the last thing the user said/did so "Auto" mic language follows the
   // conversation language when the composer is empty.
   useEffect(() => {
@@ -654,7 +674,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             void submit(draft);
           }}
         >
-          <div className={`flex items-end gap-1 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${micState.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_40%,transparent)]"}`}>
+          <div className={`flex items-end gap-1 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${liveMicState.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_40%,transparent)]"}`}>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
@@ -703,9 +723,10 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               className="ai-composer-textarea max-h-28 min-h-[36px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13px] outline-none placeholder:text-[color-mix(in_srgb,var(--color-primary)_42%,transparent)] disabled:opacity-60"
             />
             <MicButton
-              state={micState}
+              state={liveMicState}
               copy={copy}
-              disabled={disabled || busy}
+              disabled={(disabled || busy) && !liveVoice.active}
+              labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
               onActivate={() => setShowVoiceOptions(true)}
             />
             {busy ? (

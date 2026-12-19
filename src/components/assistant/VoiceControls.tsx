@@ -148,12 +148,15 @@ export function MicButton({
   disabled,
   variant = "dashboard",
   onActivate,
+  labels,
 }: {
   state: SpeechInputState;
   copy: ClientAssistantCopy;
   disabled?: boolean;
   variant?: Variant;
   onActivate?: () => void;
+  /** Optional tooltip override, e.g. when the mic runs the live-voice chat. */
+  labels?: { idle: string; active: string };
 }) {
   const base =
     variant === "launcher"
@@ -179,6 +182,13 @@ export function MicButton({
   }
 
   const listening = state.listening;
+  const tip = labels
+    ? listening
+      ? labels.active
+      : labels.idle
+    : listening
+      ? copy.voiceListening
+      : copy.voiceAsk;
   return (
     <button
       type="button"
@@ -187,8 +197,8 @@ export function MicButton({
         state.toggle();
       }}
       disabled={disabled}
-      title={listening ? copy.voiceListening : copy.voiceAsk}
-      aria-label={listening ? copy.voiceListening : copy.voiceAsk}
+      title={tip}
+      aria-label={tip}
       aria-pressed={listening}
       className={`${base} ${
         listening ? "animate-pulse bg-[#ef4444] text-white hover:bg-[#dc2626]" : color

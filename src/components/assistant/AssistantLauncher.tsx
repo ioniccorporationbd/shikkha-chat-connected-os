@@ -371,6 +371,32 @@ export default function AssistantLauncher() {
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
+  // The composer mic runs the SAME hands-free live-voice service chat as the
+  // waveform button: tap → mic arms → speak → the answer is spoken → the mic
+  // re-opens for the next question. Falls back to the old record/dictate
+  // behavior on browsers where live voice cannot run.
+  const liveMicState: SpeechInputState = liveVoice.supported
+    ? {
+        supported: true,
+        listening: liveVoice.active,
+        interim: "",
+        error: "",
+        start: () => {
+          if (!liveVoice.active) {
+            setOpen(true);
+            liveVoice.toggle();
+          }
+        },
+        stop: () => {
+          if (liveVoice.active) liveVoice.toggle();
+        },
+        toggle: () => {
+          if (!liveVoice.active) setOpen(true);
+          liveVoice.toggle();
+        },
+      }
+    : micState;
+
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -921,7 +947,7 @@ export default function AssistantLauncher() {
                 <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="launcher" onRemove={voiceNote.clear} />
               </div>
             ) : null}
-            <div className={`flex items-end gap-1 rounded-[24px] bg-white px-2 py-1.5 shadow-sm transition ${micState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
+            <div className={`flex items-end gap-1 rounded-[24px] bg-white px-2 py-1.5 shadow-sm transition ${liveMicState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
@@ -970,10 +996,11 @@ export default function AssistantLauncher() {
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
               />
               <MicButton
-                state={micState}
+                state={liveMicState}
                 copy={copy}
-                disabled={disabled || busy}
+                disabled={(disabled || busy) && !liveVoice.active}
                 variant="launcher"
+                labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
                 onActivate={() => setShowVoiceOptions(true)}
               />
               {busy ? (
