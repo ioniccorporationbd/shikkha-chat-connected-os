@@ -7,11 +7,12 @@
  * answer the question.
  *
  * READ-ONLY except ONE write tool: `createMyTicket` creates a real Help Desk
- * ticket (`HD Ticket`) for the signed-in Website User only, through the same
+ * ticket (`HD Ticket`) for the signed-in CUSTOMER only (a Website User whose
+ * account is linked to a Customer record), through the same
  * `help_desk.create_ticket` the `/clientDashboard/help-desk/new` form uses —
  * gated by `getTicketFormOptions` (which reports `can_create_ticket` from the
- * account's ERP `user_type`). Nothing else can be created, submitted, paid,
- * cancelled or changed.
+ * account's ERP `user_type` + Customer link). Nothing else can be created,
+ * submitted, paid, cancelled or changed.
  */
 import "server-only";
 
@@ -441,7 +442,7 @@ export function createAssistantTools(sid: string) {
 
     getTicketFormOptions: tool({
       description:
-        "Call this FIRST whenever the customer asks to create / open / raise a new support ticket. It tells you whether the signed-in account may create a ticket (only a Website User account can — the same account that can open the /clientDashboard/help-desk/new form), the customer's prefilled name/email/mobile, and the ERP's configured ticket categories, priorities and departments. If can_create_ticket is false, tell the customer politely and do NOT call createMyTicket.",
+        "Call this FIRST whenever the customer asks to create / open / raise a new support ticket. It tells you whether the signed-in account is a customer account allowed to create tickets (a Website User whose account is linked to a Customer record — the same account that can open the /clientDashboard/help-desk/new form), the customer's prefilled name/email/mobile, the linked customer, and the ERP's configured ticket categories, priorities and departments. If can_create_ticket is false, tell the customer politely (using its message) and do NOT call createMyTicket.",
       inputSchema: z.object({}),
       execute: async () => {
         const [eligibility, options] = await Promise.all([fetchTicketEligibility(sid), fetchTicketFormOptions(sid)]);
@@ -451,16 +452,22 @@ export function createAssistantTools(sid: string) {
           return { error: options.reason, message: options.message };
         }
         if (!eligibility.data.eligible) {
+          const reason = eligibility.data.reason || "not_website_user";
           return {
             can_create_ticket: false,
+            reason,
             user_type: eligibility.data.userType || undefined,
             message:
-              "This account is not a Website User account, so a ticket cannot be created through the assistant. Tell the customer politely that tickets here are created only from a Website User (customer portal) account, then stop — do not call createMyTicket.",
+              reason === "not_customer"
+                ? "This Website User account has no Customer record linked yet, so a ticket cannot be created through the assistant. Tell the customer politely to use the Help Desk panel after their customer profile is linked, then stop — do not call createMyTicket."
+                : "This account is not a Website User (customer) account, so a ticket cannot be created through the assistant. Tell the customer politely that tickets here are created only from a customer account, then stop — do not call createMyTicket.",
           };
         }
         return {
           can_create_ticket: true,
           user_type: eligibility.data.userType,
+          customer: eligibility.data.customer || undefined,
+          customer_name: eligibility.data.customerName || undefined,
           prefill: {
             name: eligibility.data.fullName || undefined,
             email: eligibility.data.email || undefined,
@@ -476,7 +483,7 @@ export function createAssistantTools(sid: string) {
 
     createMyTicket: tool({
       description:
-        "Create a real Help Desk ticket (HD Ticket) on the ERP for the signed-in Website User, linked to their customer account (it appears in the Help Desk ticket list). Call ONLY after getTicketFormOptions returned can_create_ticket: true, the customer answered the New Ticket form questions, and every value is confirmed. Never invent categories, priorities or departments.",
+        "Create a real Help Desk ticket (HD Ticket) on the ERP for the signed-in customer (a Website User linked to a Customer record), linked to their customer account (it appears in the Help Desk ticket list). Call ONLY after getTicketFormOptions returned can_create_ticket: true, the customer answered the New Ticket form questions, and every value is confirmed. Never invent categories, priorities or departments.",
       inputSchema: z.object({
         subject: z.string().describe("Ticket subject in the customer's own words, 4-140 characters."),
         ticketType: z.string().describe("Category — exactly one of the categories returned by getTicketFormOptions."),
@@ -492,10 +499,14 @@ export function createAssistantTools(sid: string) {
         const eligibility = await fetchTicketEligibility(sid);
         if (!eligibility.ok) return { created: false, error: eligibility.reason, message: eligibility.message };
         if (!eligibility.data.eligible) {
+          const reason = eligibility.data.reason || "not_website_user";
           return {
             created: false,
-            error: "not_website_user",
-            message: "Only a Website User account can create a ticket through the assistant. Do not retry.",
+            error: reason,
+            message:
+              reason === "not_customer"
+                ? "This account is not linked to a Customer record, so a ticket cannot be created through the assistant. Do not retry."
+                : "Only a Website User (customer) account can create a ticket through the assistant. Do not retry.",
           };
         }
         // Check the picks against the ERP's configured lists before writing so

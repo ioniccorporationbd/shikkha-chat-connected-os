@@ -1172,12 +1172,19 @@ export interface AssistantTicketEligibility {
   fullName: string;
   email: string;
   mobile: string;
+  /** Customer id linked to the signed-in account (e.g. CUST-0001). */
+  customer?: string;
+  customerName?: string;
+  /** Why the account cannot create tickets (absent when eligible). */
+  reason?: "not_website_user" | "not_customer";
 }
 
 /**
- * The assistant may only create a ticket for a Website User (customer portal)
- * account — the same account type that can open the Help Desk "New Ticket"
- * form. Any other `user_type` (e.g. System User) is politely declined.
+ * The assistant may only create a ticket for a CUSTOMER account: a Website
+ * User whose login is linked to a Customer record (the same account that can
+ * open the Help Desk "New Ticket" form at /clientDashboard/help-desk/new).
+ * Any other `user_type` (e.g. System User) or a Website User with no linked
+ * Customer record is politely declined — `reason` says which check failed.
  */
 export async function fetchTicketEligibility(
   sid: string
@@ -1185,16 +1192,33 @@ export async function fetchTicketEligibility(
   const profile = await fetchMyUserProfile(sid);
   if (!profile.ok) return profile;
   const p = profile.data;
-  return {
-    ok: true,
-    data: {
-      eligible: p.userType === "Website User",
-      userType: p.userType,
-      fullName: p.fullName || p.name || "",
-      email: p.email || "",
-      mobile: p.mobile || p.phone || "",
-    },
+  const base = {
+    userType: p.userType,
+    fullName: p.fullName || p.name || "",
+    email: p.email || "",
+    mobile: p.mobile || p.phone || "",
   };
+  if (p.userType !== "Website User") {
+    return { ok: true, data: { ...base, eligible: false, reason: "not_website_user" } };
+  }
+  // A Website User is only a customer when a Customer record is linked to the
+  // account — resolved from the session, exactly like the client portal does.
+  const customer = await fetchMyCustomerProfile(sid);
+  if (customer.ok) {
+    return {
+      ok: true,
+      data: {
+        ...base,
+        eligible: true,
+        customer: customer.data.name,
+        customerName: customer.data.customerName,
+      },
+    };
+  }
+  if (customer.reason === "not_linked") {
+    return { ok: true, data: { ...base, eligible: false, reason: "not_customer" } };
+  }
+  return customer;
 }
 
 export interface AssistantCreateTicketInput {

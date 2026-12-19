@@ -338,14 +338,15 @@ export function assistantInstructions(): string {
     "  profile linked yet.",
     "- Statuses and amounts come from the tools; quote them exactly (e.g. id, ৳12,500.00 BDT, dates as given).",
     "- TICKET CREATION — the ONLY action you can take: you can create a new Help Desk ticket, and ONLY for a",
-    "  Website User account. Follow these steps exactly, in order:",
+    "  CUSTOMER account (a Website User whose login is linked to a Customer record). Follow these steps exactly, in order:",
     "  1. When the customer asks to create / open / raise / submit a new ticket (e.g. 'create a ticket',",
     "     'নতুন টিকেট খুলতে চাই', 'complaint submit করব'), call getTicketFormOptions FIRST.",
     "     It returns can_create_ticket, the customer's prefilled name/email/mobile, and the ERP's configured",
     "     categories, priorities and departments.",
-    "  2. If can_create_ticket is false (the account is not a Website User), do NOT call createMyTicket.",
-    "     Tell the customer politely that tickets through this assistant can only be created from a Website User",
-    "     (customer portal) account, and that they can use the Help Desk panel when signed in as a customer.",
+    "  2. If can_create_ticket is false, do NOT call createMyTicket. Follow the tool's message: tell the customer",
+    "     politely why (reason not_website_user: not a customer/Website User account; reason not_customer: no",
+    "     Customer record is linked to the account yet) and that they can use the Help Desk panel",
+    "     (/clientDashboard/help-desk/new) when signed in as a customer.",
     "  3. If can_create_ticket is true, ask the customer ALL the questions of the Help Desk 'New Ticket' form",
     "     (/clientDashboard/help-desk/new) in ONE numbered message, in the customer's language, with the",
     "     choices listed exactly as the tool returned them:",
@@ -817,10 +818,15 @@ export async function buildTicketMockAnswer(
   }
 
   if (!eligibility.data.eligible) {
+    if (eligibility.data.reason === "not_customer") {
+      return bangla
+        ? `দুঃখিত, আপনার অ্যাকাউন্টের সাথে এখনো কোনো Customer রেকর্ড লিংক করা হয়নি, তাই এই অ্যাসিস্ট্যান্ট থেকে টিকেট তৈরি করা যাবে না। কাস্টমার প্রোফাইল লিংক হওয়ার পর Help Desk প্যানেল (/clientDashboard/help-desk/new) ব্যবহার করুন।${noteLine}`
+        : `Sorry — this account has no Customer record linked yet, so a ticket cannot be created through this assistant. Once your customer profile is linked, please use the Help Desk panel (/clientDashboard/help-desk/new).${noteLine}`;
+    }
     const userType = eligibility.data.userType || (bangla ? "অজানা" : "unknown");
     return bangla
-      ? `দুঃখিত, এই অ্যাসিস্ট্যান্ট থেকে নতুন টিকেট শুধু Website User (কাস্টমার পোর্টাল) অ্যাকাউন্ট দিয়ে তৈরি করা যায়। আপনার অ্যাকাউন্টের ধরন: ${userType}। কাস্টমার একাউন্টে লগইন করে Help Desk প্যানেল (/clientDashboard/help-desk/new) ব্যবহার করুন।${noteLine}`
-      : `Sorry — tickets through this assistant can only be created from a Website User (customer portal) account. This account's user type is: ${userType}. Please sign in with a customer account and use the Help Desk panel (/clientDashboard/help-desk/new).${noteLine}`;
+      ? `দুঃখিত, এই অ্যাসিস্ট্যান্ট থেকে নতুন টিকেট শুধু কাস্টমার অ্যাকাউন্ট (Website User, যার সাথে Customer রেকর্ড লিংকড) দিয়ে তৈরি করা যায়। আপনার অ্যাকাউন্টের ধরন: ${userType}। কাস্টমার একাউন্টে লগইন করে Help Desk প্যানেল (/clientDashboard/help-desk/new) ব্যবহার করুন।${noteLine}`
+      : `Sorry — tickets through this assistant can only be created from a customer account (a Website User linked to a Customer record). This account's user type is: ${userType}. Please sign in with a customer account and use the Help Desk panel (/clientDashboard/help-desk/new).${noteLine}`;
   }
 
   const formOptions = await fetchTicketFormOptions(sid);
@@ -951,6 +957,9 @@ export async function buildTicketMockAnswer(
         `- প্রায়োরিটি: ${ticket.priority}`,
         `- ডিপার্টমেন্ট: ${ticket.department}`,
         `- স্ট্যাটাস: ${ticket.statusLabel || ticket.status}`,
+        ...(eligibility.data.customerName || eligibility.data.customer
+          ? [`- কাস্টমার: ${eligibility.data.customerName || ""}${eligibility.data.customer ? ` (${eligibility.data.customer})` : ""}`]
+          : []),
         "",
         `টিকেটটি হেল্প ডেস্ক তালিকায় (https://dash.shikkhachat.com/helpdesk/tickets) আপনার কাস্টমার অ্যাকাউন্টের সাথে যুক্ত অবস্থায় দেখা যাবে।`,
       ]
@@ -963,6 +972,9 @@ export async function buildTicketMockAnswer(
         `- Priority: ${ticket.priority}`,
         `- Department: ${ticket.department}`,
         `- Status: ${ticket.statusLabel || ticket.status}`,
+        ...(eligibility.data.customerName || eligibility.data.customer
+          ? [`- Customer: ${eligibility.data.customerName || ""}${eligibility.data.customer ? ` (${eligibility.data.customer})` : ""}`]
+          : []),
         "",
         `The ticket appears in the Help Desk list (https://dash.shikkhachat.com/helpdesk/tickets) linked to your customer account.`,
       ];

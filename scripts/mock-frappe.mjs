@@ -246,6 +246,25 @@ const DEMO_USERS = {
       dashboard_route: "/clientDashboard",
     },
   },
+  // A Website User with NO Customer record linked (absent from linkedCustomers):
+  // drives the AI-assistant ticket gate's not_customer branch — must be declined.
+  "nocust@example.com": {
+    password: PASSWORD,
+    kind: "client",
+    profile: {
+      authenticated: true,
+      name: "nocust@example.com",
+      full_name: "Unlinked Website User",
+      email: "nocust@example.com",
+      user_image: "",
+      time_zone: "Asia/Dhaka",
+      language: "en",
+      user_type: "Website User",
+      roles: ["Customer"],
+      is_admin: false,
+      dashboard_route: "/clientDashboard",
+    },
+  },
 };
 
 function redirectFor(account) {
