@@ -320,6 +320,13 @@ export default function AssistantLauncher() {
     saveAnswerMode(mode);
     if (mode === "text") speechOutput.stop();
   };
+  // Clicking the voice (mic) icon puts the assistant into TEXT + VOICE replies:
+  // a spoken question gets a voice-reply card (text + waveform player) even when
+  // the saved preference is text-only. Not persisted — typed turns keep text.
+  const activateVoiceInput = () => {
+    setShowVoiceOptions(true);
+    setAnswerMode((prev) => (prev === "text" ? "both" : prev));
+  };
   const changeMicLang = (mode: MicLang) => {
     setMicLang(mode);
     saveMicLang(mode);
@@ -397,31 +404,6 @@ export default function AssistantLauncher() {
     return "";
   };
 
-  // The composer mic runs the SAME hands-free live-voice service chat as the
-  // waveform button: tap → mic arms → speak → the answer is spoken → the mic
-  // re-opens for the next question. Falls back to the old record/dictate
-  // behavior on browsers where live voice cannot run.
-  const liveMicState: SpeechInputState = liveVoice.supported
-    ? {
-        supported: true,
-        listening: liveVoice.active,
-        interim: "",
-        error: "",
-        start: () => {
-          if (!liveVoice.active) {
-            setOpen(true);
-            liveVoice.toggle();
-          }
-        },
-        stop: () => {
-          if (liveVoice.active) liveVoice.toggle();
-        },
-        toggle: () => {
-          if (!liveVoice.active) setOpen(true);
-          liveVoice.toggle();
-        },
-      }
-    : micState;
 
   // Track the last user message so "Auto" mic language follows the conversation.
   useEffect(() => {
@@ -815,7 +797,8 @@ export default function AssistantLauncher() {
               messages.map((message) => {
                 const text = textOf(message);
                 const files = attachmentPartsOf(message);
-                if (!text && files.length === 0) return null;
+                const visibleFiles = files.filter((file) => !(file.mediaType || "").startsWith("audio/"));
+                if (!text && visibleFiles.length === 0) return null;
                 const isUser = message.role === "user";
                 // Assistant answers render as plain text; strip any markdown/HTML
                 // the model leaked so tags never show literally.
@@ -850,18 +833,13 @@ export default function AssistantLauncher() {
                         borderTopLeftRadius: isUser ? undefined : 4,
                       }}
                     >
-                      {files.length ? (
+                      {files.filter((file) => !(file.mediaType || "").startsWith("audio/")).length ? (
                         <div className={`mb-1 flex flex-wrap gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}>
                           {files.map((file, index) =>
                             (file.mediaType || "").startsWith("audio/") ? (
-                              // A recorded voice note sent with the turn.
-                              <audio
-                                key={index}
-                                controls
-                                src={file.url}
-                                className="h-9 max-w-[220px] rounded-full"
-                                aria-label={file.filename || "voice note"}
-                              />
+                              // A recorded voice note sent with the turn: the bubble
+                              // shows its transcript only (voice reply plays in the card).
+                              null
                             ) : (file.mediaType || "").startsWith("image/") ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
@@ -978,7 +956,7 @@ export default function AssistantLauncher() {
                 <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="launcher" onRemove={voiceNote.clear} />
               </div>
             ) : null}
-            <div className={`flex items-end gap-1 rounded-[24px] bg-white px-2 py-1.5 shadow-sm transition ${liveMicState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
+            <div className={`flex items-end gap-1 rounded-[24px] bg-white px-2 py-1.5 shadow-sm transition ${micState.listening ? "ring-2 ring-[#ef4444]/50" : ""}`}>
               <button
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
@@ -1041,12 +1019,12 @@ export default function AssistantLauncher() {
                 </button>
               ) : (
                 <MicButton
-                  state={liveMicState}
+                  state={micState}
                   copy={copy}
                   disabled={(disabled || busy) && !liveVoice.active}
                   variant="launcher"
-                  labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
-                  onActivate={() => setShowVoiceOptions(true)}
+                  labels={{ idle: copy.voiceNoteHint, active: copy.voiceNoteRecording }}
+                  onActivate={activateVoiceInput}
                 />
               )}
               {busy ? (

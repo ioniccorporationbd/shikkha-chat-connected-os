@@ -77,15 +77,9 @@ function FilePartChip({ file }: { file: FileUIPart }) {
   const isImage = (file.mediaType || "").startsWith("image/");
   const isAudio = (file.mediaType || "").startsWith("audio/");
   if (isAudio) {
-    return (
-      // A recorded voice note sent with the turn — plays the real clip inline.
-      <audio
-        controls
-        src={file.url}
-        className="h-9 max-w-[240px] rounded-full"
-        aria-label={file.filename || "voice note"}
-      />
-    );
+    // A recorded voice note sent with the turn: the bubble shows its transcript
+    // only — the assistant's voice reply card carries the audio player.
+    return null;
   }
   if (isImage) {
     return (
@@ -134,7 +128,7 @@ function Bubble({ role, text, files, copy, speakOutput, answerMode, cardId, voic
         <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_48%,transparent)]">
           {isUser ? copy.you : copy.assistant}
         </div>
-        {files && files.length ? (
+        {files && files.some((file) => !(file.mediaType || "").startsWith("audio/")) ? (
           <div className={`mb-1.5 flex flex-wrap gap-1.5 ${isUser ? "justify-end" : "justify-start"}`}>
             {files.map((file, index) => (
               <FilePartChip key={index} file={file} />
@@ -255,6 +249,13 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     saveAnswerMode(mode);
     if (mode === "text") speechOutput.stop();
   };
+  // Clicking the voice (mic) icon puts the assistant into TEXT + VOICE replies:
+  // a spoken question gets a voice-reply card (text + waveform player) even when
+  // the saved preference is text-only. Not persisted — typed turns keep text.
+  const activateVoiceInput = () => {
+    setShowVoiceOptions(true);
+    setAnswerMode((prev) => (prev === "text" ? "both" : prev));
+  };
   const changeMicLang = (mode: MicLang) => {
     setMicLang(mode);
     saveMicLang(mode);
@@ -335,25 +336,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     return "";
   };
 
-  // The composer mic runs the SAME hands-free live-voice service chat as the
-  // waveform button: tap → mic arms → speak → the answer is spoken → the mic
-  // re-opens for the next question. Falls back to the old record/dictate
-  // behavior on browsers where live voice cannot run.
-  const liveMicState: SpeechInputState = liveVoice.supported
-    ? {
-        supported: true,
-        listening: liveVoice.active,
-        interim: "",
-        error: "",
-        start: () => {
-          if (!liveVoice.active) liveVoice.toggle();
-        },
-        stop: () => {
-          if (liveVoice.active) liveVoice.toggle();
-        },
-        toggle: liveVoice.toggle,
-      }
-    : micState;
 
   // Track the last thing the user said/did so "Auto" mic language follows the
   // conversation language when the composer is empty.
@@ -704,7 +686,7 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             void submit(draft);
           }}
         >
-          <div className={`flex items-end gap-1 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${liveMicState.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_40%,transparent)]"}`}>
+          <div className={`flex items-end gap-1 rounded-[26px] border bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-2 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition ${micState.listening ? "border-[color-mix(in_srgb,#ef4444_55%,transparent)]" : "border-[color-mix(in_srgb,var(--color-primary)_14%,transparent)] focus-within:border-[color-mix(in_srgb,var(--color-primary)_40%,transparent)]"}`}>
             <button
               type="button"
               onClick={() => photoInputRef.current?.click()}
@@ -767,11 +749,11 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
               </button>
             ) : (
               <MicButton
-                state={liveMicState}
+                state={micState}
                 copy={copy}
                 disabled={(disabled || busy) && !liveVoice.active}
-                labels={{ idle: copy.liveVoiceStart, active: copy.liveVoiceStop }}
-                onActivate={() => setShowVoiceOptions(true)}
+                labels={{ idle: copy.voiceNoteHint, active: copy.voiceNoteRecording }}
+                onActivate={activateVoiceInput}
               />
             )}
             {busy ? (
