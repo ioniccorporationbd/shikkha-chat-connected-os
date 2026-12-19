@@ -362,11 +362,18 @@ export function assistantInstructions(): string {
     "     g) Priority — they must pick ONE of the priorities returned by getTicketFormOptions.",
     "     h) Department — they must pick ONE of the departments returned by getTicketFormOptions.",
     "     i) Problem description — the full problem or request, at least 15 characters.",
-    "     j) Additional (optional) — any team, link or extra info; they may write none. Pass it as",
+    "     j) Additional (optional) — any team, link or extra info; they may say none. Pass it as",
     "        additionalInfo to createMyTicket (never ask twice and never make it required).",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
     "  4. Wait for the answers. If a required answer is missing or not one of the offered options, ask again for",
-    "     just that item. When every item is present and valid, call createMyTicket ONCE with the final values.",
+    "     just that item. The customer answers BY VOICE (their speech is transcribed to text), so the whole flow",
+    "     is voice-controlled: NEVER ask them to type, write, copy or press anything — no codes, no 'type YES',",
+    "     no 'লিখুন হ্যাঁ'; every question must be answerable just by speaking.",
+    "  5. When every item is present and valid, ask ONE short confirmation question answerable by voice, e.g.",
+    "     'আমি এখন টিকেটটি তৈরি করব — হ্যাঁ বলুন' or 'Shall I create the ticket now? Say yes or no.'. Any",
+    "     spoken or typed yes — হ্যাঁ, জি, আচ্ছা, ঠিক আছে, হুম, yes, yeah, ok, okay, sure, go ahead — counts:",
+    "     call createMyTicket ONCE at once with the final values (never ask for a second confirmation). If",
+    "     they say no or change a detail, adjust it and confirm again.",
     "     When it returns created: true, tell the customer the ticket id, subject, category, priority, department",
     "     and status it returned — the ticket appears in the Help Desk list (/helpdesk/tickets) linked to their",
     "     customer account. Never say a ticket was created unless createMyTicket returned created: true; if it",
@@ -789,6 +796,22 @@ function matchOption(raw: string | undefined, options: string[]): string {
 }
 
 const TICKET_QUESTION_MARKERS = ["নতুন টিকেট তৈরির জন্য", "To create a new ticket"];
+const TICKET_CONFIRM_MARKERS = ["আমি এখন টিকেটটি তৈরি করব", "Shall I create the ticket now"];
+
+const SPOKEN_YES = ["হ্যাঁ", "হ্যা", "জি", "জ্বি", "আচ্ছা", "ঠিক আছে", "হুম", "হা", "তৈরি করুন", "করুন", "yes", "yeah", "yep", "yup", "ok", "okay", "sure", "go ahead", "create it", "create", "do it", "confirm"];
+const SPOKEN_NO = ["না", "নাই", "no", "nope", "cancel", "বাতিল", "থাক", "stop", "don't", "dont", "later"];
+
+const spokenWords = (text: string) =>
+  text.trim().toLowerCase().replace(/[\s.!।,?]+$/g, "").replace(/\s+/g, " ");
+const spokenHas = (text: string, words: string[]) =>
+  words.some((word) => text === word || text.startsWith(`${word} `) || text.endsWith(` ${word}`));
+/** A voice confirmation turn: a short spoken yes (হ্যাঁ / yes / ok …). */
+function spokenAffirmative(text: string): boolean {
+  const t = spokenWords(text);
+  if (!t || t.length > 60) return false;
+  if (spokenHas(t, SPOKEN_NO)) return false;
+  return spokenHas(t, SPOKEN_YES);
+}
 
 /**
  * Deterministic AI_MOCK=1 path for "create a ticket": checks the Website User
@@ -812,7 +835,7 @@ export async function buildTicketMockAnswer(
   }
   if (lastUserIndex < 0) return null;
   const lastUser = cleaned[lastUserIndex].text.trim();
-  const bangla = /[\u0980-\u09FF]/.test(lastUser);
+  let bangla = /[\u0980-\u09FF]/.test(lastUser);
   const noteLine = options.note ? `\n\n${options.note}` : "";
 
   const intent = isTicketCreationIntent(lastUser);
@@ -824,7 +847,10 @@ export async function buildTicketMockAnswer(
         turn.role === "assistant" && TICKET_QUESTION_MARKERS.some((marker) => turn.text.includes(marker))
     );
   const looksLikeAnswers = parsed.found >= 3 && Boolean(parsed.fields.subject || parsed.fields.description);
-  if (!intent && !looksLikeAnswers && !askedBefore) return null;
+  const previousAssistant =
+    lastUserIndex > 0 && cleaned[lastUserIndex - 1].role === "assistant" ? cleaned[lastUserIndex - 1].text : "";
+  const confirmPending = TICKET_CONFIRM_MARKERS.some((marker) => previousAssistant.includes(marker));
+  if (!intent && !looksLikeAnswers && !askedBefore && !confirmPending) return null;
 
   const eligibility = await fetchTicketEligibility(sid);
   if (!eligibility.ok) {
@@ -861,7 +887,7 @@ export async function buildTicketMockAnswer(
   if (!looksLikeAnswers && intent) {
     const lines = bangla
       ? [
-          "নতুন টিকেট তৈরির জন্য হেল্প ডেস্ক ফর্মের (/clientDashboard/help-desk/new) প্রশ্নগুলো—প্রতিটি লাইনে \"লেবেল: মান\" আকারে উত্তর দিন:",
+          "নতুন টিকেট তৈরির জন্য হেল্প ডেস্ক ফর্মের (/clientDashboard/help-desk/new) প্রশ্নগুলো—উত্তর মুখে বলুন, অথবা \"লেবেল: মান\" আকারে লিখুন:",
           "",
           `- আপনার নাম: ${prefillName}`,
           `- ইমেইল: ${prefillEmail}`,
@@ -872,12 +898,12 @@ export async function buildTicketMockAnswer(
           `- প্রায়োরিটি (একটি বাছুন): ${formOptions.data.priorities.join(", ")}`,
           `- বিভাগ (একটি বাছুন): ${formOptions.data.teams.join(", ")}`,
           "- সমস্যার বিবরণ (বিস্তারিত সমস্যা, কমপক্ষে ১৫ অক্ষর): ",
-          "- অতিরিক্ত (ঐচ্ছিক): টিম, লিংক বা বাড়তি কোনো তথ্য থাকলে লিখুন — না থাকলে \"নেই\" লিখুন",
+          "- অতিরিক্ত (ঐচ্ছিক): টিম, লিংক বা বাড়তি তথ্য থাকলে বলুন — না থাকলে \"নেই\" বলুন",
           "",
           "সবগুলো পেলে আমি টিকেটটি তৈরি করে টিকেট আইডি জানিয়ে দেব।",
         ]
       : [
-          "To create a new ticket, please answer the Help Desk form (/clientDashboard/help-desk/new) questions — one \"Label: value\" per line:",
+          "To create a new ticket, answer the Help Desk form (/clientDashboard/help-desk/new) questions — speak your answers, or write one \"Label: value\" per line:",
           "",
           `- Your name: ${prefillName}`,
           `- Email: ${prefillEmail}`,
@@ -888,32 +914,50 @@ export async function buildTicketMockAnswer(
           `- Priority (pick one): ${formOptions.data.priorities.join(", ")}`,
           `- Department (pick one): ${formOptions.data.teams.join(", ")}`,
           "- Problem description (full details, at least 15 characters): ",
-          '- Additional (optional): any team, link or extra info — write "none" if there is nothing',
+          '- Additional (optional): any team, link or extra info — say "none" if there is nothing',
           "",
           "Once I have all of these I will create the ticket and give you its id.",
         ];
     return `${lines.join("\n")}${noteLine}`;
   }
 
-  // Stage 2 — collect the answers, validate, create the ticket.
-  const subject = (parsed.fields.subject || "").trim();
-  const extraRaw = (parsed.fields.extra || "").trim();
+  // Stage 2 — collect the answers, validate, create the ticket. On a voice
+  // confirmation turn ("হ্যাঁ" / "yes") the answers come from the most recent
+  // earlier user message that carried them (the mock is stateless).
+  const yes = confirmPending && spokenAffirmative(lastUser);
+  let answerFields = parsed.fields;
+  if (yes) {
+    for (let index = lastUserIndex - 1; index >= 0; index -= 1) {
+      const turn = cleaned[index];
+      if (turn.role !== "user") continue;
+      const earlier = parseTicketFields(turn.text);
+      if (earlier.found >= 3) {
+        answerFields = earlier.fields;
+        // keep the reply language of the answers message, not of the short
+        // "হ্যাঁ" confirmation turn
+        bangla = /[\u0980-\u09FF]/.test(turn.text);
+        break;
+      }
+    }
+  }
+  const subject = (answerFields.subject || "").trim();
+  const extraRaw = (answerFields.extra || "").trim();
   const extra =
     /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|-|—)$/i.test(extraRaw) ? "" : extraRaw;
   const description = [
-    (parsed.fields.description || "").trim(),
+    (answerFields.description || "").trim(),
     extra ? `${bangla ? "অতিরিক্ত" : "Additional"}: ${extra}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
-  const category = matchOption(parsed.fields.ticketType, formOptions.data.types);
-  const priority = matchOption(parsed.fields.priority, formOptions.data.priorities);
-  const department = matchOption(parsed.fields.department, formOptions.data.teams);
-  const contactName = (parsed.fields.name || "").trim() || prefillName;
-  const contactEmail = (parsed.fields.email || "").trim() || prefillEmail;
-  const contactMobile = (parsed.fields.mobile || "").trim() || prefillMobile;
+  const category = matchOption(answerFields.ticketType, formOptions.data.types);
+  const priority = matchOption(answerFields.priority, formOptions.data.priorities);
+  const department = matchOption(answerFields.department, formOptions.data.teams);
+  const contactName = (answerFields.name || "").trim() || prefillName;
+  const contactEmail = (answerFields.email || "").trim() || prefillEmail;
+  const contactMobile = (answerFields.mobile || "").trim() || prefillMobile;
   const preferredContact =
-    normalizePreferredContact(parsed.fields.preferredContact) ||
+    normalizePreferredContact(answerFields.preferredContact) ||
     (contactMobile.replace(/\D/g, "").length >= 10 ? "both" : "email");
 
   const missing: string[] = [];
@@ -952,6 +996,23 @@ export async function buildTicketMockAnswer(
     return `${head}\n${missing.map((item) => `- ${item}`).join("\n")}\n\n${
       bangla ? 'উদাহরণ: "Subject: ..." — প্রতিটি লাইনে একটি করে।' : 'Example: "Subject: ..." — one item per line.'
     }${noteLine}`;
+  }
+
+  // Voice-controlled confirmation: never ask the customer to type anything —
+  // ask one short spoken question and accept a spoken/typed yes.
+  if (!confirmPending) {
+    return (
+      (bangla
+        ? "সব তথ্য পেয়েছি। আমি এখন টিকেটটি তৈরি করব — হ্যাঁ বলুন (হ্যাঁ / না)।"
+        : "I have everything. Shall I create the ticket now? Say yes or no.") + noteLine
+    );
+  }
+  if (!yes) {
+    return (
+      (bangla
+        ? "ঠিক আছে — টিকেট তৈরি করা হয়নি। কোনো তথ্য বদলাতে চাইলে নতুন মান বলুন।"
+        : "Okay — no ticket was created. If you want to change any value, just say it.") + noteLine
+    );
   }
 
   const result = await createMyTicket(sid, {
