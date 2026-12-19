@@ -447,7 +447,14 @@ export function createAssistantTools(sid: string) {
       inputSchema: z.object({}),
       execute: async () => {
         const [eligibility, options] = await Promise.all([fetchTicketEligibility(sid), fetchTicketFormOptions(sid)]);
-        if (!eligibility.ok) return { error: eligibility.reason, message: eligibility.message };
+        if (!eligibility.ok) {
+          if (eligibility.reason !== "not_signed_in") {
+            void reportAssistantFailure(sid, "assistant:ticket-eligibility", eligibility.message, {
+              reason: eligibility.reason,
+            });
+          }
+          return { error: eligibility.reason, message: eligibility.message };
+        }
         if (!options.ok) {
           void reportAssistantFailure(sid, "assistant:ticket-options", options.message, { reason: options.reason });
           return { error: options.reason, message: options.message };
@@ -459,7 +466,7 @@ export function createAssistantTools(sid: string) {
             reason,
             user_type: eligibility.data.userType || undefined,
             message:
-              "This account is not a customer account (Website User), so a ticket cannot be created through the assistant. Tell the customer politely that tickets here are created only from a customer account, then stop — do not call createMyTicket.",
+              "This account is not a customer account (a Website User / Customer role account), so a ticket cannot be created through the assistant. Tell the customer politely that tickets here are created only from a customer account, then stop — do not call createMyTicket.",
           };
         }
         return {

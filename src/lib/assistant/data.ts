@@ -1020,6 +1020,57 @@ async function loggedUserEmail(sid: string): Promise<AssistantDataResult<string>
 }
 
 /** The signed-in user's own `User` profile (`/desk/setup/user`). */
+/** The signed-in account as the ERP sees it (session-scoped `profile.details`).
+ *
+ * `frappe.client.get?doctype=User` is the desk's own profile read, but the
+ * `User` DocType is only readable by System Manager (and Desk User "select") —
+ * a Website User reading their own User doc gets a 403 PermissionError on a
+ * real ERP. `shikkha_os.api.v1.profile.details` is the whitelisted, login-only
+ * endpoint the portal's own profile page uses, so it works for every account.
+ */
+export interface AssistantSessionAccount {
+  userType: string;
+  roles: string[];
+  fullName: string;
+  email: string;
+  mobile: string;
+  image: string;
+  language: string;
+  timeZone: string;
+}
+
+export async function fetchMySessionAccount(
+  sid: string
+): Promise<AssistantDataResult<AssistantSessionAccount>> {
+  const result = await callFrappe<Row>("shikkha_os.api.v1.profile.details", { sid });
+  if (!result.ok) {
+    // `callFrappe` normalizes a Frappe PermissionError to `code: "not_permitted"`
+    // (status 200), not an HTTP 403 — treat both spellings as "not signed in".
+    if (result.status === 401 || result.status === 403 || result.code === "not_permitted") {
+      return { ok: false, reason: "not_signed_in", message: result.message };
+    }
+    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+  }
+  const doc = (result.data ?? {}) as Row;
+  const roleRows = Array.isArray(doc.roles) ? (doc.roles as unknown[]) : [];
+  const roles = roleRows
+    .map((entry) => (entry && typeof entry === "object" ? str((entry as Row).role) : str(entry)))
+    .filter((role) => role.length > 0);
+  return {
+    ok: true,
+    data: {
+      userType: str(doc.user_type),
+      roles,
+      fullName: str(doc.full_name),
+      email: str(doc.email),
+      mobile: str(doc.mobile_no),
+      image: str(doc.user_image),
+      language: str(doc.language),
+      timeZone: str(doc.time_zone),
+    },
+  };
+}
+
 export async function fetchMyUserProfile(sid: string): Promise<AssistantDataResult<AssistantUserProfile>> {
   const who = await loggedUserEmail(sid);
   if (!who.ok) return who;
@@ -1032,7 +1083,37 @@ export async function fetchMyUserProfile(sid: string): Promise<AssistantDataResu
 
   if (!result.ok) {
     if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
-    if (result.status === 403) return { ok: false, reason: "not_linked", message: "Your user profile could not be read." };
+    if (result.status === 403 || result.code === "not_permitted") {
+      // Real Frappe forbids a Website User from reading their own `User` doc
+      // (User is System Manager readable only) — fall back to the session
+      // endpoint the portal profile page uses instead of failing the read.
+      const session = await fetchMySessionAccount(sid);
+      if (!session.ok) {
+        return { ok: false, reason: "not_linked", message: "Your user profile could not be read." };
+      }
+      const a = session.data;
+      return {
+        ok: true,
+        data: {
+          name: email,
+          fullName: a.fullName || email,
+          email: a.email || email,
+          mobile: a.mobile,
+          phone: "",
+          userType: a.userType,
+          enabled: true,
+          lastLogin: "",
+          timeZone: a.timeZone,
+          language: a.language,
+          gender: "",
+          birthDate: "",
+          location: "",
+          bio: "",
+          roles: a.roles,
+          image: a.image,
+        },
+      };
+    }
     if (result.status === 404) return { ok: false, reason: "not_linked", message: "No user profile is linked to this account." };
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
@@ -1204,13 +1285,13 @@ export async function fetchTicketEligibility(
     email: p.email || "",
     mobile: p.mobile || p.phone || "",
   };
-  // A customer account = Website User (portal) or a user holding the
-  // `Customer` role — exactly the accounts `help_desk.create_ticket` accepts
-  // (`_ensure_helpdesk_role`: {"Customer", "Website User"}).
+  // A customer account = Website User (portal) or a user holding one of the
+  // roles `help_desk.create_ticket` accepts (mirrors backend
+  // `_ensure_helpdesk_role`: grants HD Customer to {"Customer","Website User"}
+  // holders, and HD Customer itself is accepted as-is).
+  const CUSTOMER_ROLES = ["HD Customer", "Customer", "Website User"];
   const isCustomerAccount =
-    p.userType === "Website User" ||
-    p.roles.includes("Customer") ||
-    p.roles.includes("Website User");
+    p.userType === "Website User" || p.roles.some((role) => CUSTOMER_ROLES.includes(role));
   if (!isCustomerAccount) {
     return { ok: true, data: { ...base, eligible: false, reason: "not_website_user" } };
   }

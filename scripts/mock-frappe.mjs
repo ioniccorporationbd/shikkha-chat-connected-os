@@ -7976,6 +7976,13 @@ const server = createServer(async (request, response) => {
       }
       const account = DEMO_USERS[me];
       const p = (account && account.profile) || {};
+      // Mirror real Frappe: the User DocType is System Manager readable only
+      // (Desk User has "select"), so a Website User reading their own User doc
+      // gets a 403 PermissionError — the same failure production shows.
+      if ((p.user_type || "Website User") !== "System User") {
+        failure(response, 403, "PermissionError", "No permission for User", "Forbidden");
+        return;
+      }
       ok(response, {
         name: p.name || me,
         full_name: p.full_name || "",
