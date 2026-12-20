@@ -7130,6 +7130,62 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === "/__mock/pay-bulk" && request.method === "POST") {
+    // E2E seeder: add N Payment Entries for ONE customer with ascending OLD
+    // posting dates. list_mine orders newest-first, so the OLDEST entry lands at
+    // the END of the list — a test can prove the assistant still reaches it.
+    const body = await readBody(request);
+    const count = Math.max(1, Math.min(Number(body?.count) || 1, 2000));
+    const owner = String(body?.email || "client@example.com").toLowerCase();
+    const customer = linkedCustomers[owner];
+    if (!customer) {
+      failure(response, 400, "ValidationError", `No linked Customer for ${owner}.`, "Payment Entry");
+      return;
+    }
+    const base = Date.parse(body?.since || "2023-01-01T00:00:00.000Z");
+    const prefix = String(body?.prefix || "BULK");
+    const added = [];
+    for (let i = 1; i <= count; i += 1) {
+      const day = new Date(base + i * 24 * 3600000).toISOString().slice(0, 10); // +1 day each, ascending
+      const id = `ACC-PAY-BULK-${prefix}-${String(i).padStart(4, "0")}`;
+      paymentEntries.push({
+        name: id,
+        posting_date: day,
+        creation: `${day} 09:00:00.000000`,
+        payment_type: "Receive",
+        party_type: "Customer",
+        party: customer.name,
+        party_name: customer.customer_name,
+        paid_from: "Debtors - MSL",
+        paid_to: "Bank - MSL",
+        paid_amount: 100 * i,
+        received_amount: 100 * i,
+        paid_from_account_currency: "BDT",
+        paid_to_account_currency: "BDT",
+        total_allocated_amount: 0,
+        unallocated_amount: 100 * i,
+        mode_of_payment: "Bank",
+        reference_no: `${prefix}-REF-${i}`,
+        reference_date: day,
+        status: "Submitted",
+        docstatus: 1,
+        company: "Magnetic Solution Limited",
+        contact_person: customer.customer_name,
+        contact_email: owner,
+        remarks: `${prefix} seeded payment #${i} for the assistant paging E2E.`,
+        references: [],
+      });
+      added.push(id);
+    }
+    ok(response, {
+      added: added.length,
+      oldest: added[0],
+      oldest_at: new Date(base + 1 * 24 * 3600000).toISOString().slice(0, 10),
+      newest: added[added.length - 1],
+    });
+    return;
+  }
+
   if (url.pathname === "/__mock/hd-tickets") {
     // Every Help Desk ticket the mock has stored (seeded + created) — a test
     // probe for the assistant ticket-creation flow.
@@ -11015,13 +11071,17 @@ const server = createServer(async (request, response) => {
       return;
     }
 
-    const mine = paymentEntries.filter(
-      (row) =>
-        row.party_type === "Customer" &&
-        row.party === customer.name &&
-        // Draft (0) + Submitted (1); Cancelled (2) is never shown.
-        (Number(row.docstatus) === 0 || Number(row.docstatus) === 1)
-    );
+    const mine = paymentEntries
+      .filter(
+        (row) =>
+          row.party_type === "Customer" &&
+          row.party === customer.name &&
+          // Draft (0) + Submitted (1); Cancelled (2) is never shown.
+          (Number(row.docstatus) === 0 || Number(row.docstatus) === 1)
+      )
+      // Mirror the ERP: `list_mine` orders by posting_date desc, creation desc —
+      // newest first, so the OLDEST entries sit at the END of the list.
+      .sort((a, b) => String(b.posting_date || "").localeCompare(String(a.posting_date || "")));
     const payments = mine.map(paymentRowPayload);
     if (process.env.MOCK_PAYMENT_JITTER) {
       // Test aid: make the payload differ on every request so the Smart Reload

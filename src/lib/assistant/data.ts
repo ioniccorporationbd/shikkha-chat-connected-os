@@ -414,7 +414,12 @@ export async function fetchMyTicketDetail(
   };
 }
 
-export async function fetchMyPayments(sid: string, limit = 20): Promise<AssistantDataResult<AssistantPayment[]>> {
+export async function fetchMyPayments(
+  sid: string,
+  limit = 20,
+  options: { order?: PaymentOrder } = {}
+): Promise<AssistantDataResult<AssistantPayment[]>> {
+  const order = options.order ?? "recent";
   // `list_mine` is GET-only on the ERP (require_method("GET")).
   const result = await callFrappe<{ linked?: boolean; payments?: Row[] }>(
     "shikkha_os.api.v1.payment_entry.list_mine",
@@ -431,9 +436,14 @@ export async function fetchMyPayments(sid: string, limit = 20): Promise<Assistan
   }
 
   const rows = Array.isArray(result.data?.payments) ? result.data.payments : [];
-  const payments = rows
-    .filter((row) => Number(row.docstatus) !== 2)
-    .slice(0, limit)
+  // `list_mine` returns EVERY entry for the account (no page wall); order first,
+  // then take the first `limit` — so order:'oldest' surfaces the first payment
+  // ever made instead of the newest five.
+  const payments = orderPayments(
+    rows.filter((row) => Number(row.docstatus) !== 2),
+    order
+  )
+    .slice(0, Math.min(Math.max(limit, 1), 200))
     .map((row): AssistantPayment => {
       return {
         id: str(row.name),
@@ -472,10 +482,42 @@ export interface AssistantPaymentEntry {
 export interface AssistantPaymentEntries {
   rows: AssistantPaymentEntry[];
   summary: { count: number; paidCount: number; paidTotal: number; currency: string };
+  /** Rows in the account AFTER the status filter — the whole payment history. */
+  total: number;
+  /** Rows on this page (== rows.length). */
+  returned: number;
+  page: number;
+  order: PaymentOrder;
+  /** More entries exist after this page (fetch page+1, or order:'oldest' to jump to the end). */
+  hasMore: boolean;
+  /** Rows pulled from the ERP (list_mine returns EVERY entry — no page wall). */
+  scanned: number;
 }
 
 /** `paid` = Status Submitted (docstatus 1); `draft` = docstatus 0; `all` = both. */
 export type PaymentStatusFilter = "all" | "paid" | "draft";
+
+/**
+ * Ordering for payment entries. The ERP orders by posting_date DESC (newest
+ * first), so the OLDEST entries are at the END of the list — `oldest` sorts the
+ * whole account ascending by posting date (then creation) to find them.
+ */
+export type PaymentOrder = "recent" | "oldest" | "newest";
+
+/**
+ * Sort a full payment list the way `order` asks. `recent` keeps the ERP order
+ * (posting_date desc, creation desc); `newest` is the same order made explicit;
+ * `oldest` reverses it so the first payment ever made is first.
+ */
+function orderPayments<T extends Row>(rows: T[], order: PaymentOrder): T[] {
+  if (order === "recent") return rows;
+  const date = (row: T): string => str(row.posting_date);
+  const sorted = [...rows];
+  // String compare on YYYY-MM-DD; JS sort is stable, so entries on the same
+  // date keep the ERP's creation-desc order.
+  sorted.sort((a, b) => (order === "oldest" ? date(a).localeCompare(date(b)) : date(b).localeCompare(date(a))));
+  return sorted;
+}
 
 /**
  * The signed-in customer's own ERP **Payment Entry** records — the documents the
@@ -486,13 +528,20 @@ export type PaymentStatusFilter = "all" | "paid" | "draft";
  *
  * `status: "paid"` returns ONLY Status = Submitted entries (docstatus 1), which
  * is exactly what the desk shows as a paid/submitted payment entry.
+ *
+ * `list_mine` returns EVERY payment entry of the account in one response (no
+ * page wall on the ERP), so "all pages" is simply the full set; `order`
+ * (recent|oldest|newest) + `page` + `limit` (max 200) only decide which slice
+ * is handed back to the assistant. `total` is the whole filtered account.
  */
 export async function fetchMyPaymentEntries(
   sid: string,
-  options: { limit?: number; status?: PaymentStatusFilter } = {}
+  options: { limit?: number; status?: PaymentStatusFilter; order?: PaymentOrder; page?: number } = {}
 ): Promise<AssistantDataResult<AssistantPaymentEntries>> {
-  const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 200);
   const status = options.status ?? "all";
+  const order = options.order ?? "recent";
+  const page = Math.max(Math.floor(options.page ?? 1), 1);
 
   const result = await callFrappe<{ linked?: boolean; payments?: Row[] }>(
     "shikkha_os.api.v1.payment_entry.list_mine",
@@ -527,7 +576,12 @@ export async function fetchMyPaymentEntries(
         ? live.filter((row) => statusText(row) === "draft" || Number(row.docstatus) === 0)
         : live;
 
-  const rows = chosen.slice(0, limit).map((row): AssistantPaymentEntry => {
+  // The whole (filtered) account is in hand — order it, then serve ONE page.
+  // The ERP lists payment entries newest-first, so the oldest ones sit at the
+  // END of the list; order:'oldest' brings them to the front.
+  const ordered = orderPayments(chosen, order);
+  const start = (page - 1) * limit;
+  const rows = ordered.slice(start, start + limit).map((row): AssistantPaymentEntry => {
     return {
       id: str(row.name),
       date: str(row.posting_date),
@@ -556,6 +610,12 @@ export async function fetchMyPaymentEntries(
     data: {
       rows,
       summary: { count: rows.length, paidCount: paidRows.length, paidTotal, currency },
+      total: ordered.length,
+      returned: rows.length,
+      page,
+      order,
+      hasMore: start + rows.length < ordered.length,
+      scanned: live.length,
     },
   };
 }

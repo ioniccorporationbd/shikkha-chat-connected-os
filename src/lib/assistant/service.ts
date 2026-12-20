@@ -21,7 +21,7 @@ import {
   createMyTicket,
   fetchMyCustomerProfile,
   fetchMyOverview,
-  fetchMyPayments,
+  fetchMyPaymentEntries,
   fetchMyProposals,
   fetchMyServiceBuild,
   fetchMyTickets,
@@ -321,6 +321,14 @@ export function assistantInstructions(): string {
     "  STATUS field is SUBMITTED: when the customer asks for 'paid' or 'submitted' entries, pass status:'paid'",
     "  so ONLY entries with Status = Submitted are returned; use status:'draft' for drafts and 'all' otherwise.",
     "  Quote the id, amount, status, mode and reference no exactly.",
+    "  ALL PAGES / OLDEST payment entries: the tool reads the customer's WHOLE payment history (list_mine returns",
+    "  every entry — there is no page ceiling); 'total' is the real account-wide count while the rows are one page",
+    "  (limit up to 100 per page). The ERP lists payment entries newest-first, so the OLDEST entries are NOT on",
+    "  page 1 — for 'oldest payment', 'first payment', 'when did I first pay' pass order:'oldest' (sorts the whole",
+    "  account oldest-first), or page:2, page:3 … while has_more is true. Answer HOW MANY / total paid from",
+    "  'total' and 'paid_total' (whole account), never by counting the returned rows. NEVER say a payment entry",
+    "  does not exist because it was not in the first page of results. These are always the signed-in user's own",
+    "  entries, never another customer's.",
     "- A customer's 'Tickets' are Help Desk tickets — the SAME rows the Help Desk board",
     "  (/clientDashboard/help-desk) and /helpdesk/tickets show, scoped to THIS customer only (never another",
     "  user's tickets). For ANY ticket question —",
@@ -442,14 +450,16 @@ export async function buildRecordsAnswer(
   // lists by last update), so ask the fetcher for order:'oldest' — it walks every
   // page of the customer's tickets instead of stopping at page 1.
   const asksOldest =
-    /\bold(?:est|er)?\b|\bearliest\b|\bfirst\s+(?:ticket|issue|complaint)\b/i.test(question) ||
+    /\bold(?:est|er)?\b|\bearliest\b|\bfirst\s+(?:ticket|issue|complaint|payment)\b/i.test(question) ||
     /পুরনো|পুরাতন|পুরোনো|পুরানো/.test(question);
   const [userProfile, customerProfile, overview, tickets, payments, proposals, serviceBuild] = await Promise.all([
     fetchMyUserProfile(sid),
     fetchMyCustomerProfile(sid),
     fetchMyOverview(sid),
     fetchMyTickets(sid, 5, "all", { order: asksOldest ? "oldest" : "recent" }),
-    fetchMyPayments(sid, 5),
+    // Payment entries: list_mine returns the WHOLE account — order decides which
+    // end of the history the summary shows (oldest = first payment ever made).
+    fetchMyPaymentEntries(sid, { limit: 5, status: "all", order: asksOldest ? "oldest" : "recent" }),
     fetchMyProposals(sid, 5),
     fetchMyServiceBuild(sid, 5),
   ]);
@@ -512,11 +522,14 @@ export async function buildRecordsAnswer(
       lines.push("", `টিকেট: এখনই তথ্য আনা যায়নি (${clipReason(tickets.message)})।`);
     }
     if (payments.ok) {
-      const submitted = payments.data.filter((row) => row.docstatus === 1);
-      const total = submitted.reduce((sum, row) => sum + row.amount, 0);
-      lines.push("", `পেমেন্ট (${payments.data.length}) — জমাকৃত মোট ${formatMoney(total, submitted[0]?.currency || "BDT")}`);
-      if (!payments.data.length) lines.push("- এখনো কোনো পেমেন্ট নেই।");
-      for (const row of payments.data) {
+      const payRows = payments.data.rows;
+      const s = payments.data.summary;
+      lines.push(
+        "",
+        `পেমেন্ট (মোট ${payments.data.total})${asksOldest ? " — সবচেয়ে পুরনো আগে" : ""} — জমাকৃত মোট ${formatMoney(s.paidTotal, s.currency)}`
+      );
+      if (!payRows.length) lines.push("- এখনো কোনো পেমেন্ট নেই।");
+      for (const row of payRows) {
         lines.push(
           `- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}${row.docstatus === 0 ? " (ড্রাফট)" : ""}`
         );
@@ -614,11 +627,14 @@ export async function buildRecordsAnswer(
     lines.push("", `Tickets: could not be loaded just now (${clipReason(tickets.message)}).`);
   }
   if (payments.ok) {
-    const submitted = payments.data.filter((row) => row.docstatus === 1);
-    const total = submitted.reduce((sum, row) => sum + row.amount, 0);
-    lines.push("", `Payments (${payments.data.length}) — submitted total ${formatMoney(total, submitted[0]?.currency || "BDT")}`);
-    if (!payments.data.length) lines.push("- No payments yet.");
-    for (const row of payments.data) {
+    const payRows = payments.data.rows;
+    const s = payments.data.summary;
+    lines.push(
+      "",
+      `Payments (total ${payments.data.total})${asksOldest ? " — oldest first" : ""} — submitted total ${formatMoney(s.paidTotal, s.currency)}`
+    );
+    if (!payRows.length) lines.push("- No payments yet.");
+    for (const row of payRows) {
       lines.push(
         `- ${row.id} — ${row.date} — ${formatMoney(row.amount, row.currency)} — ${row.status}${row.docstatus === 0 ? " (draft)" : ""}`
       );

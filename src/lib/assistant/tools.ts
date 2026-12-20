@@ -225,18 +225,23 @@ export function createAssistantTools(
 
     getMyPayments: tool({
       description:
-        "List this customer's own payment entries (id, date, amount, currency, status, mode of payment). Use it for questions about payments, how much was paid, and when.",
+        "List this customer's own payment entries (id, date, amount, currency, status, mode of payment). Use it for questions about payments, how much was paid, and when. Reads the customer's ENTIRE payment history (every page of /desk/accounts/payment-entry — never just the newest few). Pass order:'oldest' to see the OLDEST payments first (they are the LAST rows of the ERP list), limit up to 100.",
       inputSchema: z.object({
-        limit: z.number().int().min(1).max(30).optional().describe("How many payments to return (default 10)."),
+        limit: z.number().int().min(1).max(100).optional().describe("How many payments to return (default 10, max 100)."),
+        order: z
+          .enum(["recent", "oldest", "newest"])
+          .optional()
+          .describe("'recent'/'newest' = newest first (default); 'oldest' = oldest payment first."),
       }),
-      execute: async ({ limit }) => {
-        const result = await fetchMyPayments(sid, limit ?? 10);
+      execute: async ({ limit, order }) => {
+        const result = await fetchMyPayments(sid, limit ?? 10, { order });
         if (!result.ok) return { error: result.reason, message: result.message };
         const total = result.data
           .filter((row) => row.docstatus === 1)
           .reduce((sum, row) => sum + row.amount, 0);
         return {
           count: result.data.length,
+          order: order ?? "recent",
           submitted_total: formatMoney(total, result.data[0]?.currency || "BDT"),
           payments: result.data.map((row) => ({
             id: row.id,
@@ -252,20 +257,30 @@ export function createAssistantTools(
 
     getMyPaymentEntries: tool({
       description:
-        "List the signed-in customer's OWN Payment Entries — the ERP Payment Entry records behind the /desk/accounts/payment-entry page. Each entry has id, date, payment type, party name, amount, currency, status, mode of payment, reference no and company. Use it for ANY payment-entry question: 'my payment entries', 'my payments', 'how much did I pay', 'my submitted/paid payments'. IMPORTANT: a 'paid' payment entry means its STATUS field is SUBMITTED — pass status:'paid' to return only entries whose Status is Submitted; status:'draft' returns drafts; 'all' (default) returns both. These are always the signed-in user's own entries, never another customer's.",
+        "List the signed-in customer's OWN Payment Entries — the ERP Payment Entry records behind the /desk/accounts/payment-entry page. Each entry has id, date, payment type, party name, amount, currency, status, mode of payment, reference no and company. Use it for ANY payment-entry question: 'my payment entries', 'my payments', 'how much did I pay', 'my submitted/paid payments', 'oldest / first / newest payment'. IMPORTANT: a 'paid' payment entry means its STATUS field is SUBMITTED — pass status:'paid' to return only entries whose Status is Submitted; status:'draft' returns drafts; 'all' (default) returns both. PAGING — the tool reads the WHOLE payment history of the account (list_mine has no page wall; total = every matching entry): the ERP lists by posting date newest-first, so the OLDEST entries are NOT on page 1 — pass order:'oldest' (sorts the whole account oldest-first) or page:2, page:3 … while has_more is true. NEVER tell the customer a payment entry does not exist because it was not in the first page of results. These are always the signed-in user's own entries, never another customer's.",
       inputSchema: z.object({
         status: z
           .enum(["all", "paid", "draft"])
           .optional()
           .describe("Filter: 'paid' = only entries whose Status is Submitted, 'draft' = only Draft, 'all' = both (default)."),
-        limit: z.number().int().min(1).max(50).optional().describe("How many entries to return (default 20)."),
+        limit: z.number().int().min(1).max(100).optional().describe("How many entries per page (default 20, max 100)."),
+        order: z
+          .enum(["recent", "oldest", "newest"])
+          .optional()
+          .describe("'recent'/'newest' = newest first (default, ERP order); 'oldest' = whole account sorted oldest-first."),
+        page: z.number().int().min(1).max(1000).optional().describe("1-based page number when has_more was true (default 1)."),
       }),
-      execute: async ({ status, limit }) => {
-        const result = await fetchMyPaymentEntries(sid, { status, limit });
+      execute: async ({ status, limit, order, page }) => {
+        const result = await fetchMyPaymentEntries(sid, { status, limit, order, page });
         if (!result.ok) return { error: result.reason, message: result.message };
         const s = result.data.summary;
         return {
-          count: s.count,
+          count: result.data.returned,
+          total: result.data.total,
+          returned: result.data.returned,
+          page: result.data.page,
+          order: result.data.order,
+          has_more: result.data.hasMore,
           paid_count: s.paidCount,
           paid_total: formatMoney(s.paidTotal, s.currency),
           currency: s.currency,
