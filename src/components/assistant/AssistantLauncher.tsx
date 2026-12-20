@@ -405,17 +405,6 @@ export default function AssistantLauncher() {
     }
     return "";
   };
-  // The running voice conversation shown on the call screen (last 12 turns).
-  const liveTurns = messages
-    .map((message) => ({
-      role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-      text:
-        message.role === "user"
-          ? textOf(message)
-          : cleanAnswerText(textOf(message)),
-    }))
-    .filter((turn) => turn.text)
-    .slice(-12);
 
 
   // Track the last user message so "Auto" mic language follows the conversation.
@@ -759,7 +748,6 @@ export default function AssistantLauncher() {
               copy={copy}
               lastUser={liveLastText("user")}
               lastAssistant={liveLastText("assistant")}
-              turns={liveTurns}
               variant="launcher"
             />
           ) : (

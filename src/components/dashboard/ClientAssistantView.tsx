@@ -337,17 +337,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
     }
     return "";
   };
-  // The running voice conversation shown on the call screen (last 12 turns).
-  const liveTurns = messages
-    .map((message) => ({
-      role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-      text:
-        message.role === "user"
-          ? textOf(message)
-          : cleanAnswerText(textOf(message)),
-    }))
-    .filter((turn) => turn.text)
-    .slice(-12);
 
 
   // Track the last thing the user said/did so "Auto" mic language follows the
@@ -567,7 +556,6 @@ export default function ClientAssistantView({ onBack }: { onBack?: () => void })
             copy={copy}
             lastUser={liveLastText("user")}
             lastAssistant={liveLastText("assistant")}
-            turns={liveTurns}
             variant="dashboard"
           />
         ) : (

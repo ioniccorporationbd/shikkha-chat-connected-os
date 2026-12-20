@@ -359,33 +359,19 @@ function LiveWave({ reverse = false }: { reverse?: boolean }) {
  * status, the running transcript and mute / interrupt / end controls.
  * The composer stays visible underneath, so the user can keep typing.
  */
-export type LiveCallTurn = { role: "user" | "assistant"; text: string };
-
 export function LiveVoiceCallScreen({
   live,
   copy,
   lastUser,
   lastAssistant,
-  turns,
   variant = "dashboard",
 }: {
   live: LiveVoiceState;
   copy: ClientAssistantCopy;
   lastUser: string;
   lastAssistant: string;
-  /** Full running conversation of the live call (newest at the end). */
-  turns?: LiveCallTurn[];
   variant?: Variant;
 }) {
-  const turnsRef = useRef<HTMLDivElement | null>(null);
-  const turnCount = turns?.length ?? 0;
-  const lastTurn = turnCount === 0 ? "" : turns![turnCount - 1].text;
-  useEffect(() => {
-    // Keep the newest line of the running transcript in view while the call
-    // goes on — the assistant's answer grows as it streams in.
-    const el = turnsRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [turnCount, lastTurn, live.heard]);
   if (!live.active) return null;
   const muted = live.muted;
   const headline = muted
@@ -471,94 +457,42 @@ export function LiveVoiceCallScreen({
         {subline ? <p className="mt-1 text-[12px] text-white/70">{subline}</p> : null}
       </div>
 
-      {/* Running transcript — the whole voice conversation, newest line in view */}
+      {/* Running transcript */}
       <div className="mt-2.5 w-full max-w-[420px] shrink-0 rounded-2xl border border-white/15 bg-white/[0.08] p-3 backdrop-blur-sm">
-        {turns && turns.length > 0 ? (
-          <div
-            ref={turnsRef}
-            data-live-turns=""
-            className="max-h-[168px] space-y-2.5 overflow-y-auto pr-0.5"
-          >
-            {turns.map((turn, index) => (
-              <div key={index} className="flex items-start gap-2.5">
-                <span
-                  className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-                    turn.role === "user"
-                      ? "bg-[#0ea5e9]/25 text-[#7dd3fc]"
-                      : "bg-[#7c3aed]/30 text-[13px] text-[#c4b5fd]"
-                  }`}
-                >
-                  {turn.role === "user" ? <FiMic size={13} /> : "✦"}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p
-                    className={`text-[10px] font-semibold ${
-                      turn.role === "user" ? "text-[#7dd3fc]" : "text-[#c4b5fd]"
-                    }`}
-                  >
-                    {turn.role === "user" ? copy.liveCallYou : copy.liveCallAssistant}
-                  </p>
-                  <p className="mt-0.5 break-words text-[12px] leading-snug text-white/90">
-                    {turn.text}
-                  </p>
-                </div>
-              </div>
-            ))}
-            {live.heard ? (
-              <div className="flex items-start gap-2.5">
-                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0ea5e9]/25 text-[#7dd3fc]">
-                  <FiMic size={13} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-semibold text-[#7dd3fc]">{copy.liveCallYou}</p>
-                  <p className="mt-0.5 break-words text-[12px] leading-snug text-white/70">
-                    {live.heard}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {live.phase === "thinking" ? (
-              <p className="pl-9 text-[11px] text-white/60">{copy.liveCallSubThinking}</p>
-            ) : null}
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0ea5e9]/25 text-[#7dd3fc]">
+            <FiMic size={14} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-semibold text-[#7dd3fc]">{copy.liveCallYou}</p>
+            <p className="mt-0.5 line-clamp-2 break-words text-[12.5px] leading-snug text-white/90">
+              {live.heard || lastUser || "…"}
+            </p>
           </div>
-        ) : (
-          <>
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0ea5e9]/25 text-[#7dd3fc]">
-                <FiMic size={14} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10.5px] font-semibold text-[#7dd3fc]">{copy.liveCallYou}</p>
-                <p className="mt-0.5 line-clamp-2 break-words text-[12.5px] leading-snug text-white/90">
-                  {live.heard || lastUser || "…"}
-                </p>
-              </div>
-              <span className="mt-1 flex h-4 shrink-0 items-end gap-[2px]" aria-hidden>
-                {[4, 10, 7, 12].map((height, index) => (
-                  <span
-                    key={index}
-                    className="ai-live-bar w-[2px] rounded-full bg-[#7dd3fc]"
-                    style={{ height: `${height}px`, animationDelay: `${index * 0.15}s` }}
-                  />
-                ))}
-              </span>
-            </div>
-            <div className="my-2.5 h-px bg-white/10" />
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7c3aed]/30 text-[15px] text-[#c4b5fd]">
-                ✦
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10.5px] font-semibold text-[#c4b5fd]">{copy.liveCallAssistant}</p>
-                <p className="mt-0.5 line-clamp-3 break-words text-[12.5px] leading-snug text-white/90">
-                  {live.phase === "thinking" && !lastAssistant
-                    ? copy.liveCallSubThinking
-                    : lastAssistant || "…"}
-                </p>
-              </div>
-            </div>
-          </>
-        )}
+          <span className="mt-1 flex h-4 shrink-0 items-end gap-[2px]" aria-hidden>
+            {[4, 10, 7, 12].map((height, index) => (
+              <span
+                key={index}
+                className="ai-live-bar w-[2px] rounded-full bg-[#7dd3fc]"
+                style={{ height: `${height}px`, animationDelay: `${index * 0.15}s` }}
+              />
+            ))}
+          </span>
+        </div>
+        <div className="my-2.5 h-px bg-white/10" />
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7c3aed]/30 text-[15px] text-[#c4b5fd]">
+            ✦
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10.5px] font-semibold text-[#c4b5fd]">{copy.liveCallAssistant}</p>
+            <p className="mt-0.5 line-clamp-3 break-words text-[12.5px] leading-snug text-white/90">
+              {live.phase === "thinking" && !lastAssistant
+                ? copy.liveCallSubThinking
+                : lastAssistant || "…"}
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* Controls: mute · orb mic · end */}

@@ -26,7 +26,7 @@ import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTA
 import { cleanAnswerText } from "@/lib/assistant/format";
 import { useConversationRecorder } from "@/lib/assistant/live-record";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
-import { AnswerModePicker, LiveVoiceCallScreen, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
+import { AnswerModePicker, LiveVoiceBar, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
   loadAnswerMode,
   saveAnswerMode,
@@ -300,25 +300,6 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
-  // Live-call transcript: latest user/assistant text shown on the call screen.
-  const liveLastText = (role: "user" | "assistant") => {
-    for (let i = messages.length - 1; i >= 0; i -= 1) {
-      if (messages[i].role === role) return textOf(messages[i]);
-    }
-    return "";
-  };
-  // The running voice conversation shown on the call screen (last 12 turns).
-  const liveTurns = messages
-    .map((message) => ({
-      role: message.role === "user" ? ("user" as const) : ("assistant" as const),
-      text:
-        message.role === "user"
-          ? textOf(message)
-          : cleanAnswerText(textOf(message)),
-    }))
-    .filter((turn) => turn.text)
-    .slice(-12);
-
   // Record EVERY assistant conversation (typed, voice note or live voice) into
   // the `AI Conversation Log` doctype on the user's Frappe site — one log per
   // chat, new turns appended as the chat goes on; fire-and-forget via
@@ -543,16 +524,6 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
       ) : null}
 
       <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] p-3.5">
-        {liveVoice.active ? (
-          <LiveVoiceCallScreen
-            live={liveVoice}
-            copy={copy}
-            lastUser={liveLastText("user")}
-            lastAssistant={liveLastText("assistant")}
-            turns={liveTurns}
-            variant="dashboard"
-          />
-        ) : (
         <div
           ref={scrollRef}
           className="flex max-h-[54vh] min-h-[340px] flex-col gap-3.5 overflow-y-auto px-1 py-1.5"
@@ -607,7 +578,6 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             </div>
           ) : null}
         </div>
-        )}
 
         {error ? (
           <div className="mt-2 rounded-2xl border border-[color-mix(in_srgb,#ef4444_25%,transparent)] bg-[color-mix(in_srgb,#ef4444_8%,var(--color-white))] px-3 py-2 text-[11.5px] text-[#b91c1c]">
@@ -661,6 +631,12 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
         ) : !liveVoice.active && voiceNote.clip ? (
           <div className="mt-2">
             <VoiceNoteChip url={voiceNote.clip.url} durationMs={voiceNote.clip.durationMs} copy={copy} variant="dashboard" onRemove={voiceNote.clear} />
+          </div>
+        ) : null}
+
+        {liveVoice.active ? (
+          <div className="mt-2">
+            <LiveVoiceBar live={liveVoice} copy={copy} variant="dashboard" onStop={liveVoice.stop} />
           </div>
         ) : null}
 
@@ -722,7 +698,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             <MicButton
               state={micState}
               copy={copy}
-              disabled={(disabled || busy) && !liveVoice.active}
+              disabled={disabled || busy}
               onActivate={() => setShowVoiceOptions(true)}
             />
             {busy ? (
