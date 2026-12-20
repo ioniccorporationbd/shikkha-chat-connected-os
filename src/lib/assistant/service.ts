@@ -891,6 +891,17 @@ const CHOICE_NOISE = new Set([
   "টি", "নিতে", "চাই", "রাখুন", "দিন", "হিসেবে", "অনুযায়ী", "যেমন",
 ]);
 
+/** Bangla words a customer may say for an option name (asked priority/category). */
+const CHOICE_HINTS: Record<string, string[]> = {
+  low: ["কম", "নিচু", "নিম্ন", "লো", "লঘু"],
+  medium: ["মাঝারি", "মধ্যম", "মাঝামাঝি"],
+  high: ["উচ্চ", "বেশি", "হাই"],
+  urgent: ["জরুরি", "জরুরী", "আর্জেন্ট", "তাৎক্ষণিক"],
+  bug: ["বাগ", "ত্রুটি"],
+  question: ["প্রশ্ন", "জিজ্ঞাসা", "জিজ্ঞাস"],
+  "feature request": ["ফিচার", "ফিচার রিকোয়েস্ট", "নতুন ফিচার"],
+};
+
 /** A short spoken/typed answer → the exact option it names (or ""). */
 function choiceOf(text: string, options: string[]): string {
   if (!options.length) return "";
@@ -905,6 +916,14 @@ function choiceOf(text: string, options: string[]): string {
   const joined = words.join(" ");
   const exact = options.find((option) => option.toLowerCase() === joined);
   if (exact) return exact;
+  // Bangla word for an option ("কম" → Low) — only when that option exists.
+  for (const word of words) {
+    for (const [english, hints] of Object.entries(CHOICE_HINTS)) {
+      if (!hints.includes(word)) continue;
+      const hit = options.find((option) => option.toLowerCase() === english);
+      if (hit) return hit;
+    }
+  }
   // "very low" → last word names the option; only when it is unambiguous
   const last = words[words.length - 1];
   const lastHits = options.filter((option) => option.toLowerCase() === last);
@@ -913,19 +932,56 @@ function choiceOf(text: string, options: string[]): string {
 
 /** "ক্যাটাগরি Question" / "category: question" — the customer named the field. */
 const CHOICE_LABEL_RE: Record<"ticketType" | "priority" | "department", RegExp> = {
-  ticketType: /ক্যাটাগরি|ক্যাটাগরী|category|টাইপ/i,
-  priority: /প্রায়োরিটি|priority/i,
-  department: /বিভাগ|department/i,
+  ticketType: /ক্যাটাগরি|ক্যাটাগরী|category|টাইপ|ধরন|টিকেট\s*টাইপ/i,
+  priority: /প্রায়োরিটি|priority|গুরুত্ব|অগ্রাধিকার/i,
+  department: /বিভাগ|department|ডিপার্টমেন্ট|টিম|team/i,
 };
+
+const CHOICE_LABEL_SRC: Record<"ticketType" | "priority" | "department", string> = {
+  ticketType: "ক্যাটাগরি|ক্যাটাগরী|category|টিকেট\\s*টাইপ|টাইপ|ধরন|ticket\\s*type",
+  priority: "প্রায়োরিটি|priority|গুরুত্ব|অগ্রাধিকার",
+  department: "বিভাগ|ডিপার্টমেন্ট|department|টিম|team",
+};
+
+/**
+ * An option named inside a longer sentence — "priority is low and category is
+ * Question", "ক্যাটাগরি Question প্রায়োরিটি low", "low priority". Connector
+ * words (is / হবে / as …) are skipped; the option must sit right next to its
+ * field label and must not be glued to another word ("slow" ≠ "low").
+ */
+function inlineChoiceOf(
+  text: string,
+  options: string[],
+  labelSource: string
+): string {
+  const sorted = [...options].sort((a, b) => b.length - a.length);
+  const filler = "(?:\\s+[\\p{L}\\p{N}]{1,12}){0,3}\\s*[:=\\-–—]?\\s*";
+  for (const option of sorted) {
+    const escaped = option.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const after = new RegExp(
+      `(?:${labelSource})${filler}${escaped}(?![\\p{L}\\p{N}])`,
+      "iu"
+    );
+    if (after.test(text)) return option;
+    const before = new RegExp(
+      `(?<![\\p{L}\\p{N}])${escaped}(?:\\s+[\\p{L}\\p{N}]{1,12}){0,2}\\s+(?:${labelSource})`,
+      "iu"
+    );
+    if (before.test(text)) return option;
+  }
+  return "";
+}
 
 /** Which choice field the assistant's question was asking about (live copy). */
 function askedChoiceField(assistantText: string): "ticketType" | "priority" | "department" | null {
   const detected = detectTicketQuestion(assistantText);
   if (detected === "ticketType" || detected === "priority" || detected === "department") return detected;
   const hits: Array<"ticketType" | "priority" | "department"> = [];
-  if (/প্রায়োরিটি|priority/i.test(assistantText)) hits.push("priority");
-  if (/ক্যাটাগরি|ক্যাটাগরী|category/i.test(assistantText)) hits.push("ticketType");
-  if (/বিভাগ|department/i.test(assistantText) && !/department of/i.test(assistantText)) hits.push("department");
+  if (CHOICE_LABEL_RE.priority.test(assistantText)) hits.push("priority");
+  if (CHOICE_LABEL_RE.ticketType.test(assistantText)) hits.push("ticketType");
+  if (CHOICE_LABEL_RE.department.test(assistantText) && !/department of/i.test(assistantText)) {
+    hits.push("department");
+  }
   return hits.length === 1 ? hits[0] : null;
 }
 
@@ -963,16 +1019,23 @@ export function resolveSpokenTicketChoices(
     }
     // 2) bare answers ("Low", "Question") — only for the field the assistant's
     //    question was about; if the question is unreadable, only when unique.
-    const bareHits: Array<["ticketType" | "priority" | "department", string]> = [];
+    //    An option written right next to its field label ("priority is low",
+    //    "ক্যাটাগরি Question") is always accepted — the customer was explicit.
+    const bareHits: Array<["ticketType" | "priority" | "department", string, boolean]> = [];
     for (const [key, list] of fields) {
       if (out[key] || !list.length) continue;
+      const inline = inlineChoiceOf(text, list, CHOICE_LABEL_SRC[key]);
+      if (inline) {
+        bareHits.push([key, inline, true]);
+        continue;
+      }
       const value = choiceOf(text, list);
-      if (value) bareHits.push([key, value]);
+      if (value) bareHits.push([key, value, false]);
     }
-    for (const [key, value] of bareHits) {
+    for (const [key, value, inline] of bareHits) {
       if (out[key]) continue;
       const named = CHOICE_LABEL_RE[key].test(text);
-      if (asked === key || named || (!asked && bareHits.length === 1)) out[key] = value;
+      if (inline || asked === key || named || (!asked && bareHits.length === 1)) out[key] = value;
     }
   }
   return out;
