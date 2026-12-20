@@ -350,6 +350,43 @@ export default function CreateTicketForm({
         onAttachmentProgress: (done, total) => setUploadProgress({ done, total }),
       });
 
+      // The ERP keeps the routing values the customer picked (ticket_type,
+      // priority, department). If a server-side default ever overwrites them the
+      // customer must know instead of silently getting Bug / Medium: warn on the
+      // console and file one row in the ERP Error Log.
+      const wantedTypeKey = categories.find((item) => item.value === ticketType)?.key ?? null;
+      const wantedPriorityId = priorities.find((item) => item.name === priority)?.id ?? null;
+      const dropped: string[] = [];
+      if (wantedTypeKey && ticket.category !== wantedTypeKey) dropped.push("category");
+      if (wantedPriorityId && ticket.priority !== wantedPriorityId) dropped.push("priority");
+      if (teamValue && ticket.department && ticket.department !== teamValue) dropped.push("department");
+      if (dropped.length > 0) {
+        console.warn("[help-desk] ticket saved with different routing fields", {
+          ticketId: ticket.id,
+          dropped,
+          chosen: { ticketType, priority, department: teamValue },
+          saved: {
+            category: ticket.category,
+            priority: ticket.priority,
+            department: ticket.department ?? "",
+          },
+        });
+        reportClientError({
+          scope: "help-desk:create-routing",
+          message: `Ticket ${ticket.id} was saved with a default ${dropped.join(", ")} instead of the selected value.`,
+          detail: {
+            ticketId: ticket.id,
+            dropped,
+            chosen: { ticketType, priority, department: teamValue },
+            saved: {
+              category: ticket.category,
+              priority: ticket.priority,
+              department: ticket.department ?? "",
+            },
+          },
+        });
+      }
+
       setCreated(ticket);
       toast.success(copy.toastCreated.replace("{id}", ticket.id));
     } catch (error) {
