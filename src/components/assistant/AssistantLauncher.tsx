@@ -65,7 +65,7 @@ import {
   type MicLang,
   type SpeechInputState,
 } from "@/lib/assistant/voice";
-import { useLiveVoiceRecorder } from "@/lib/assistant/live-record";
+import { useConversationRecorder } from "@/lib/assistant/live-record";
 
 /** Client-scoped chat endpoint: session-`sid` customer tools. */
 const CLIENT_CHAT_API = "/api/assistant/chat";
@@ -379,19 +379,21 @@ export default function AssistantLauncher() {
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
-  // Record every finished live-voice conversation into Help Desk (HD Ticket)
-  // on the user's Frappe site — fire-and-forget via /api/assistant/conversation
-  // so a failed record never breaks the chat.
-  useLiveVoiceRecorder({
-    active: liveVoice.active,
+  // Record EVERY assistant conversation (typed, voice note or live voice) into
+  // the `AI Conversation Log` doctype on the user's Frappe site — one log per
+  // chat, new turns appended as the chat goes on; fire-and-forget via
+  // /api/assistant/conversation so a failed record never breaks the chat.
+  useConversationRecorder({
+    busy,
+    liveActive: liveVoice.active,
     language,
     messages,
     textOf,
     onError: (recordError) =>
       reportClientError({
-        scope: "assistant-launcher:record-live-voice",
+        scope: "assistant-launcher:record-conversation",
         message:
-          recordError instanceof Error ? recordError.message : "live voice conversation record failed",
+          recordError instanceof Error ? recordError.message : "assistant conversation record failed",
         detail: { language, path: pathname },
       }),
   });

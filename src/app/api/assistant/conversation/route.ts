@@ -6,14 +6,16 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Same-origin proxy that records a finished AI-assistant conversation (live
- * voice or typed) into the dedicated `AI Conversation Log` doctype — never an
- * HD Ticket, so nothing shows up on /helpdesk/tickets:
+ * Same-origin proxy that records an AI-assistant conversation (typed chat,
+ * voice note or live voice) into the dedicated `AI Conversation Log` doctype
+ * — never an HD Ticket, so nothing shows up on /helpdesk/tickets:
  *
  *   POST -> shikkha_os.api.v1.assistant_chat.record_conversation
  *
- * Ownership/person comes from the sid cookie — the browser never sends a user
- * identifier, and the ERP validates every turn before inserting.
+ * The first call inserts the log; later calls pass `conversation` (the doc
+ * name returned earlier) so the ERP appends only the new turns — one log per
+ * chat. Ownership/person comes from the sid cookie — the browser never sends
+ * a user identifier, and the ERP validates every turn before writing.
  */
 
 const RECORD_METHOD = "shikkha_os.api.v1.assistant_chat.record_conversation";
@@ -53,8 +55,11 @@ export async function POST(request: Request) {
     httpMethod: "POST",
     body: {
       turns,
+      // Append target from an earlier call — the ERP re-checks that the log
+      // belongs to the session user and inserts a fresh log otherwise.
+      conversation: typeof body.conversation === "string" ? body.conversation.slice(0, 64) : "",
       language: typeof body.language === "string" ? body.language : "bn",
-      source: typeof body.source === "string" ? body.source : "live-voice",
+      source: typeof body.source === "string" ? body.source : "chat",
       started_at: typeof body.startedAt === "string" ? body.startedAt : "",
       ended_at: typeof body.endedAt === "string" ? body.endedAt : "",
     },

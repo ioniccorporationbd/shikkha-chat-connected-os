@@ -24,6 +24,7 @@ import { reportClientError } from "@/lib/log/report-error";
 import { staffAssistantCopyFor as clientAssistantCopyFor, type StaffAssistantCopy as ClientAssistantCopy } from "@/lib/assistant/messages";
 import { attachmentPartsOf, buildClipPart, buildFileParts, formatBytes, MAX_ATTACHMENTS, MAX_FILE_BYTES, type FileUIPart } from "@/lib/assistant/attachments";
 import { cleanAnswerText } from "@/lib/assistant/format";
+import { useConversationRecorder } from "@/lib/assistant/live-record";
 import { useSpokenAnswers } from "@/lib/assistant/voice-stream";
 import { AnswerModePicker, LiveVoiceBar, MicButton, MicLangPicker, VoiceNoteChip, VoiceNoteRecordingBar, VoiceOptionsClose, VoiceReplyCard } from "@/components/assistant/VoiceControls";
 import {
@@ -299,7 +300,24 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
 
-  // Track the last user message so "Auto" mic language follows the conversation.
+  // Record EVERY assistant conversation (typed, voice note or live voice) into
+  // the `AI Conversation Log` doctype on the user's Frappe site — one log per
+  // chat, new turns appended as the chat goes on; fire-and-forget via
+  // /api/assistant/conversation so a failed record never breaks the chat.
+  useConversationRecorder({
+    busy,
+    liveActive: liveVoice.active,
+    language,
+    messages,
+    textOf,
+    onError: (recordError) =>
+      reportClientError({
+        scope: "staff-assistant:record-conversation",
+        message:
+          recordError instanceof Error ? recordError.message : "assistant conversation record failed",
+        detail: { language },
+      }),
+  });
   useEffect(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === "user") {

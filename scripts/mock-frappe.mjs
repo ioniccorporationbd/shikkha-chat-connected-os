@@ -8823,6 +8823,28 @@ const server = createServer(async (request, response) => {
       return;
     }
     const key = String(email).toLowerCase();
+    // Append mode: the client passes the `conversation` doc name it got back
+    // from the first POST — mirrors the ERP's owner-checked append (turns
+    // beyond the stored count are added to the SAME log, no duplicates).
+    const requested = String(data.conversation ?? "").trim();
+    if (requested) {
+      const existing = mockAssistantConversations.find((row) => row.name === requested && row.user === key);
+      if (existing) {
+        const stored = existing.turn_count;
+        const fresh = turns.slice(stored);
+        if (!fresh.length) {
+          ok(response, { recorded: true, appended: 0, conversation: { name: existing.name, turns: stored } });
+          return;
+        }
+        existing.turns.push(...fresh);
+        if (String(data.source ?? "").trim().toLowerCase().includes("voice")) existing.source = "Live Voice";
+        existing.turn_count = existing.turns.length;
+        existing.endedAt = String(data.ended_at ?? "");
+        console.log(`[mock-frappe] AI CONVERSATION LOG ${existing.name} +${fresh.length} turns (now ${existing.turn_count}) for ${email}`);
+        ok(response, { recorded: true, appended: fresh.length, conversation: { name: existing.name, turns: existing.turn_count } });
+        return;
+      }
+    }
     const linked = linkedCustomers[key];
     const customerRow = linked ? customerDocs.find((row) => row.name === linked.name) : null;
     const profile = account.profile || {};
@@ -8851,7 +8873,7 @@ const server = createServer(async (request, response) => {
       recordedAt: new Date().toISOString(),
     });
     console.log(`[mock-frappe] AI CONVERSATION LOG ${logName} (${turns.length} turns) for ${email}`);
-    ok(response, { recorded: true, conversation: { name: logName, turns: turns.length } });
+    ok(response, { recorded: true, appended: turns.length, conversation: { name: logName, turns: turns.length } });
     return;
   }
 
