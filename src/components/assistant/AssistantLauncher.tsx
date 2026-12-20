@@ -36,7 +36,7 @@ import { usePathname } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { FiArrowUp, FiFile, FiImage, FiPlus, FiRefreshCw, FiSquare, FiX } from "react-icons/fi";
-import { MdGraphicEq, MdKeyboard } from "react-icons/md";
+import { MdGraphicEq } from "react-icons/md";
 
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { CLIENT_DASHBOARD_PATH, STAFF_DASHBOARD_PATH, dashboardPathFor } from "@/lib/auth/session";
@@ -1004,29 +1004,18 @@ export default function AssistantLauncher() {
                 data-no-translate
                 className="ai-composer-textarea max-h-24 min-h-[34px] flex-1 resize-none border-0 bg-transparent px-0.5 py-1.5 text-[13.5px] text-[#111b21] outline-none placeholder:text-[#8696a0] disabled:opacity-60"
               />
-              {liveVoice.active ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    liveVoice.stop();
-                    requestAnimationFrame(() => inputRef.current?.focus());
-                  }}
-                  title={copy.liveCallKeyboard}
-                  aria-label={copy.liveCallKeyboard}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#54656f] transition hover:bg-[#f0f2f5] hover:text-[#075E54]"
-                >
-                  <MdKeyboard size={19} />
-                </button>
-              ) : (
-                <MicButton
-                  state={micState}
-                  copy={copy}
-                  disabled={(disabled || busy) && !liveVoice.active}
-                  variant="launcher"
-                  labels={{ idle: copy.voiceNoteHint, active: copy.voiceNoteRecording }}
-                  onActivate={activateVoiceInput}
-                />
-              )}
+              {/*
+                The voice (mic) icon stays put while the live voice call is
+                running — no keyboard icon swap after starting live voice.
+              */}
+              <MicButton
+                state={micState}
+                copy={copy}
+                disabled={(disabled || busy) && !liveVoice.active}
+                variant="launcher"
+                labels={{ idle: copy.voiceNoteHint, active: copy.voiceNoteRecording }}
+                onActivate={activateVoiceInput}
+              />
               {busy ? (
                 <button
                   type="button"
