@@ -8891,7 +8891,7 @@ const server = createServer(async (request, response) => {
     }
     const hdAction = method.slice("shikkha_os.api.v1.help_desk.".length).split("?")[0];
     // A Desk agent reads every ticket; a customer only sees their own.
-    const hdCanRead = (item) => Boolean(account.kind === "staff" || item.support || item.ownerKey === String(email).toLowerCase());
+    const hdCanRead = (item) => Boolean(account.kind === "staff" || item.ownerKey === String(email).toLowerCase());
 
     if (hdAction === "options") {
       ok(response, {
@@ -9189,15 +9189,22 @@ const server = createServer(async (request, response) => {
 
     if (hdAction === "list_tickets") {
       // A support agent sees the whole queue, exactly like the ERP scopes it;
-      // a customer only ever sees the tickets they raised themselves.
+      // a customer only ever sees the tickets they raised themselves. A
+      // support-created row (`row.support`) whose ownerKey is ANOTHER user must
+      // NOT leak into a customer's list — mirrors frappe.get_list isolation.
       const viewerIsStaff = DEMO_USERS[String(email ?? "").toLowerCase()]?.kind === "staff";
       const rows = hdTicketList
-        .filter((row) => viewerIsStaff || row.ownerKey === ownerKey || row.support)
+        .filter((row) => viewerIsStaff || row.ownerKey === ownerKey)
         .map((row) => row.ticket)
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      const counts = { all: rows.length, open: 0, in_progress: 0, waiting_for_user: 0, resolved: 0, closed: 0 };
+      for (const ticket of rows) {
+        const key = String(ticket.status || "").toLowerCase();
+        if (key in counts) counts[key] += 1;
+      }
       ok(response, {
         tickets: rows,
-        counts: { all: rows.length, open: rows.filter((t) => t.status === "open").length, resolved: 0 },
+        counts,
         total: rows.length,
         page: 1,
         page_size: 500,

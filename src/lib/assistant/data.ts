@@ -5,7 +5,9 @@
  *
  * Every function takes the caller's own `sid` and calls the SAME whitelisted
  * methods the dashboard pages already use — `list_mine` for payments and
- * proposals, `list_conversations`/`get_conversation` for help-desk tickets.
+ * proposals, and `help_desk.list_tickets`/`get_ticket` for help-desk tickets —
+ * the SAME rows the Help Desk board (/clientDashboard/help-desk) and
+ * /helpdesk/tickets show, scoped server-side to the signed-in customer.
  * Frappe scopes each method to the session user, so the assistant can only ever
  * read the caller's own records; nothing here accepts a customer identity from
  * the browser.
@@ -145,81 +147,101 @@ function failureMessage(message: string): string {
   return message || "The ERP did not answer this request.";
 }
 
+/** Statuses that mean the ticket is finished — same rule as /clientDashboard/help-desk. */
+const SOLVED_STATUS_RE = /resolved|closed/i;
+
+/**
+ * One ticket row from `help_desk.list_tickets` — the shape the Help Desk board
+ * (/clientDashboard/help-desk → /api/help-desk/tickets) renders.
+ */
+function ticketFromBoardRow(row: Row, messageCount = 0): AssistantTicket {
+  const status = str(row.status).toLowerCase();
+  const statusLabel = str(row.statusLabel) || status;
+  const created = str(row.createdAt);
+  const updated = str(row.updatedAt);
+  return {
+    ticket: str(row.id) || str(row.name),
+    subject: clip(str(row.subject), 120),
+    status,
+    statusLabel,
+    priority: str(row.priority),
+    type: str(row.category) || str(row.ticketType) || str(row.type),
+    agent: str(row.assignedAgent),
+    created,
+    updated,
+    lastMessage: "",
+    lastMessageAt: updated || created,
+    lastSender: "",
+    lastRole: "",
+    unread: 0,
+    messageCount,
+    open: !SOLVED_STATUS_RE.test(`${status} ${statusLabel}`.trim()),
+  };
+}
+
+/** One message row of a ticket's conversation (detail payload). */
+function threadMessage(row: Row, max = 400): AssistantTicketMessage {
+  const author = str(row.author).toLowerCase();
+  return {
+    author: author === "support" ? "support" : author === "system" ? "system" : "customer",
+    at: str(row.createdAt) || str(row.at),
+    text: clip(str(row.body) || str(row.text), max),
+  };
+}
+
 export async function fetchMyTickets(
   sid: string,
   limit = 12,
   status: TicketStatusFilter = "all"
 ): Promise<AssistantDataResult<AssistantTicketsPage>> {
-  // The ERP reads GET query params here (`require_method("GET")`), exactly like
-  // the help-desk page's own proxy — a POST is rejected with "Method not allowed".
-  // `total` is the account-wide count (independent of page_size), so "how many
-  // tickets do I have" is answered from it, never from the length of one page.
-  // "solved" (Status = Resolved OR Closed) is filtered client-side below from the
-  // non-open set, so it works whether the backend's status values are title- or
-  // lower-case; the other filters narrow server-side.
-  const filtered = status !== "all";
-  const pageSize = filtered ? Math.min(Math.max(limit * 4, 50), 200) : Math.min(Math.max(limit, 1), 25);
-  const statusesParam =
-    status === "open" ? "&statuses=open" : status === "closed" || status === "solved" ? "&statuses=not_open" : "";
-  const result = await callFrappe<{ conversations?: Row[]; total?: number }>(
-    `shikkha_os.api.v1.help_desk_messages.list_conversations?page=1&page_size=${pageSize}${statusesParam}`,
+  // Read from the SAME endpoint the Help Desk board uses (/clientDashboard/help-desk
+  // → /api/help-desk/tickets → help_desk.list_tickets). The desk message index
+  // (list_conversations) hides every ticket with no staff reply yet, so it
+  // under-counted a customer's tickets (e.g. 37 instead of the real 54 shown on
+  // the board and /helpdesk/tickets). list_tickets is row-scoped server-side by
+  // the helpdesk app (frappe.get_list) — a customer only ever gets their own
+  // tickets — and its `counts` cover the WHOLE scoped set (all/open/in_progress/
+  // waiting_for_user/resolved/closed), so "how many tickets do I have" is
+  // answered from counts, never from the length of one page.
+  const result = await callFrappe<{ tickets?: Row[]; counts?: Row }>(
+    "shikkha_os.api.v1.help_desk.list_tickets?page=1&page_size=500",
     { sid }
   );
 
   if (!result.ok) {
     if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.code === "not_permitted") {
+      return { ok: false, reason: "not_permitted", message: failureMessage(result.message) };
+    }
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
 
-  const conversations = Array.isArray(result.data?.conversations) ? result.data.conversations : [];
-  const serverTotal =
-    typeof result.data?.total === "number" && Number.isFinite(result.data.total)
-      ? result.data.total
-      : conversations.length;
-  const tickets = conversations.map((row): AssistantTicket => {
-    const role = str(row.lastSenderRole);
-    return {
-      ticket: str(row.ticketId) || str(row.name),
-      subject: clip(str(row.subject), 120),
-      status: str(row.status),
-      statusLabel: str(row.statusLabel) || str(row.currentStatus) || str(row.status),
-      priority: str(row.priority),
-      type: str(row.category) || str(row.ticketType),
-      agent: str(row.assignedAgent) || str(row.agent),
-      created: str(row.submittedAt) || str(row.createdAt),
-      updated: str(row.updatedAt) || str(row.lastMessageAt),
-      lastMessage: clip(str(row.lastMessage), 180),
-      lastMessageAt: str(row.lastMessageAt) || str(row.submittedAt),
-      lastSender: str(row.lastSender),
-      lastRole: role === "support" ? "support" : role === "customer" ? "customer" : "",
-      unread: num(row.unread),
-      messageCount: num(row.messageCount),
-      open:
-        typeof row.statusCategory === "string"
-          ? str(row.statusCategory).toLowerCase() === "open"
-          : !/closed|resolved/i.test(str(row.status)),
-    };
-  });
+  const rows = Array.isArray(result.data?.tickets) ? result.data.tickets : [];
+  const all = rows.map((row) => ticketFromBoardRow(row));
 
-  // Status field = Resolved OR Closed (the /helpdesk/tickets "solved" rows).
-  const isSolved = (t: AssistantTicket): boolean =>
-    /resolved|closed/i.test(`${t.statusLabel} ${t.status}`) ||
-    (!t.open && !/replied|paused|on hold/i.test(`${t.statusLabel} ${t.status}`));
+  // Account-wide counts from the ERP; fall back to the rows when a backend
+  // build answers without them.
+  const counts = (result.data?.counts ?? {}) as Row;
+  const hasCounts = Object.keys(counts).length > 0;
+  const openRows = all.filter((t) => t.open);
+  const solvedRows = all.filter((t) => !t.open);
+  const totalAll = hasCounts ? Math.max(num(counts.all), all.length) : all.length;
+  const totalOpen = hasCounts
+    ? num(counts.open) + num(counts.in_progress) + num(counts.waiting_for_user)
+    : openRows.length;
+  const totalSolved = hasCounts ? num(counts.resolved) + num(counts.closed) : solvedRows.length;
 
-  if (status === "solved") {
-    const solved = tickets.filter(isSolved);
-    return {
-      ok: true,
-      data: { tickets: solved.slice(0, limit), total: solved.length, returned: Math.min(solved.length, limit), status },
-    };
-  }
+  // 'open' = still open (open + in_progress + waiting_for_user); 'solved' and
+  // 'closed' = Status Resolved or Closed — the same split the board shows.
+  const wanted = status === "open" ? openRows : status === "all" ? all : solvedRows;
+  const total = status === "open" ? totalOpen : status === "all" ? totalAll : totalSolved;
 
   return {
     ok: true,
     data: {
-      tickets: tickets.slice(0, limit),
-      total: serverTotal,
-      returned: Math.min(tickets.length, limit),
+      tickets: wanted.slice(0, limit),
+      total,
+      returned: Math.min(wanted.length, limit),
       status,
     },
   };
@@ -232,62 +254,34 @@ export async function fetchTicketThread(
   const name = ticketId.trim().slice(0, 120);
   if (!name) return { ok: false, reason: "upstream", message: "A ticket id is required." };
 
-  const result = await callFrappe<{ conversation?: Row; messages?: Row[] }>(
-    `shikkha_os.api.v1.help_desk_messages.get_conversation?name=${encodeURIComponent(name)}&limit=20`,
+  const result = await callFrappe<{ ticket?: Row }>(
+    `shikkha_os.api.v1.help_desk.get_ticket?name=${encodeURIComponent(name)}`,
     { sid }
   );
 
   if (!result.ok) {
     if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.code === "not_permitted") {
+      return { ok: false, reason: "not_permitted", message: "That ticket belongs to another account." };
+    }
     if (result.status === 404) return { ok: false, reason: "not_linked", message: "No ticket with that id." };
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
 
-  const payload = (result.data ?? {}) as Row;
-  // The ERP answers `{ticket, messages, ...}`; tolerate `{conversation, ...}` too.
-  const conversation = (payload.ticket ?? payload.conversation ?? payload) as Row;
-  const rows = Array.isArray(payload.messages) ? payload.messages : [];
-
-  const ticket: AssistantTicket | null =
-    str(conversation.ticketId) || str(conversation.id) || str(conversation.name)
-      ? {
-          ticket: str(conversation.ticketId) || str(conversation.id) || str(conversation.name),
-          subject: clip(str(conversation.subject), 120),
-          status: str(conversation.status),
-          statusLabel:
-            str(conversation.statusLabel) || str(conversation.currentStatus) || str(conversation.status),
-          priority: str(conversation.priority),
-          type: str(conversation.category) || str(conversation.ticketType),
-          agent: str(conversation.assignedAgent) || str(conversation.agent),
-          created: str(conversation.submittedAt) || str(conversation.createdAt),
-          updated: str(conversation.updatedAt),
-          lastMessage: "",
-          lastMessageAt: "",
-          lastSender: "",
-          lastRole: "",
-          unread: 0,
-          messageCount: rows.length,
-          open: !/closed|resolved/i.test(str(conversation.status) || str(conversation.statusLabel)),
-        }
-      : null;
-
-  const messages = rows.slice(-20).map((row): AssistantTicketMessage => {
-    return {
-      author:
-        str(row.author) === "support" ? "support" : str(row.authorRole) === "support" ? "support" : "customer",
-      at: str(row.createdAt) || str(row.at),
-      text: clip(str(row.body) || str(row.text), 400),
-    };
-  });
+  const row = (result.data?.ticket ?? {}) as Row;
+  const rows = Array.isArray(row.messages) ? row.messages : [];
+  const ticket = str(row.id) || str(row.name) ? ticketFromBoardRow(row, rows.length) : null;
+  const messages = rows.slice(-20).map((item) => threadMessage(item, 400));
 
   return { ok: true, data: { ticket, messages } };
 }
 
 /**
- * One ticket's full detail — the HD Ticket view behind /helpdesk/tickets:
- * subject, type, priority, status, description, department, assigned agent,
- * contact, created/updated/resolved dates, and its conversation messages.
- * Scoped server-side to the signed-in customer (another customer's ticket 404s).
+ * One ticket's full detail — the HD Ticket view behind /helpdesk/tickets and
+ * the board's ticket page: subject, type, priority, status, description,
+ * department, assigned agent, contact, created/updated/resolved dates, and its
+ * conversation messages. Scoped server-side to the signed-in customer (another
+ * customer's ticket is refused with not_permitted).
  */
 export async function fetchMyTicketDetail(
   sid: string,
@@ -296,33 +290,28 @@ export async function fetchMyTicketDetail(
   const name = ticketId.trim().slice(0, 120);
   if (!name) return { ok: false, reason: "upstream", message: "A ticket id is required." };
 
-  const result = await callFrappe<{ ticket?: Row; conversation?: Row; messages?: Row[]; currentStatus?: string }>(
-    `shikkha_os.api.v1.help_desk_messages.get_conversation?name=${encodeURIComponent(name)}&limit=40`,
+  const result = await callFrappe<{ ticket?: Row }>(
+    `shikkha_os.api.v1.help_desk.get_ticket?name=${encodeURIComponent(name)}`,
     { sid }
   );
 
   if (!result.ok) {
     if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
+    if (result.status === 403 || result.code === "not_permitted") {
+      return { ok: false, reason: "not_permitted", message: "That ticket belongs to another account." };
+    }
     if (result.status === 404) return { ok: false, reason: "not_found", message: "No ticket with that id." };
     return { ok: false, reason: "upstream", message: failureMessage(result.message) };
   }
 
-  const payload = (result.data ?? {}) as Row;
-  const conv = (payload.ticket ?? payload.conversation ?? payload) as Row;
-  const id = str(conv.ticketId) || str(conv.id) || str(conv.name);
+  const conv = (result.data?.ticket ?? {}) as Row;
+  const id = str(conv.id) || str(conv.name);
   if (!id) return { ok: false, reason: "not_found", message: "No ticket with that id." };
 
-  const rows = Array.isArray(payload.messages) ? payload.messages : [];
-  const messages = rows.slice(-30).map((row): AssistantTicketMessage => {
-    return {
-      author:
-        str(row.author) === "support" ? "support" : str(row.authorRole) === "support" ? "support" : "customer",
-      at: str(row.createdAt) || str(row.at),
-      text: clip(str(row.body) || str(row.text), 600),
-    };
-  });
-
+  const rows = Array.isArray(conv.messages) ? conv.messages : [];
+  const messages = rows.slice(-30).map((item) => threadMessage(item, 600));
   const contact = (conv.contact ?? {}) as Row;
+
   return {
     ok: true,
     data: {
@@ -331,13 +320,13 @@ export async function fetchMyTicketDetail(
       type: str(conv.category) || str(conv.ticketType) || str(conv.type),
       priority: str(conv.priority),
       status: str(conv.status),
-      statusLabel: str(payload.currentStatus) || str(conv.statusLabel) || str(conv.currentStatus) || str(conv.status),
+      statusLabel: str(conv.statusLabel) || str(conv.status),
       description: clip(str(conv.description), 800),
       department: str(conv.department),
       agent: str(conv.assignedAgent) || str(conv.agent),
-      contactName: str(contact.name) || str(conv.raisedByName),
-      contactEmail: str(contact.email) || str(conv.raisedBy),
-      createdAt: str(conv.createdAt) || str(conv.submittedAt),
+      contactName: str(contact.name),
+      contactEmail: str(contact.email),
+      createdAt: str(conv.createdAt),
       updatedAt: str(conv.updatedAt),
       resolvedAt: str(conv.resolvedAt),
       messageCount: messages.length,
