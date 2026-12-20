@@ -30,8 +30,10 @@ import {
   fetchTicketFormOptions,
   formatMoney,
   reportAssistantFailure,
+  uploadAssistantAttachment,
   type AssistantDataResult,
 } from "@/lib/assistant/data";
+import type { AssistantFileBlob } from "@/lib/assistant/attachments";
 
 function googleKey(): string {
   return (
@@ -367,9 +369,12 @@ export function assistantInstructions(): string {
     "     j) অতিরিক্ত (ঐচ্ছিক) / Additional (optional) — ask it as its OWN yes/no question: 'অতিরিক্ত তথ্য দিতে চান?' / 'Would you",
     "        like to add any additional info?'. If the customer says no, move on. If the customer says yes, ask",
     "        TWO more questions, one per message: first 'যে পেজে সমস্যা হয়েছে' (the page where the problem",
-    "        happened), then 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment — they may say none). Pass all of it",
-    "        (page + screenshot/attachment + any extra info) as additionalInfo to createMyTicket.",
-    "        Never make it required and never ask it twice.",
+    "        happened — a page name or link), then 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment). These are",
+    "        REAL ticket fields: pass the page as relatedRoute to createMyTicket, and for the screenshot tell",
+    "        the customer they can attach the file RIGHT HERE in this chat with the paperclip (📎) button —",
+    "        attachments sent in this chat are uploaded and attached to the ticket automatically; never tell",
+    "        them to open the Help Desk form for it. If they only describe it or say none, pass that text as",
+    "        additionalInfo. Never make it required and never ask it twice.",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
     "  4. STRICT ONE-QUESTION-AT-A-TIME: after a question, do NOT ask the next question until the customer has",
     "     answered the one you just asked. One question in the message, then wait. The customer answers BY VOICE",
@@ -647,6 +652,8 @@ export async function buildRecordsAnswer(
 export interface AssistantMockTurn {
   role: string;
   text: string;
+  /** File names the user attached on this turn (data-URL parts stripped). */
+  files?: string[];
 }
 
 const TICKET_INTENT_EN =
@@ -876,6 +883,8 @@ type TicketQuestionState = {
   extraChoice: "" | "yes" | "no";
   extraPage: string;
   extraShot: string;
+  /** File names the user attached in this conversation (screenshot answer). */
+  shotFiles: string[];
   awaiting: TicketQuestionKey | null;
   invalid: TicketQuestionKey | null;
   questionAsked: boolean;
@@ -948,11 +957,13 @@ function ticketQuestionText(key: TicketQuestionKey, bangla: boolean, ctx: Ticket
         ? "অতিরিক্ত (ঐচ্ছিক) — অতিরিক্ত তথ্য দিতে চান? (হ্যাঁ / না)"
         : "Additional (optional) — would you like to add any additional info? (yes / no)";
     case "extraPage":
-      return bangla ? "যে পেজে সমস্যা হয়েছে সেটি বলুন।" : "Which page did the problem happen on?";
+      return bangla
+        ? "যে পেজে সমস্যা হয়েছে সেটি বলুন (পেজের নাম বা লিংক)।"
+        : "Which page did the problem happen on? (page name or link)";
     case "extraShot":
       return bangla
-        ? 'স্ক্রিনশট / সংযুক্তি আছে কি? থাকলে নাম বা বিবরণ বলুন, না থাকলে "নেই" বলুন।'
-        : 'Do you have a screenshot / attachment? Describe it, or say "none".';
+        ? 'স্ক্রিনশট / সংযুক্তি আছে কি? থাকলে এই চ্যাটেই ফাইলটি যুক্ত করুন (📎 আইকন) — অথবা নাম/বিবরণ লিখুন; না থাকলে "নেই" বলুন।'
+        : 'Do you have a screenshot / attachment? Attach the file right here in this chat (paperclip icon) or describe it — or say "none".';
   }
 }
 
@@ -1064,7 +1075,7 @@ function nextTicketQuestion(state: TicketQuestionState, ctx: TicketQuestionConte
   if (!state.answered.has("extraAsk")) return "extraAsk";
   if (state.extraChoice === "yes") {
     if (!state.answered.has("extraPage")) return "extraPage";
-    if (!state.answered.has("extraShot")) return "extraShot";
+    if (!state.answered.has("extraShot") && !state.shotFiles.length) return "extraShot";
   }
   return null;
 }
@@ -1079,19 +1090,29 @@ function nextTicketQuestion(state: TicketQuestionState, ctx: TicketQuestionConte
 export async function buildTicketMockAnswer(
   sid: string,
   turns: AssistantMockTurn[],
-  options: { note?: string } = {}
+  options: { note?: string; files?: AssistantFileBlob[] } = {}
 ): Promise<string | null> {
   const cleaned = turns.filter((turn) => turn.role === "user" || turn.role === "assistant");
   let lastUserIndex = -1;
   for (let index = cleaned.length - 1; index >= 0; index -= 1) {
-    if (cleaned[index].role === "user" && cleaned[index].text.trim()) {
+    const turn = cleaned[index];
+    if (turn.role === "user" && (turn.text.trim() || (turn.files ?? []).length)) {
       lastUserIndex = index;
       break;
     }
   }
   if (lastUserIndex < 0) return null;
   const lastUser = cleaned[lastUserIndex].text.trim();
-  let bangla = /[\u0980-\u09FF]/.test(lastUser);
+  let banglaSource = lastUser;
+  if (!banglaSource) {
+    for (let index = lastUserIndex - 1; index >= 0; index -= 1) {
+      if (cleaned[index].role === "user" && cleaned[index].text.trim()) {
+        banglaSource = cleaned[index].text;
+        break;
+      }
+    }
+  }
+  let bangla = /[\u0980-\u09FF]/.test(banglaSource);
   const noteLine = options.note ? `\n\n${options.note}` : "";
 
   const intent = isTicketCreationIntent(lastUser);
@@ -1169,6 +1190,7 @@ export async function buildTicketMockAnswer(
     extraChoice: "",
     extraPage: "",
     extraShot: "",
+    shotFiles: [],
     awaiting: null,
     invalid: null,
     questionAsked: askedBefore,
@@ -1184,6 +1206,10 @@ export async function buildTicketMockAnswer(
         if (asked) state.questionAsked = true;
         continue;
       }
+      const turnFiles = (turn.files ?? []).filter(Boolean);
+      for (const name of turnFiles) {
+        if (!state.shotFiles.includes(name)) state.shotFiles.push(name);
+      }
       const labeled = index === lastUserIndex ? parsed : parseTicketFields(turn.text);
       if (labeled.found >= 1) {
         for (const [key, value] of Object.entries(labeled.fields)) {
@@ -1192,8 +1218,13 @@ export async function buildTicketMockAnswer(
         state.answerText = turn.text;
       } else if (state.awaiting) {
         const awaiting = state.awaiting;
-        applyTicketAnswer(state, awaiting, turn.text, questionCtx);
-        if (state.invalid !== awaiting) state.answerText = turn.text;
+        if (awaiting === "extraShot" && turnFiles.length && !turn.text.trim()) {
+          // The customer answered the screenshot question by attaching a file.
+          state.answered.add("extraShot");
+        } else {
+          applyTicketAnswer(state, awaiting, turn.text, questionCtx);
+          if (state.invalid !== awaiting) state.answerText = turn.text;
+        }
       }
       state.awaiting = null;
     }
@@ -1226,11 +1257,13 @@ export async function buildTicketMockAnswer(
 
   const extraRaw = (answerFields.extra || "").trim();
   const extra = NONE_LIKE_RE.test(extraRaw) ? "" : extraRaw;
+  // `যে পেজে সমস্যা হয়েছে` is the ticket's route field; an attached screenshot
+  // becomes a real attachment on the ticket. Only text the customer typed
+  // (and no file was attached for) stays folded into the description.
+  const relatedRoute = state.extraPage.trim();
+  const hasShotFiles = state.shotFiles.length > 0;
   const extraParts: string[] = [];
-  if (state.extraPage) {
-    extraParts.push(`${bangla ? "যে পেজে সমস্যা হয়েছে" : "Page where the problem happened"}: ${state.extraPage}`);
-  }
-  if (state.extraShot) {
+  if (state.extraShot && !hasShotFiles) {
     extraParts.push(`${bangla ? "স্ক্রিনশট / সংযুক্তি" : "Screenshot / attachment"}: ${state.extraShot}`);
   }
   if (extra) extraParts.push(extra);
@@ -1315,6 +1348,23 @@ export async function buildTicketMockAnswer(
     );
   }
 
+  // Upload the screenshot(s) the customer attached in this chat through the
+  // same `help_desk.upload_attachment` the New Ticket form uses — they land on
+  // the ticket's conversation, no need to visit the Help Desk form.
+  const shotBlobs = (options.files ?? []).slice(0, 5);
+  const uploaded: Array<{ name: string; url: string }> = [];
+  const uploadedNames: string[] = [];
+  const failedFiles: string[] = [];
+  for (const blob of shotBlobs) {
+    const upload = await uploadAssistantAttachment(sid, blob);
+    if (upload.ok) {
+      uploaded.push({ name: upload.data.name, url: upload.data.url });
+      uploadedNames.push(blob.fileName);
+    } else {
+      failedFiles.push(blob.fileName);
+    }
+  }
+
   const result = await createMyTicket(sid, {
     subject,
     ticketType: category,
@@ -1325,6 +1375,8 @@ export async function buildTicketMockAnswer(
     contactName,
     contactEmail,
     contactMobile,
+    relatedRoute: relatedRoute || undefined,
+    attachments: uploaded,
   });
   if (!result.ok) {
     return bangla
@@ -1332,6 +1384,19 @@ export async function buildTicketMockAnswer(
       : `Sorry, the ticket could not be created — reason: ${clipReason(result.message)}`;
   }
   const ticket = result.data;
+  const attachedLine = uploadedNames.length
+    ? [bangla ? `- সংযুক্তি: ${uploadedNames.join(", ")}` : `- Attachments: ${uploadedNames.join(", ")}`]
+    : [];
+  const failedLine = failedFiles.length
+    ? [
+        bangla
+          ? `- সংযুক্তি যুক্ত করা যায়নি: ${failedFiles.join(", ")} (আবার যুক্ত করে দেখুন)`
+          : `- Attachments could not be added: ${failedFiles.join(", ")} (please try attaching again)`,
+      ]
+    : [];
+  const routeLine = relatedRoute
+    ? [bangla ? `- যে পেজে সমস্যা হয়েছে: ${relatedRoute}` : `- Page where the problem happened: ${relatedRoute}`]
+    : [];
   const lines = bangla
     ? [
         ticket.duplicate ? "একই বিষয়ে আগেই একটি টিকেট আছে, নতুন টিকেট তৈরি হয়নি।" : "নতুন টিকেট তৈরি হয়েছে।",
@@ -1345,6 +1410,9 @@ export async function buildTicketMockAnswer(
         ...(eligibility.data.customerName || eligibility.data.customer
           ? [`- কাস্টমার: ${eligibility.data.customerName || ""}${eligibility.data.customer ? ` (${eligibility.data.customer})` : ""}`]
           : []),
+        ...routeLine,
+        ...attachedLine,
+        ...failedLine,
         "",
         `টিকেটটি হেল্প ডেস্ক তালিকায় (https://dash.shikkhachat.com/helpdesk/tickets) আপনার কাস্টমার অ্যাকাউন্টের সাথে যুক্ত অবস্থায় দেখা যাবে।`,
       ]
@@ -1360,6 +1428,9 @@ export async function buildTicketMockAnswer(
         ...(eligibility.data.customerName || eligibility.data.customer
           ? [`- Customer: ${eligibility.data.customerName || ""}${eligibility.data.customer ? ` (${eligibility.data.customer})` : ""}`]
           : []),
+        ...routeLine,
+        ...attachedLine,
+        ...failedLine,
         "",
         `The ticket appears in the Help Desk list (https://dash.shikkhachat.com/helpdesk/tickets) linked to your customer account.`,
       ];

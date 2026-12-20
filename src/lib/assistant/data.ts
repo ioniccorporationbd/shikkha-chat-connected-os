@@ -1355,6 +1355,68 @@ export async function fetchTicketEligibility(
   return { ok: true, data: { ...base, eligible: true } };
 }
 
+export interface AssistantUploadedFile {
+  name: string;
+  url: string;
+}
+
+const ASSISTANT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+const ASSISTANT_UPLOAD_ALLOWED_EXT = new Set([
+  "png", "jpg", "jpeg", "webp", "gif", "pdf", "txt", "log", "csv",
+  "doc", "docx", "xls", "xlsx",
+  "webm", "mp3", "m4a", "wav", "ogg", "oga", "aac", "mp4",
+]);
+
+/**
+ * Upload one file the customer attached in the assistant chat through the same
+ * `help_desk.upload_attachment` the New Ticket form's paperclip uses — so the
+ * screenshot lands on the ticket's conversation without visiting the form.
+ * Server-side only: the session (`sid`) is the caller's own.
+ */
+export async function uploadAssistantAttachment(
+  sid: string,
+  file: { fileName: string; dataUrl: string }
+): Promise<AssistantDataResult<AssistantUploadedFile>> {
+  const dataUrl = str(file.dataUrl);
+  const comma = dataUrl.indexOf(",");
+  if (!dataUrl.toLowerCase().startsWith("data:") || comma < 0) {
+    return { ok: false, reason: "validation", message: "The file could not be read. Please attach it again." };
+  }
+  const fileName = str(file.fileName) || "attachment";
+  const ext = fileName.includes(".") ? fileName.split(".").pop()!.toLowerCase() : "";
+  if (!ASSISTANT_UPLOAD_ALLOWED_EXT.has(ext)) {
+    return { ok: false, reason: "validation", message: `"${fileName}" is not an allowed file type.` };
+  }
+  const content = dataUrl.slice(comma + 1).replace(/\s+/g, "");
+  const bytes = Math.floor((content.length * 3) / 4);
+  if (!content || bytes > ASSISTANT_UPLOAD_MAX_BYTES) {
+    return { ok: false, reason: "validation", message: `"${fileName}" is too large (max 5 MB).` };
+  }
+
+  const result = await callFrappe<Row>("shikkha_os.api.v1.help_desk.upload_attachment", {
+    sid,
+    httpMethod: "POST",
+    body: { file_name: fileName, content, language: "en" },
+    timeoutMs: 30_000,
+  });
+  if (!result.ok) {
+    const message = failureMessage(result.message);
+    void reportAssistantFailure(sid, "assistant:upload-attachment", message, {
+      code: result.code,
+      status: result.status,
+      fileName,
+    });
+    return { ok: false, reason: result.status === 401 ? "not_signed_in" : "upstream", message };
+  }
+  const row = (result.data ?? {}) as Row;
+  const name = str(row.name);
+  const url = str(row.url);
+  if (!name || !url) {
+    return { ok: false, reason: "upstream", message: `"${fileName}" could not be uploaded.` };
+  }
+  return { ok: true, data: { name, url } };
+}
+
 export interface AssistantCreateTicketInput {
   subject: string;
   ticketType: string;
@@ -1365,6 +1427,10 @@ export interface AssistantCreateTicketInput {
   contactName?: string;
   contactEmail?: string;
   contactMobile?: string;
+  /** The New Ticket form's "যে পেজে সমস্যা হয়েছে" field — the ticket's route. */
+  relatedRoute?: string;
+  /** Files already uploaded via `uploadAssistantAttachment` (screenshot / attachment). */
+  attachments?: Array<{ name: string; url: string }>;
 }
 
 export interface AssistantCreatedTicket {
@@ -1377,6 +1443,8 @@ export interface AssistantCreatedTicket {
   department: string;
   created: string;
   duplicate: boolean;
+  attachments?: string[];
+  attachmentsFailed?: string[];
   url: string;
 }
 
@@ -1431,13 +1499,14 @@ export async function createMyTicket(
     priority,
     description,
     department,
-    relatedRoute: "/clientDashboard/help-desk",
+    relatedRoute: str(input.relatedRoute).slice(0, 255) || "/clientDashboard/help-desk",
     contact: {
       name: contactName,
       email: contactEmail,
       mobile: contactMobile,
       preferredContact,
     },
+    ...(input.attachments?.length ? { attachments: input.attachments.slice(0, 5) } : {}),
     language: "en",
   };
 
@@ -1483,6 +1552,12 @@ export async function createMyTicket(
     department: str(ticketRow.department) || department,
     created: str(ticketRow.created) || str(ticketRow.createdAt) || "",
     duplicate: Boolean(payload.duplicate),
+    attachments: Array.isArray(ticketRow.attachments)
+      ? (ticketRow.attachments as Row[]).map((row) => str(row?.name) || str(row?.file_name)).filter(Boolean)
+      : [],
+    attachmentsFailed: Array.isArray(payload.attachments_failed)
+      ? (payload.attachments_failed as unknown[]).map((item) => str(item)).filter(Boolean)
+      : [],
     url: id ? `https://dash.shikkhachat.com/helpdesk/tickets/${encodeURIComponent(id)}` : "https://dash.shikkhachat.com/helpdesk/tickets",
   };
   return { ok: true, data: created };

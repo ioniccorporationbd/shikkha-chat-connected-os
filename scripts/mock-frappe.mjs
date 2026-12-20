@@ -7104,6 +7104,12 @@ const server = createServer(async (request, response) => {
           department: row.ticket.department,
           contact: row.ticket.contact,
           relatedRoute: row.ticket.relatedRoute,
+          attachments: (row.ticket.attachments || []).map((file) => ({
+            name: file.name,
+            size: file.size,
+            mime: file.mime,
+            url: file.url,
+          })),
           description: row.ticket.description,
         })),
       })

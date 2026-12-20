@@ -59,6 +59,39 @@ export function attachmentPartsOf(message: UIMessage): FileUIPart[] {
   return (message.parts ?? []).filter((part): part is FileUIPart => part.type === "file");
 }
 
+/**
+ * Server-safe: one user-attached file ready to be uploaded to the ERP
+ * (`help_desk.upload_attachment` takes the base64 content of the data URL).
+ * Only real `data:` URLs qualify — audio clips travel as object URLs and are
+ * stripped before this point anyway.
+ */
+export interface AssistantFileBlob {
+  fileName: string;
+  mediaType: string;
+  dataUrl: string;
+}
+
+/** Server-safe: every real file the user attached in this conversation, in
+ *  order, capped at MAX_ATTACHMENTS. Used by the ticket flow to attach the
+ *  customer's screenshot right inside the assistant. */
+export function userFileBlobs(messages: UIMessage[]): AssistantFileBlob[] {
+  const out: AssistantFileBlob[] = [];
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    for (const part of attachmentPartsOf(message)) {
+      const url = String(part.url || "").trim();
+      if (!url.toLowerCase().startsWith("data:")) continue;
+      if (isAudioPart(part)) continue;
+      out.push({
+        fileName: part.filename || "attachment",
+        mediaType: part.mediaType || "application/octet-stream",
+        dataUrl: url,
+      });
+    }
+  }
+  return out.slice(0, MAX_ATTACHMENTS);
+}
+
 function describeFile(file: FileUIPart): string {
   const name = file.filename || "file";
   const type = file.mediaType || "file";

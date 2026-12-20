@@ -39,7 +39,7 @@ import {
   type AssistantMockTurn,
 } from "@/lib/assistant/service";
 import { createAssistantTools } from "@/lib/assistant/tools";
-import { attachmentPartsOf, collapseAttachmentsForModel, stripAudioParts } from "@/lib/assistant/attachments";
+import { attachmentPartsOf, collapseAttachmentsForModel, stripAudioParts, userFileBlobs } from "@/lib/assistant/attachments";
 import {
   ATTACHMENT_DIRECTIVE,
   analyzeAttachmentParts,
@@ -81,6 +81,10 @@ function transcriptOf(messages: UIMessage[]): AssistantMockTurn[] {
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("\n")
       .trim(),
+    files:
+      message.role === "user"
+        ? attachmentPartsOf(message).map((part) => part.filename || "attachment")
+        : undefined,
   }));
 }
 
@@ -136,6 +140,9 @@ export async function POST(request: Request) {
   // Strip raw file parts (data URLs) before either the model or the mock sees
   // them; a compact text note naming the attachments is folded in instead.
   const collapsed = collapseAttachmentsForModel(messages);
+  // Real file bytes (screenshots the customer attached in the chat) — uploaded
+  // and attached to the ticket when the assistant creates one.
+  const ticketFiles = userFileBlobs(messages);
 
   // Analyse any attached photos/files on the server (image OCR + dimensions, or
   // text-file reading) so the assistant can answer about the attachment itself.
@@ -151,13 +158,18 @@ export async function POST(request: Request) {
   // caller's own records (or the attachment analysis) through the same data layer.
   if (assistantMockMode()) {
     // Ticket creation gets a deterministic flow (gate -> questions -> create)
-    // so the AI_MOCK run exercises the real write path end-to-end.
-    const ticketAnswer = attachedFiles.length
-      ? null
-      : await buildTicketMockAnswer(sid, transcriptOf(collapsed.messages));
-    const answer = attachedFiles.length
-      ? buildAttachmentAnswer(insights, lastUserText(collapsed.messages))
-      : ticketAnswer ?? (await mockAssistantAnswer(sid, lastUserText(collapsed.messages)));
+    // so the AI_MOCK run exercises the real write path end-to-end. It runs even
+    // when the customer attached the screenshot, because the file IS the answer
+    // to the 'স্ক্রিনশট / সংযুক্তি' question and becomes a real ticket attachment.
+    const ticketAnswer = await buildTicketMockAnswer(sid, transcriptOf(messages), {
+      note: collapsed.note,
+      files: ticketFiles,
+    });
+    const answer =
+      ticketAnswer ??
+      (attachedFiles.length
+        ? buildAttachmentAnswer(insights, lastUserText(collapsed.messages))
+        : await mockAssistantAnswer(sid, lastUserText(collapsed.messages)));
     const stream = createUIMessageStream({
       execute: async ({ writer }) => {
         const id = `mock-${Date.now()}`;
@@ -225,7 +237,7 @@ export async function POST(request: Request) {
               model: candidate.model,
               instructions: assistantInstructions() + (insights.length ? "\n\n" + ATTACHMENT_DIRECTIVE : ""),
               messages: history,
-              tools: createAssistantTools(sid),
+              tools: createAssistantTools(sid, { files: ticketFiles }),
               stopWhen: isStepCount(6),
               maxOutputTokens: visionOpts?.maxOutputTokens ?? 900,
               ...(visionOpts?.providerOptions ? { providerOptions: visionOpts.providerOptions } : {}),

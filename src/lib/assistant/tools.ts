@@ -39,9 +39,11 @@ import {
   fetchMyTicketDetail,
   formatMoney,
   reportAssistantFailure,
+  uploadAssistantAttachment,
 } from "@/lib/assistant/data";
+import type { AssistantFileBlob } from "@/lib/assistant/attachments";
 
-export function createAssistantTools(sid: string) {
+export function createAssistantTools(sid: string, context: { files?: AssistantFileBlob[] } = {}) {
   return {
     getMyOverview: tool({
       description:
@@ -514,7 +516,7 @@ export function createAssistantTools(sid: string) {
               additional: "Additional (optional)",
             },
           },
-          note: "Ask the New Ticket form (/clientDashboard/help-desk/new) questions ONE AT A TIME — one single question per message, then wait for the answer. Use the form's own field labels from `labels` for the customer's language: name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department, description (15-8000 chars), then Additional (optional) as its own yes/no question. If the customer says yes to Additional (optional), ask two more questions one at a time — 'যে পেজে সমস্যা হয়েছে' (page where the problem happened) and 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment, 'none' allowed) — and pass page + screenshot/attachment + any extra text together as additionalInfo. Offer ONLY the categories, priorities and departments listed here, verbatim.",
+          note: "Ask the New Ticket form (/clientDashboard/help-desk/new) questions ONE AT A TIME — one single question per message, then wait for the answer. Use the form's own field labels from `labels` for the customer's language: name, email, mobile, preferred contact (mobile|email|both), subject (4-140 chars), category, priority, department, description (15-8000 chars), then Additional (optional) as its own yes/no question. If the customer says yes to Additional (optional), ask two more questions one at a time — 'যে পেজে সমস্যা হয়েছে' (page where the problem happened) and 'স্ক্রিনশট / সংযুক্তি' (screenshot / attachment, 'none' allowed). The page is a REAL ticket field: pass it as relatedRoute. For the screenshot, tell the customer they can attach the file right here in this chat (paperclip button) — files attached in this chat are uploaded and attached to the ticket automatically; never send them to the Help Desk form for it. Pass any other extra text as additionalInfo. Offer ONLY the categories, priorities and departments listed here, verbatim.",
         };
       },
     }),
@@ -535,7 +537,11 @@ export function createAssistantTools(sid: string) {
         additionalInfo: z
           .string()
           .optional()
-          .describe("Optional extra info from the form's 'Additional (optional)' section (team, link or extra text). Omit when the customer has nothing to add or says none."),
+          .describe("Optional extra text from the form's 'Additional (optional)' section (anything the customer wants to add in their own words). Omit when they have nothing to add or say none."),
+        relatedRoute: z
+          .string()
+          .optional()
+          .describe("The form's 'যে পেজে সমস্যা হয়েছে' / 'Which page did the problem happen on' answer (a page name or link, max 255 chars) — stored as the ticket's related route/page. Omit when the customer says none or did not answer it."),
       }),
       execute: async (input) => {
         const eligibility = await fetchTicketEligibility(sid);
@@ -573,12 +579,31 @@ export function createAssistantTools(sid: string) {
         }
         if (problems.length) return { created: false, error: "validation", message: problems.join("; ") };
 
-        // The form's "Additional (optional)" section: fold any extra text into the
-        // description (the chat has no file upload; files can be attached later).
+        // The form's "Additional (optional)" section: any extra text stays folded
+        // into the description (the page becomes the ticket's route field and
+        // files attached in this chat are uploaded as real ticket attachments).
         const extra = (input.additionalInfo || "").trim();
         const extraIsNone = /^(?:নেই|নাই|কিছু\s*নেই|না|none|no|n\/a|nil|-|—)$/i.test(extra);
         const extraLabel = /[\u0980-\u09FF]/.test(extra) ? "অতিরিক্ত" : "Additional";
         const description = extra && !extraIsNone ? `${input.description}\n\n${extraLabel}: ${extra}` : input.description;
+        const relatedRoute = (input.relatedRoute || "").trim().slice(0, 255);
+
+        // Upload the screenshot(s) the customer attached in this chat through
+        // the same `help_desk.upload_attachment` the New Ticket form's paperclip
+        // uses — so they land on the ticket's conversation with no form visit.
+        const uploaded: Array<{ name: string; url: string }> = [];
+        const attachedFiles: string[] = [];
+        const failedFiles: string[] = [];
+        for (const blob of (context.files ?? []).slice(0, 5)) {
+          const upload = await uploadAssistantAttachment(sid, blob);
+          if (upload.ok) {
+            uploaded.push({ name: upload.data.name, url: upload.data.url });
+            attachedFiles.push(blob.fileName);
+          } else {
+            failedFiles.push(blob.fileName);
+          }
+        }
+
         const result = await createMyTicket(sid, {
           subject: input.subject,
           ticketType: input.ticketType,
@@ -589,6 +614,8 @@ export function createAssistantTools(sid: string) {
           contactName: input.contactName,
           contactEmail: input.contactEmail,
           contactMobile: input.contactMobile,
+          relatedRoute: relatedRoute || undefined,
+          attachments: uploaded,
         });
         if (!result.ok) return { created: false, error: result.reason, message: result.message };
         const t = result.data;
@@ -603,11 +630,16 @@ export function createAssistantTools(sid: string) {
             department: t.department,
             created: t.created || undefined,
             duplicate: t.duplicate || undefined,
+            related_route: relatedRoute || undefined,
+            attachments: attachedFiles.length ? attachedFiles : undefined,
+            attachments_failed: failedFiles.length ? failedFiles : undefined,
             url: t.url,
           },
           message: t.duplicate
             ? "An identical open ticket already exists — tell the customer about that existing ticket id; do not create another."
-            : "Ticket created and linked to the customer account. Quote the ticket id and status to the customer.",
+            : failedFiles.length
+              ? `Ticket created and linked to the customer account, but these attachments could not be uploaded: ${failedFiles.join(", ")}. Tell the customer to attach them again in the chat.`
+              : "Ticket created and linked to the customer account. Quote the ticket id and status to the customer.",
         };
       },
     }),
