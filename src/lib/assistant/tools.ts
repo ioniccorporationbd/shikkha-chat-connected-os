@@ -42,8 +42,13 @@ import {
   uploadAssistantAttachment,
 } from "@/lib/assistant/data";
 import type { AssistantFileBlob } from "@/lib/assistant/attachments";
+import type { AssistantMockTurn } from "@/lib/assistant/service";
+import { resolveSpokenTicketChoices } from "@/lib/assistant/service";
 
-export function createAssistantTools(sid: string, context: { files?: AssistantFileBlob[] } = {}) {
+export function createAssistantTools(
+  sid: string,
+  context: { files?: AssistantFileBlob[]; turns?: AssistantMockTurn[] } = {}
+) {
   return {
     getMyOverview: tool({
       description:
@@ -523,7 +528,7 @@ export function createAssistantTools(sid: string, context: { files?: AssistantFi
 
     createMyTicket: tool({
       description:
-        "Create a real Help Desk ticket (HD Ticket) on the ERP for the signed-in customer (a Website User / Customer role account), linked to their customer account (the ERP creates/links the Contact + HD Customer when one does not exist yet; the ticket appears in the Help Desk ticket list). Call ONLY after getTicketFormOptions returned can_create_ticket: true, the customer answered the New Ticket form questions, and every value is confirmed. Never invent categories, priorities or departments.",
+        "Create a real Help Desk ticket (HD Ticket) on the ERP for the signed-in customer (a Website User / Customer role account), linked to their customer account (the ERP creates/links the Contact + HD Customer when one does not exist yet; the ticket appears in the Help Desk ticket list). Call ONLY after getTicketFormOptions returned can_create_ticket: true, the customer answered the New Ticket form questions, and every value is confirmed. Never invent categories, priorities or departments — pass exactly the category, priority and department the customer themselves chose (the conversation is re-read server-side and the customer's own answers win over your picks).",
       inputSchema: z.object({
         subject: z.string().describe("Ticket subject in the customer's own words, 4-140 characters."),
         ticketType: z.string().describe("Category — exactly one of the categories returned by getTicketFormOptions."),
@@ -568,13 +573,25 @@ export function createAssistantTools(sid: string, context: { files?: AssistantFi
           return { created: false, error: options.reason, message: options.message };
         }
         const problems: string[] = [];
-        if (options.data.types.length && !options.data.types.includes(input.ticketType)) {
+        // The customer's OWN answers (category / priority / department) are
+        // authoritative: re-read them from the transcript and override whatever
+        // the model put in the tool call (it tends to drift to defaults — e.g.
+        // customer said Priority: Low → Medium, ক্যাটাগরি Question → Bug).
+        const spoken = resolveSpokenTicketChoices(context.turns ?? [], {
+          types: options.data.types,
+          priorities: options.data.priorities,
+          teams: options.data.teams,
+        });
+        const chosenType = spoken.ticketType || input.ticketType;
+        const chosenPriority = spoken.priority || input.priority;
+        const chosenDepartment = spoken.department || input.department;
+        if (options.data.types.length && !options.data.types.includes(chosenType)) {
           problems.push(`ticketType must be one of: ${options.data.types.join(", ")}`);
         }
-        if (options.data.priorities.length && !options.data.priorities.includes(input.priority)) {
+        if (options.data.priorities.length && !options.data.priorities.includes(chosenPriority)) {
           problems.push(`priority must be one of: ${options.data.priorities.join(", ")}`);
         }
-        if (options.data.teams.length && !options.data.teams.includes(input.department)) {
+        if (options.data.teams.length && !options.data.teams.includes(chosenDepartment)) {
           problems.push(`department must be one of: ${options.data.teams.join(", ")}`);
         }
         if (problems.length) return { created: false, error: "validation", message: problems.join("; ") };
@@ -606,9 +623,9 @@ export function createAssistantTools(sid: string, context: { files?: AssistantFi
 
         const result = await createMyTicket(sid, {
           subject: input.subject,
-          ticketType: input.ticketType,
-          priority: input.priority,
-          department: input.department,
+          ticketType: chosenType,
+          priority: chosenPriority,
+          department: chosenDepartment,
           description,
           preferredContact: input.preferredContact,
           contactName: input.contactName,

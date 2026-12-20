@@ -237,7 +237,7 @@ export async function POST(request: Request) {
               model: candidate.model,
               instructions: assistantInstructions() + (insights.length ? "\n\n" + ATTACHMENT_DIRECTIVE : ""),
               messages: history,
-              tools: createAssistantTools(sid, { files: ticketFiles }),
+              tools: createAssistantTools(sid, { files: ticketFiles, turns: transcriptOf(collapsed.messages) }),
               stopWhen: isStepCount(6),
               maxOutputTokens: visionOpts?.maxOutputTokens ?? 900,
               ...(visionOpts?.providerOptions ? { providerOptions: visionOpts.providerOptions } : {}),

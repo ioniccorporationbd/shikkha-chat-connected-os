@@ -376,6 +376,10 @@ export function assistantInstructions(): string {
     "        them to open the Help Desk form for it. If they only describe it or say none, pass that text as",
     "        additionalInfo. Never make it required and never ask it twice.",
     "     Never invent categories, priorities or departments — only offer the values from the tool.",
+    "     CRITICAL: pass to createMyTicket EXACTLY the category, priority and department the customer chose —",
+    "     the customer's own words win over your judgement. If they said 'priority low' pass the Low priority",
+    "     from the list; if they said 'ক্যাটাগরি Question' pass Question — NEVER substitute a 'sensible' default",
+    "     such as Medium or Bug, and never round a choice to something else.",
     "  4. STRICT ONE-QUESTION-AT-A-TIME: after a question, do NOT ask the next question until the customer has",
     "     answered the one you just asked. One question in the message, then wait. The customer answers BY VOICE",
     "     (their speech is transcribed to text), so the whole flow is voice-controlled: NEVER ask them to type,",
@@ -866,6 +870,112 @@ function detectTicketQuestion(text: string): TicketQuestionKey | null {
     if (markers.some((marker) => text.includes(marker))) return key;
   }
   return null;
+}
+
+// ---------- Deterministic ticket choices for the LIVE model path ------------
+// The live model fills the createMyTicket tool arguments itself and can drift
+// from what the customer actually answered (customer says Priority: Low → the
+// ticket comes out Medium; ক্যাটাগরি Question → Bug). The customer's own answer
+// is authoritative: the tool re-derives category / priority / department from
+// the transcript and overrides the model's pick before writing to the ERP.
+
+const CHOICE_NOISE = new Set([
+  // English filler / label words
+  "my", "the", "is", "it", "its", "it's", "should", "be", "will", "set", "make", "to", "a", "an",
+  "please", "and", "for", "of", "in", "this", "ticket", "category", "type", "priority", "level",
+  "department", "team", "kind", "want", "keep", "use", "take", "choose", "select", "i", "would",
+  "like", "as", "with", "very", "so",
+  // Bangla filler / label words
+  "আমার", "আমি", "এটা", "এটি", "এটার", "এটির", "এই", "হলো", "হল", "হবে", "কর", "করুন", "করে",
+  "দয়া", "প্রায়োরিটি", "ক্যাটাগরি", "ক্যাটাগরী", "টাইপ", "বিভাগ", "এবং", "একটা", "একটি", "টা",
+  "টি", "নিতে", "চাই", "রাখুন", "দিন", "হিসেবে", "অনুযায়ী", "যেমন",
+]);
+
+/** A short spoken/typed answer → the exact option it names (or ""). */
+function choiceOf(text: string, options: string[]): string {
+  if (!options.length) return "";
+  const cleaned = text
+    .trim()
+    .replace(/^[\s"'“”‘’\-•*\d.)]+/, "")
+    .replace(/[\s.!।,?:：]+$/g, "")
+    .toLowerCase();
+  if (!cleaned || cleaned.length > 60) return "";
+  const words = cleaned.split(/\s+/).filter((word) => word && !CHOICE_NOISE.has(word));
+  if (!words.length || words.length > 3) return "";
+  const joined = words.join(" ");
+  const exact = options.find((option) => option.toLowerCase() === joined);
+  if (exact) return exact;
+  // "very low" → last word names the option; only when it is unambiguous
+  const last = words[words.length - 1];
+  const lastHits = options.filter((option) => option.toLowerCase() === last);
+  return lastHits.length === 1 ? lastHits[0] : "";
+}
+
+/** "ক্যাটাগরি Question" / "category: question" — the customer named the field. */
+const CHOICE_LABEL_RE: Record<"ticketType" | "priority" | "department", RegExp> = {
+  ticketType: /ক্যাটাগরি|ক্যাটাগরী|category|টাইপ/i,
+  priority: /প্রায়োরিটি|priority/i,
+  department: /বিভাগ|department/i,
+};
+
+/** Which choice field the assistant's question was asking about (live copy). */
+function askedChoiceField(assistantText: string): "ticketType" | "priority" | "department" | null {
+  const detected = detectTicketQuestion(assistantText);
+  if (detected === "ticketType" || detected === "priority" || detected === "department") return detected;
+  const hits: Array<"ticketType" | "priority" | "department"> = [];
+  if (/প্রায়োরিটি|priority/i.test(assistantText)) hits.push("priority");
+  if (/ক্যাটাগরি|ক্যাটাগরী|category/i.test(assistantText)) hits.push("ticketType");
+  if (/বিভাগ|department/i.test(assistantText) && !/department of/i.test(assistantText)) hits.push("department");
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * The customer's last explicit answers for category / priority / department,
+ * re-derived from the transcript (user turns only). Used to override the live
+ * model's createMyTicket picks so the ticket carries exactly what the customer
+ * chose. Blank fields are left to the model (they are validated separately).
+ */
+export function resolveSpokenTicketChoices(
+  turns: AssistantMockTurn[],
+  options: { types: string[]; priorities: string[]; teams: string[] }
+): { ticketType?: string; priority?: string; department?: string } {
+  const out: { ticketType?: string; priority?: string; department?: string } = {};
+  const fields: Array<["ticketType" | "priority" | "department", string[]]> = [
+    ["ticketType", options.types],
+    ["priority", options.priorities],
+    ["department", options.teams],
+  ];
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    const turn = turns[index];
+    if (turn.role !== "user") continue;
+    const text = (turn.text || "").trim();
+    if (!text) continue;
+    const labeled = parseTicketFields(text).fields;
+    const asked =
+      index > 0 && turns[index - 1].role === "assistant" ? askedChoiceField(turns[index - 1].text) : null;
+    // 1) "Priority: Low" style explicit labels are always taken verbatim.
+    for (const [key, list] of fields) {
+      if (out[key] || !list.length) continue;
+      const explicit =
+        key === "ticketType" ? labeled.ticketType : key === "priority" ? labeled.priority : labeled.department;
+      const value = explicit ? matchOption(explicit, list) : "";
+      if (value) out[key] = value;
+    }
+    // 2) bare answers ("Low", "Question") — only for the field the assistant's
+    //    question was about; if the question is unreadable, only when unique.
+    const bareHits: Array<["ticketType" | "priority" | "department", string]> = [];
+    for (const [key, list] of fields) {
+      if (out[key] || !list.length) continue;
+      const value = choiceOf(text, list);
+      if (value) bareHits.push([key, value]);
+    }
+    for (const [key, value] of bareHits) {
+      if (out[key]) continue;
+      const named = CHOICE_LABEL_RE[key].test(text);
+      if (asked === key || named || (!asked && bareHits.length === 1)) out[key] = value;
+    }
+  }
+  return out;
 }
 
 type TicketQuestionContext = {
