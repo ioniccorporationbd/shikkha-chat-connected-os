@@ -334,6 +334,12 @@ export function assistantInstructions(): string {
     "  For ONE ticket's full DETAIL — subject, type, priority, status, description, department, agent, dates",
     "  and every message — call getMyTicketDetail with the id exactly as getMyTickets returned it. These are",
     "  the customer's OWN tickets; another customer's ticket is refused. Quote ticket ids, statuses and dates exactly.",
+    "  OLDEST / NEWEST tickets: the ERP lists tickets by last update, so the oldest ones are NOT on page 1 — pass",
+    "  order:'oldest' (or order:'newest') to getMyTickets; it reads EVERY page of the account and sorts by created",
+    "  date. To read further pages of the normal list, call getMyTickets again with page:2, page:3 … while the",
+    "  response says hasMore:true (limit up to 100 per page). When the customer asks about a ticket past the first",
+    "  page ('oldest tickets', 'the ticket I opened first', 'all my tickets'), keep paging until you find it or",
+    "  hasMore is false — NEVER say a ticket does not exist because it was not in the first page of results.",
     "- For ANY question the customer asks about THEMSELVES — their own name, email, phone/mobile, account",
     "  status, language or time zone — call getMyUserProfile (the signed-in user's own User record). For",
     "  their own customer details (customer id, customer group, territory, customer type, contact",
@@ -432,11 +438,17 @@ export async function buildRecordsAnswer(
   options: { note?: string } = {}
 ): Promise<string> {
   const bangla = /[\u0980-\u09FF]/.test(question);
+  // Oldest-first questions must be answered from the END of the account (the ERP
+  // lists by last update), so ask the fetcher for order:'oldest' — it walks every
+  // page of the customer's tickets instead of stopping at page 1.
+  const asksOldest =
+    /\bold(?:est|er)?\b|\bearliest\b|\bfirst\s+(?:ticket|issue|complaint)\b/i.test(question) ||
+    /পুরনো|পুরাতন|পুরোনো|পুরানো/.test(question);
   const [userProfile, customerProfile, overview, tickets, payments, proposals, serviceBuild] = await Promise.all([
     fetchMyUserProfile(sid),
     fetchMyCustomerProfile(sid),
     fetchMyOverview(sid),
-    fetchMyTickets(sid, 5),
+    fetchMyTickets(sid, 5, "all", { order: asksOldest ? "oldest" : "recent" }),
     fetchMyPayments(sid, 5),
     fetchMyProposals(sid, 5),
     fetchMyServiceBuild(sid, 5),
@@ -489,7 +501,7 @@ export async function buildRecordsAnswer(
       lines.push("", `সারসংক্ষেপ: এখনই তথ্য আনা যায়নি (${clipReason(overview.message)})।`);
     }
     if (tickets.ok) {
-      lines.push("", `টিকেট (মোট ${tickets.data.total})`);
+      lines.push("", `টিকেট (মোট ${tickets.data.total})${asksOldest ? " — সবচেয়ে পুরনো আগে" : ""}`);
       if (!tickets.data.tickets.length) lines.push("- এখনো কোনো টিকেট নেই।");
       for (const ticket of tickets.data.tickets) {
         lines.push(`- ${ticket.ticket} — ${ticket.subject} — স্ট্যাটাস: ${ticket.statusLabel || ticket.status}`);
@@ -591,7 +603,7 @@ export async function buildRecordsAnswer(
     lines.push("", `Overview: could not be loaded just now (${clipReason(overview.message)}).`);
   }
   if (tickets.ok) {
-    lines.push("", `Tickets (total ${tickets.data.total})`);
+    lines.push("", `Tickets (total ${tickets.data.total})${asksOldest ? " — oldest first" : ""}`);
     if (!tickets.data.tickets.length) lines.push("- No tickets yet.");
     for (const ticket of tickets.data.tickets) {
       lines.push(`- ${ticket.ticket} — ${ticket.subject} — status: ${ticket.statusLabel || ticket.status}`);

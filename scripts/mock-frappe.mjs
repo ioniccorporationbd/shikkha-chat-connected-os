@@ -7088,6 +7088,48 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === "/__mock/hd-bulk" && request.method === "POST") {
+    // E2E seeder: add N tickets for ONE customer with ascending OLD dates, so a
+    // test can prove the assistant walks past page 1 (list_tickets orders by
+    // last update, so the oldest tickets sit on the LAST page).
+    const body = await readBody(request);
+    const count = Math.max(1, Math.min(Number(body?.count) || 1, 2000));
+    const owner = String(body?.email || "client@example.com").toLowerCase();
+    const base = Date.parse(body?.since || "2024-01-01T00:00:00.000Z");
+    const prefix = String(body?.prefix || "BULK");
+    const added = [];
+    for (let i = 1; i <= count; i += 1) {
+      const stamp = new Date(base + i * 3600000).toISOString(); // +1h each, ascending
+      const id = `HD-BULK-${prefix}-${String(i).padStart(4, "0")}`;
+      const ticket = {
+        id,
+        subject: `${prefix} ticket #${i}`,
+        category: "question",
+        ticketType: "Question",
+        priority: "low",
+        department: "Support Team",
+        description: `${prefix} seeded ticket #${i} for the assistant paging E2E.`,
+        status: "open",
+        contact: { name: "Nusrat Jahan", email: owner, mobile: undefined, preferredContact: "email" },
+        attachments: [],
+        messages: [],
+        pinnedMessageId: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+        ownerKey: owner,
+      };
+      hdTicketList.push({ ownerKey: owner, support: false, ticket });
+      added.push(id);
+    }
+    ok(response, {
+      added: added.length,
+      oldest: added[0],
+      oldest_at: new Date(base + 3600000).toISOString(),
+      newest: added[added.length - 1],
+    });
+    return;
+  }
+
   if (url.pathname === "/__mock/hd-tickets") {
     // Every Help Desk ticket the mock has stored (seeded + created) — a test
     // probe for the assistant ticket-creation flow.
@@ -9202,13 +9244,20 @@ const server = createServer(async (request, response) => {
         const key = String(ticket.status || "").toLowerCase();
         if (key in counts) counts[key] += 1;
       }
+      // Real paging like help_desk.list_tickets: page_size is capped at 500,
+      // `counts`/`total` cover the WHOLE scoped set, `has_more` says whether
+      // another page exists. (Without this the mock always returned everything,
+      // hiding "the assistant never sees past page 1" bugs.)
+      const size = Math.max(1, Math.min(Number(url.searchParams.get("page_size")) || 20, 500));
+      const pageNo = Math.max(1, Number(url.searchParams.get("page")) || 1);
+      const startRow = (pageNo - 1) * size;
       ok(response, {
-        tickets: rows,
+        tickets: rows.slice(startRow, startRow + size),
         counts,
         total: rows.length,
-        page: 1,
-        page_size: 500,
-        has_more: false,
+        page: pageNo,
+        page_size: size,
+        has_more: startRow + size < rows.length,
         server_time: new Date().toISOString(),
       });
       return;

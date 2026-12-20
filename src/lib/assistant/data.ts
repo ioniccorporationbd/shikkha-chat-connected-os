@@ -40,12 +40,22 @@ export interface AssistantTicket {
 
 export type TicketStatusFilter = "all" | "open" | "closed" | "solved";
 
+/** Chronological order for a ticket list. 'recent' = ERP order (modified desc). */
+export type TicketOrder = "recent" | "oldest" | "newest";
+
 /** A page of tickets: the requested rows PLUS the true total on the account. */
 export interface AssistantTicketsPage {
   tickets: AssistantTicket[];
   total: number;
   returned: number;
   status: TicketStatusFilter;
+  order: TicketOrder;
+  page: number;
+  /** More rows exist after this page (fetch page+1 — or order:'oldest' to jump to the end). */
+  hasMore: boolean;
+  /** Rows the fetcher actually pulled from the ERP (all pages read). */
+  scanned: number;
+  pagesRead: number;
 }
 
 /** One ticket's full detail (the HD Ticket view behind /helpdesk/tickets). */
@@ -150,6 +160,12 @@ function failureMessage(message: string): string {
 /** Statuses that mean the ticket is finished — same rule as /clientDashboard/help-desk. */
 const SOLVED_STATUS_RE = /resolved|closed/i;
 
+/** Rows per `help_desk.list_tickets` page (ERP caps page_size at 500) and the
+ *  safety stop for walking pages (~20 000 tickets — a runaway guard, not a cap
+ *  on how many tickets the assistant may see: it reads every page). */
+const TICKET_PAGE_SIZE = 500;
+const TICKET_MAX_PAGES = 40;
+
 /**
  * One ticket row from `help_desk.list_tickets` — the shape the Help Desk board
  * (/clientDashboard/help-desk → /api/help-desk/tickets) renders.
@@ -192,7 +208,8 @@ function threadMessage(row: Row, max = 400): AssistantTicketMessage {
 export async function fetchMyTickets(
   sid: string,
   limit = 12,
-  status: TicketStatusFilter = "all"
+  status: TicketStatusFilter = "all",
+  options: { order?: TicketOrder; page?: number } = {}
 ): Promise<AssistantDataResult<AssistantTicketsPage>> {
   // Read from the SAME endpoint the Help Desk board uses (/clientDashboard/help-desk
   // → /api/help-desk/tickets → help_desk.list_tickets). The desk message index
@@ -203,25 +220,79 @@ export async function fetchMyTickets(
   // tickets — and its `counts` cover the WHOLE scoped set (all/open/in_progress/
   // waiting_for_user/resolved/closed), so "how many tickets do I have" is
   // answered from counts, never from the length of one page.
-  const result = await callFrappe<{ tickets?: Row[]; counts?: Row }>(
-    "shikkha_os.api.v1.help_desk.list_tickets?page=1&page_size=500",
-    { sid }
-  );
+  //
+  // WALK EVERY PAGE: the ERP serves `page_size` rows per page (max 500) and says
+  // `has_more`; this fetcher keeps requesting page+1 until the whole account is
+  // read, so a customer with more than one page of tickets (e.g. 54) can still be
+  // told about the OLDEST ones — the ERP orders by modified desc, so the oldest
+  // tickets sit at the very end of the last page, not on page 1.
+  const order: TicketOrder = options.order ?? "recent";
+  const page = Math.max(1, Math.floor(num(options.page ?? 1)) || 1);
+  const pageLimit = Math.max(1, Math.min(Math.floor(num(limit)) || 12, 100));
 
-  if (!result.ok) {
+  type ListData = { tickets?: Row[]; counts?: Row; has_more?: boolean; total?: number };
+  const readPage = (p: number) =>
+    callFrappe<ListData>(
+      `shikkha_os.api.v1.help_desk.list_tickets?page=${p}&page_size=${TICKET_PAGE_SIZE}`,
+      { sid }
+    );
+  const fail = (
+    result: { status: number; code?: string; message: string },
+    status404 = "upstream"
+  ): AssistantDataResult<AssistantTicketsPage> => {
     if (result.status === 401) return { ok: false, reason: "not_signed_in", message: result.message };
     if (result.status === 403 || result.code === "not_permitted") {
       return { ok: false, reason: "not_permitted", message: failureMessage(result.message) };
     }
-    return { ok: false, reason: "upstream", message: failureMessage(result.message) };
+    return { ok: false, reason: status404 === "not_found" ? "not_found" : "upstream", message: failureMessage(result.message) };
+  };
+
+  const first = await readPage(1);
+  if (!first.ok) return fail(first);
+
+  const byId = new Map<string, Row>();
+  const add = (rows: Row[] | undefined) => {
+    for (const row of rows ?? []) {
+      const id = str(row.id) || str(row.name);
+      if (id && !byId.has(id)) byId.set(id, row);
+    }
+  };
+  add(first.data?.tickets);
+
+  const counts = (first.data?.counts ?? {}) as Row;
+  let hasMoreServer = Boolean(first.data?.has_more);
+  let pagesRead = 1;
+  let all = Array.from(byId.values()).map((row) => ticketFromBoardRow(row));
+  const matchesStatus = (t: AssistantTicket) =>
+    status === "all" ? true : status === "open" ? t.open : !t.open;
+
+  // 'oldest' / 'newest' sort by createdAt, so the WHOLE account must be read.
+  // 'recent' keeps ERP order — read further pages only until this page window
+  // can be filled (page N needs N*limit rows).
+  while (hasMoreServer && pagesRead < TICKET_MAX_PAGES) {
+    if (order === "recent" && all.filter(matchesStatus).length >= page * pageLimit) break;
+    const next = await readPage(pagesRead + 1);
+    if (!next.ok) return fail(next);
+    pagesRead += 1;
+    const before = byId.size;
+    add(next.data?.tickets);
+    hasMoreServer = Boolean(next.data?.has_more);
+    if (byId.size === before) break; // server page did not advance — stop instead of looping
+    all = Array.from(byId.values()).map((row) => ticketFromBoardRow(row));
   }
 
-  const rows = Array.isArray(result.data?.tickets) ? result.data.tickets : [];
-  const all = rows.map((row) => ticketFromBoardRow(row));
+  if (order !== "recent") {
+    const dir = order === "oldest" ? 1 : -1;
+    all = [...all].sort((a, b) => {
+      const ca = a.created || a.updated;
+      const cb = b.created || b.updated;
+      const byCreated = ca.localeCompare(cb);
+      return dir * (byCreated || a.updated.localeCompare(b.updated));
+    });
+  }
 
   // Account-wide counts from the ERP; fall back to the rows when a backend
   // build answers without them.
-  const counts = (result.data?.counts ?? {}) as Row;
   const hasCounts = Object.keys(counts).length > 0;
   const openRows = all.filter((t) => t.open);
   const solvedRows = all.filter((t) => !t.open);
@@ -235,14 +306,22 @@ export async function fetchMyTickets(
   // 'closed' = Status Resolved or Closed — the same split the board shows.
   const wanted = status === "open" ? openRows : status === "all" ? all : solvedRows;
   const total = status === "open" ? totalOpen : status === "all" ? totalAll : totalSolved;
+  const start = (page - 1) * pageLimit;
+  const pageRows = wanted.slice(start, start + pageLimit);
+  const hasMore = start + pageLimit < total || (hasMoreServer && (order === "recent" || pagesRead >= TICKET_MAX_PAGES));
 
   return {
     ok: true,
     data: {
-      tickets: wanted.slice(0, limit),
+      tickets: pageRows,
       total,
-      returned: Math.min(wanted.length, limit),
+      returned: pageRows.length,
       status,
+      order,
+      page,
+      hasMore,
+      scanned: all.length,
+      pagesRead,
     },
   };
 }

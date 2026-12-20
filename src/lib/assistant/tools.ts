@@ -113,25 +113,38 @@ export function createAssistantTools(
 
     getMyTickets: tool({
       description:
-        "List this customer's OWN help-desk tickets from /helpdesk/tickets (ticket id, subject, type, status, priority, assigned agent, created date, last message, message count, open/closed). Use it whenever the question is about support tickets, complaints or issue status. Filter with status: 'open' (still open), 'solved' (Status is Resolved OR Closed), 'closed' (any non-open), or 'all'. For ONE ticket's full detail (description, all messages) call getMyTicketDetail.",
+        "List this customer's OWN help-desk tickets from /helpdesk/tickets (ticket id, subject, type, status, priority, assigned agent, created date, last message, message count, open/closed). Use it whenever the question is about support tickets, complaints or issue status. Filter with status: 'open' (still open), 'solved' (Status is Resolved OR Closed), 'closed' (any non-open), or 'all'. PAGING: the list is paged — the response carries total, page and hasMore. The ERP orders by last update, so the OLDEST tickets sit at the very END of the account: for 'oldest tickets' pass order:'oldest' (it reads EVERY page of the account and sorts by created date) and for 'newest' order:'newest'. To walk the rest of the account middle-out, call again with page:2, page:3 … while hasMore is true (limit up to 100 per page) — never tell the customer a ticket does not exist because it was not on page 1. For ONE ticket's full detail (description, all messages) call getMyTicketDetail.",
       inputSchema: z.object({
-        limit: z.number().int().min(1).max(20).optional().describe("How many tickets to return (default 8)."),
+        limit: z.number().int().min(1).max(100).optional().describe("How many tickets to return per page (default 8, max 100)."),
         status: z
           .enum(["all", "open", "closed", "solved"])
           .optional()
           .describe(
             "Filter: 'open' (still open), 'solved' (Status = Resolved or Closed), 'closed' (any non-open), or 'all' (default)."
           ),
+        order: z
+          .enum(["recent", "oldest", "newest"])
+          .optional()
+          .describe(
+            "'recent' (default, ERP order = last updated first), 'oldest' (created date ascending — reads every page), or 'newest' (created date descending)."
+          ),
+        page: z.number().int().min(1).max(1000).optional().describe("1-based page number for walking further pages (default 1)."),
       }),
-      execute: async ({ limit, status }) => {
-        const result = await fetchMyTickets(sid, limit ?? 8, status ?? "all");
+      execute: async ({ limit, status, order, page: wantedPage }) => {
+        const result = await fetchMyTickets(sid, limit ?? 8, status ?? "all", {
+          order: order ?? "recent",
+          page: wantedPage ?? 1,
+        });
         if (!result.ok) return { error: result.reason, message: result.message };
-        const page = result.data;
+        const data = result.data;
         return {
-          total: page.total,
-          returned: page.tickets.length,
-          status: page.status,
-          tickets: page.tickets.map((ticket) => ({
+          total: data.total,
+          returned: data.tickets.length,
+          status: data.status,
+          order: data.order,
+          page: data.page,
+          hasMore: data.hasMore,
+          tickets: data.tickets.map((ticket) => ({
             ticket: ticket.ticket,
             subject: ticket.subject,
             type: ticket.type || undefined,
