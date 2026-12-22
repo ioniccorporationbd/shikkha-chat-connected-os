@@ -39,6 +39,7 @@ import {
   useSpeechOutput,
   useVoiceNote,
   useLiveVoice,
+  useMicLoop,
   type AnswerMode,
   type MicLang,
   type SpeechInputState,
@@ -209,6 +210,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
   // Recording the question as a real VOICE clip so the input shows a playable
   // voice note instead of dumped text; spoken words still travel as `text`.
   const liveActiveRef = useRef(false);
+  const micLoopActiveRef = useRef(false);
   const voiceNote = useVoiceNote({
     language,
     resolveLang: () =>
@@ -222,20 +224,10 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     onAutoSubmit: () => {
       void submit("");
     },
-    // Live voice: drop an empty (word-less) recording so the loop re-arms.
-    shouldDiscardEmpty: () => liveActiveRef.current,
+    // Live voice / continuous mic: drop an empty (word-less) recording so the
+    // listening loop re-arms instead of parking a silent clip in the composer.
+    shouldDiscardEmpty: () => liveActiveRef.current || micLoopActiveRef.current,
   });
-  const micState: SpeechInputState = voiceNote.supported
-    ? {
-        supported: true,
-        listening: voiceNote.recording,
-        interim: "",
-        error: voiceNote.error,
-        start: voiceNote.start,
-        stop: voiceNote.stop,
-        toggle: () => (voiceNote.recording ? voiceNote.stop() : voiceNote.start()),
-      }
-    : speechInput;
   useEffect(() => {
     setAnswerMode(loadAnswerMode());
     setMicLang(loadMicLang());
@@ -299,6 +291,33 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
   useEffect(() => {
     liveActiveRef.current = liveVoice.active;
   }, [liveVoice.active]);
+
+  // Continuous mic session: ONE tap on the mic icon keeps the assistant
+  // listening — after each answer the recorder re-opens for the next question
+  // (same voice-note UI: recording bar, red pulsing mic, reply card; no call
+  // screen swap, no layout change). A mic tap while the session is on ends it.
+  const micLoop = useMicLoop({ voiceNote, speechOutput, busy });
+  useEffect(() => {
+    micLoopActiveRef.current = micLoop.active;
+  }, [micLoop.active]);
+  const micState: SpeechInputState = voiceNote.supported
+    ? {
+        supported: true,
+        listening: voiceNote.recording,
+        interim: "",
+        error: voiceNote.error,
+        start: voiceNote.start,
+        stop: voiceNote.stop,
+        toggle: () => {
+          if (micLoop.active) {
+            micLoop.stop();
+            return;
+          }
+          if (liveVoice.active) liveVoice.stop();
+          micLoop.begin();
+        },
+      }
+    : speechInput;
 
   // Record EVERY assistant conversation (typed, voice note or live voice) into
   // the `AI Conversation Log` doctype on the user's Frappe site — one log per
@@ -698,7 +717,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             <MicButton
               state={micState}
               copy={copy}
-              disabled={disabled || busy}
+              disabled={disabled || (busy && !liveVoice.active && !micLoop.active)}
               onActivate={() => setShowVoiceOptions(true)}
             />
             {busy ? (
@@ -724,7 +743,10 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             ) : liveVoice.supported ? (
               <button
                 type="button"
-                onClick={liveVoice.toggle}
+                onClick={() => {
+                  if (!liveVoice.active) micLoop.stop();
+                  liveVoice.toggle();
+                }}
                 disabled={disabled}
                 title={liveVoice.active ? copy.liveVoiceStop : copy.liveVoiceStart}
                 aria-label={liveVoice.active ? copy.liveVoiceStop : copy.liveVoiceStart}

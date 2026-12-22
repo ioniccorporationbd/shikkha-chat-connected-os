@@ -2107,3 +2107,99 @@ export function useLiveVoice({
     interrupt,
   };
 }
+
+/**
+ * Continuous mic session — "tap the mic once, then ask question after question".
+ *
+ * A plain mic tap records ONE voice note and stops, so the next question needs
+ * a second tap. When this loop is switched on by that same mic tap, the
+ * recorder re-opens automatically once the answer stopped streaming AND any
+ * spoken playback ended — the next question needs no extra tap. It reuses the
+ * exact voice-note UI (recording bar, red pulsing mic, reply card): the panel
+ * never swaps to the live-voice call screen, so the layout is unchanged.
+ * A mic tap while the session is on closes the mic at once.
+ */
+export function useMicLoop({
+  voiceNote,
+  speechOutput,
+  busy,
+}: {
+  voiceNote: VoiceNoteState;
+  speechOutput: SpeechOutputState;
+  busy: boolean;
+}): {
+  /** `true` while the session is on (mic keeps re-arming by itself). */
+  active: boolean;
+  /** Turn the session on and open the mic right now. */
+  begin: () => void;
+  /** Turn the session off and close the mic. */
+  stop: () => void;
+} {
+  const [wanted, setWanted] = useState(false);
+  const fatalError =
+    voiceNote.error === "not-allowed" ||
+    voiceNote.error === "unsupported" ||
+    voiceNote.error === "mic-failed";
+  // A fatal mic error ends the session without discarding the user's intent —
+  // the next mic tap clears the error and arms again.
+  const active = wanted && voiceNote.supported && !fatalError;
+
+  const start = voiceNote.start;
+  const stopNote = voiceNote.stop;
+  const recording = voiceNote.recording;
+  const clipPending = Boolean(voiceNote.clip);
+  const speaking = speechOutput.speaking;
+  const stopSpeech = speechOutput.stop;
+  const resetError = voiceNote.resetError;
+
+  // Pause while the tab is hidden; resume when it becomes visible again
+  // (mobile browsers suspend the mic while backgrounded anyway).
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    const onVisibility = () => setHidden(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Session off (or tab hidden) tears down the mic + playback once.
+  const wasRunningRef = useRef(false);
+  useEffect(() => {
+    const running = active && !hidden;
+    if (wasRunningRef.current && !running) {
+      stopNote();
+      stopSpeech();
+    }
+    wasRunningRef.current = running;
+  }, [active, hidden, stopNote, stopSpeech]);
+
+  // Debounced re-arm: while the session is on and nothing is streaming,
+  // speaking, recording or awaiting review, open the mic again after a short
+  // grace so a just-finished answer cannot be captured as the next question.
+  useEffect(() => {
+    if (!active || hidden) return;
+    if (busy || speaking || recording || clipPending) return;
+    const timer = window.setTimeout(() => start(), 420);
+    return () => window.clearTimeout(timer);
+  }, [active, hidden, busy, speaking, recording, clipPending, start]);
+
+  // Release the mic + playback if the surface unmounts mid-session.
+  useEffect(() => {
+    return () => {
+      stopNote();
+      stopSpeech();
+    };
+  }, [stopNote, stopSpeech]);
+
+  const begin = () => {
+    resetError();
+    setWanted(true);
+    start();
+  };
+
+  const stop = () => {
+    setWanted(false);
+    stopNote();
+  };
+
+  return { active, begin, stop };
+}
