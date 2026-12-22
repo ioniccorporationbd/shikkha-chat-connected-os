@@ -155,6 +155,7 @@ const STUB = `
   window.__recStarts = 0;
   window.__srStarts = 0;
   window.__srQueue = [];
+  window.__srSay = "";
   window.__vadAmp = 0;
 
   class FakeSR {
@@ -166,26 +167,31 @@ const STUB = `
       this.continuous = true;
       this.interimResults = true;
       this.maxAlternatives = 1;
-      this._timer = null;
+      this._iv = null;
     }
     start() {
-      const idx = window.__srStarts;
       window.__srStarts += 1;
-      const queue = window.__srQueue || [];
-      const text = idx < queue.length ? queue[idx] : "";
-      if (!text) return;
-      this._timer = setTimeout(() => {
+      if (this._iv) clearInterval(this._iv);
+      // The test "speaks" by setting window.__srSay — whichever recognizer is
+      // listening at that moment (the recorder's, or the hands-free barge-in
+      // listener watching during an answer) hears it.
+      this._iv = setInterval(() => {
         if (!this.onresult) return;
-        const alt = [{ transcript: text, confidence: 0.98 }];
+        const said = window.__srSay;
+        if (!said) return;
+        window.__srSay = "";
+        const alt = [{ transcript: said, confidence: 0.98 }];
         const result = Object.assign(alt, { isFinal: true });
         this.onresult({ resultIndex: 0, results: [result] });
-      }, 600);
+      }, 120);
     }
     stop() {
-      if (this._timer) clearTimeout(this._timer);
+      if (this._iv) clearInterval(this._iv);
+      this._iv = null;
     }
     abort() {
-      if (this._timer) clearTimeout(this._timer);
+      if (this._iv) clearInterval(this._iv);
+      this._iv = null;
     }
   }
   try {
@@ -368,7 +374,18 @@ try {
   browser = await chromium.launch({ args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 1280, height: 1100 } });
   await context.addInitScript(STUB);
-  const sessionCookie = await signIn(EMAIL);
+  // next dev compiles /api/auth/login/otp on first hit — retry past the race.
+  let sessionCookie = "";
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      sessionCookie = await signIn(EMAIL);
+      break;
+    } catch (error) {
+      if (attempt >= 4) throw error;
+      console.log(`  (login attempt ${attempt} not ready — retrying)`);
+      await sleep(3000);
+    }
+  }
   await context.addCookies(
     ["localhost", "127.0.0.1"].map((domain) => ({
       name: "shikkha_os_sid",
@@ -408,7 +425,8 @@ try {
 
   const Q1 = "আমার কয়টি টিকেট আছে?";
   const Q2 = "আমার সর্বশেষ পেমেন্ট কত?";
-  await page.evaluate(([q1, q2]) => { window.__srQueue = [q1, q2]; }, [Q1, Q2]);
+  const say = (q) => page.evaluate((t) => { window.__srSay = t; }, q);
+  await say(Q1);
 
   // --- ONE tap starts the session ---
   let micTaps = 1;
@@ -430,6 +448,7 @@ try {
   assert(micTaps === 1, "still exactly one mic tap so far");
 
   // --- Second question through the same session ---
+  await say(Q2);
   await speakThenSilence();
   await page.waitForFunction((q) => document.body.innerText.includes(q), Q2, { timeout: 30_000 });
   const twoText = await bodyText();
@@ -463,7 +482,7 @@ try {
   await page.locator(micSel).first().waitFor({ timeout: 30_000 });
 
   const Q3 = "আমার প্রস্তাবনার অবস্থা কী?";
-  await page.evaluate((q) => { window.__srQueue = [q]; }, Q3);
+  await page.evaluate((q) => { window.__srSay = q; }, Q3);
 
   await page.locator(micSel).first().click();
   await page.locator(micRecSel).first().waitFor({ timeout: 10_000 });

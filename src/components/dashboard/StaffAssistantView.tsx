@@ -308,6 +308,18 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     speechOutput,
     busy,
     stopChat: () => void stop(),
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+    getSpokenAnswer: () => assistantCaption,
+    onSpokenQuestion: (spoken) => {
+      // The previous answer was just cancelled — give useChat a beat to settle
+      // so the new question is accepted as a fresh turn without a tap.
+      window.setTimeout(() => void submit(spoken, true), 60);
+    },
   });
   useEffect(() => {
     micLoopActiveRef.current = micLoop.active;

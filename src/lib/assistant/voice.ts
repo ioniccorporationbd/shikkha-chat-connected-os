@@ -2119,22 +2119,36 @@ export function useLiveVoice({
  * never swaps to the live-voice call screen, so the layout is unchanged.
  * A mic tap while the session is on closes the mic at once.
  *
- * Asking again BEFORE the answer finished is allowed: tapping the mic while an
- * answer is still streaming (or being spoken) cuts that answer — speech + the
- * chat request — and opens the mic straight away, so the next question never
- * waits for the assistant to finish.
+ * Asking again BEFORE the answer finished works two ways (same as the live
+ * voice service, but without swapping the panel to its call screen):
+ *   - hands-free: while the answer is still generating or being read aloud a
+ *     lightweight listener watches the mic. The assistant's own voice heard
+ *     through the speaker (echo) is filtered out, a stop command
+ *     ("stop" / "থামো" / "চুপ" …) silences the answer at once, and a newly
+ *     spoken question cuts the answer (speech + stream) and IS the next turn —
+ *     no tap, no waiting for the answer to finish;
+ *   - tapping the mic mid-answer does the same thing immediately.
  */
 export function useMicLoop({
   voiceNote,
   speechOutput,
   busy,
   stopChat,
+  resolveLang,
+  getSpokenAnswer,
+  onSpokenQuestion,
 }: {
   voiceNote: VoiceNoteState;
   speechOutput: SpeechOutputState;
   busy: boolean;
   /** Cancels the answer that is still streaming (useChat's stop). */
   stopChat?: () => void;
+  /** Recognition language resolver for the barge-in listener. */
+  resolveLang?: () => string;
+  /** The answer currently being read out — lets the listener ignore our own voice. */
+  getSpokenAnswer?: () => string;
+  /** A new question spoken DURING thinking/speaking (hands-free barge-in). */
+  onSpokenQuestion?: (text: string) => void;
 }): {
   /** `true` while the session is on (mic keeps re-arming by itself). */
   active: boolean;
@@ -2163,11 +2177,16 @@ export function useMicLoop({
   busyRef.current = busy;
   const stopChatRef = useRef(stopChat);
   stopChatRef.current = stopChat;
+  const resolveLangRef = useRef(resolveLang);
+  const spokenAnswerRef = useRef(getSpokenAnswer);
+  const onSpokenQuestionRef = useRef(onSpokenQuestion);
+  resolveLangRef.current = resolveLang;
+  spokenAnswerRef.current = getSpokenAnswer;
+  onSpokenQuestionRef.current = onSpokenQuestion;
 
-  // Barge-in: cut whatever the assistant is still doing (spoken playback and
-  // the streaming answer) the moment the mic re-opens, so its own voice never
-  // lands in the next recording and the new question is accepted as a fresh
-  // turn instead of being refused until the answer ends.
+  // Cut whatever the assistant is still doing (spoken playback and the
+  // streaming answer) so the next question is accepted as a fresh turn
+  // instead of being refused until the answer ends.
   const cutAnswer = () => {
     stopSpeech();
     if (busyRef.current) stopChatRef.current?.();
@@ -2202,6 +2221,148 @@ export function useMicLoop({
     const timer = window.setTimeout(() => start(), 420);
     return () => window.clearTimeout(timer);
   }, [active, hidden, busy, speaking, recording, clipPending, start]);
+
+  // Hands-free barge-in — the live voice service's idea, applied to the mic
+  // session without touching the UI: while the answer is still generating or
+  // being read aloud a lightweight listener watches the mic. Echo of our own
+  // voice is filtered out, a stop command silences the answer at once, and a
+  // newly spoken question cuts the answer and is submitted as the next turn.
+  const answerPhase = busy || speaking;
+  useEffect(() => {
+    if (!active || hidden) return;
+    if (!answerPhase) return;
+    // Only the recorder owns the mic's recognizer — a waiting clip does not
+    // block the listener (the clip stays pending for the whole answer).
+    if (recording) return;
+    const Ctor = getRecognitionCtor();
+    if (!Ctor) return;
+    let stopped = false;
+    let locked = false;
+    let rec: SpeechRecognitionLike | null = null;
+    let retryTimer: number | undefined;
+    let stableText = "";
+    let stableTimer: number | undefined;
+
+    const clearStable = () => {
+      if (stableTimer) window.clearTimeout(stableTimer);
+      stableTimer = undefined;
+      stableText = "";
+    };
+
+    const halt = () => {
+      stopped = true;
+      clearStable();
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (rec) {
+        try {
+          rec.abort();
+        } catch {
+          /* ignore */
+        }
+        rec = null;
+      }
+    };
+
+    const takeOver = (question: string) => {
+      locked = true;
+      clearStable();
+      cutAnswer();
+      halt();
+      onSpokenQuestionRef.current?.(question);
+    };
+
+    const react = (text: string, isFinal: boolean) => {
+      if (locked || stopped) return;
+      const norm = normalizeSpoken(text);
+      if (!norm) return;
+      const { stop: isStop, rest } = matchStopPrefix(norm);
+      if (isStop) {
+        // "stop" → silence the answer at once; if they kept talking after the
+        // stop word, that tail is the next question.
+        locked = true;
+        clearStable();
+        cutAnswer();
+        halt();
+        if (rest.split(" ").filter((w) => w.length >= 2).length >= 2) {
+          onSpokenQuestionRef.current?.(rest);
+        }
+        return;
+      }
+      const answerNorm = normalizeSpoken(spokenAnswerRef.current?.() ?? "");
+      if (looksLikeEcho(norm, answerNorm)) {
+        clearStable();
+        return;
+      }
+      if (isFinal) {
+        takeOver(norm);
+        return;
+      }
+      // Interim-only recognition: browsers often never mark the utterance
+      // final while the assistant is still talking. A STABLE interim — same
+      // words for ~650 ms with at least two words — is treated as the user's
+      // new question so they can interrupt before the answer finishes.
+      if (norm.split(" ").filter((w) => w.length >= 2).length < 2) return;
+      if (norm !== stableText) {
+        stableText = norm;
+        if (stableTimer) window.clearTimeout(stableTimer);
+        stableTimer = window.setTimeout(() => {
+          if (locked || stopped) return;
+          takeOver(stableText);
+        }, 650);
+      }
+    };
+
+    const boot = () => {
+      if (stopped) return;
+      try {
+        const recognition = new Ctor();
+        recognition.lang = resolveLangRef.current?.() ?? speechLang("bn");
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.maxAlternatives = 1;
+        recognition.onresult = (event) => {
+          let finalChunk = "";
+          let interimChunk = "";
+          for (let i = event.resultIndex; i < event.results.length; i += 1) {
+            const result = event.results[i];
+            const said = result[0]?.transcript ?? "";
+            if (result.isFinal) finalChunk += said;
+            else interimChunk += said;
+          }
+          if (finalChunk.trim()) react(finalChunk, true);
+          else if (interimChunk.trim()) react(interimChunk, false);
+        };
+        recognition.onerror = () => {
+          /* best effort — barge-in simply stays off if recognition fails */
+        };
+        recognition.onend = () => {
+          rec = null;
+          if (!stopped) retryTimer = window.setTimeout(boot, 250);
+        };
+        rec = recognition;
+        recognition.start();
+      } catch {
+        /* ignore */
+      }
+    };
+
+    boot();
+    return () => {
+      clearStable();
+      if (retryTimer) window.clearTimeout(retryTimer);
+      stopped = true;
+      if (rec) {
+        try {
+          rec.abort();
+        } catch {
+          /* ignore */
+        }
+      }
+      rec = null;
+    };
+    // cutAnswer only touches refs — safe to leave out of the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, hidden, answerPhase, recording, stopSpeech]);
 
   // Release the mic + playback if the surface unmounts mid-session.
   useEffect(() => {

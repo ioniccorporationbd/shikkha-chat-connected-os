@@ -388,6 +388,14 @@ export default function AssistantLauncher() {
     speechOutput,
     busy,
     stopChat: () => void stop(),
+    resolveLang: () =>
+      resolveMicLang(micLang, {
+        draft: draftRef.current,
+        lastMessage: lastUserTextRef.current,
+        uiLanguage: language,
+      }),
+    getSpokenAnswer: () => assistantCaption,
+    onSpokenQuestion: (spoken) => spokenQuestionRef.current(spoken),
   });
   useEffect(() => {
     micLoopActiveRef.current = micLoop.active;
