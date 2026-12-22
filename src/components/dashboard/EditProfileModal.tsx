@@ -100,6 +100,8 @@ export default function EditProfileModal({
   const pendingPayloadRef = useRef<Record<string, string>>({});
 
   const editable = useMemo(() => data?.editable ?? [], [data]);
+  /** The ERP allows mobile edits for a portal customer only (staff: read-only). */
+  const mobileEditable = useMemo(() => editable.includes("mobile_no"), [editable]);
   const values = useMemo(() => draft ?? data?.values ?? {}, [draft, data]);
   const email = data?.email || fallbackEmail || "";
   const name = data?.full_name || fallbackName || "";
@@ -115,7 +117,10 @@ export default function EditProfileModal({
       label: copy.fieldLabels[field] ?? field,
       fieldtype: field === "bio" ? "Small Text" : "Data",
       options: [],
-      section: field === "full_name" || field === "phone" ? "basic" : "additional",
+      section:
+        field === "full_name" || field === "phone" || field === "mobile_no"
+          ? "basic"
+          : "additional",
       required: field === "full_name",
     }));
   }, [data, editable, copy]);
@@ -327,6 +332,11 @@ export default function EditProfileModal({
     const isDate = field.fieldtype === "Date";
     const isChoice =
       field.fieldtype === "Select" || (field.fieldtype === "Link" && field.options.length > 0);
+    const isMobile = field.fieldname === "mobile_no";
+    // The ERP stores the number in 8801… shape: show the local 01… form while
+    // the field still carries the fetched value, otherwise what was typed.
+    const display =
+      isMobile && value === (data?.values.mobile_no ?? "") ? formatBdMobile(value) : value;
 
     return (
       <label key={field.fieldname} className="flex flex-col gap-1.5">
@@ -360,16 +370,26 @@ export default function EditProfileModal({
         ) : (
           <input
             type="text"
-            value={value}
+            value={display}
             onChange={(event) => setField(field.fieldname, event.target.value)}
             className={FIELD_CLASS}
+            inputMode={isMobile ? "numeric" : undefined}
+            autoComplete={isMobile ? "tel" : undefined}
+            placeholder={isMobile ? "01XXXXXXXXX" : undefined}
+            maxLength={isMobile ? 20 : undefined}
           />
         )}
+
+        {isMobile ? (
+          <span className="text-[11px] leading-snug text-[color-mix(in_srgb,var(--color-primary)_50%,transparent)]">
+            {copy.mobileEditableHint}
+          </span>
+        ) : null}
       </label>
     );
   };
 
-  /** The mobile number is a recovery channel — always shown, never editable. */
+  /** Mobile for accounts that may not edit it (staff): shown, locked. */
   const renderMobileReadonly = () => (
     <label className="flex flex-col gap-1.5">
       <span className={LABEL_CLASS}>{copy.fieldLabels.mobile_no}</span>
@@ -634,7 +654,7 @@ export default function EditProfileModal({
                       {copy.sectionLabels[section] ?? section}
                     </h3>
                     <div className="grid gap-3.5 sm:grid-cols-2">
-                      {isBasic ? renderMobileReadonly() : null}
+                      {isBasic && !mobileEditable ? renderMobileReadonly() : null}
                       {list.map(renderField)}
                     </div>
                   </section>

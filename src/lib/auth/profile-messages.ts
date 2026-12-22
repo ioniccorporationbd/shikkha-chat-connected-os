@@ -76,6 +76,8 @@ export interface ProfileCopy {
   sectionLabels: Record<string, string>;
   /** Note under the read-only mobile field. */
   mobileLocked: string;
+  /** Customer-only mobile field hint (mobile edit runs through an OTP). */
+  mobileEditableHint: string;
   /** Placeholder for an empty <select>. */
   selectPlaceholder: string;
 }
@@ -170,6 +172,7 @@ export const profileCopy: Record<"bn" | "en", ProfileCopy> = {
     },
     mobileLocked:
       "মোবাইল নম্বর এখান থেকে পরিবর্তন করা যায় না — সহায়তার জন্য অ্যাডমিনের সাথে যোগাযোগ করুন।",
+    mobileEditableHint: "নতুন নম্বর OTP যাচাইয়ের পর সংরক্ষিত হবে।",
     selectPlaceholder: "নির্বাচন করুন",
   },
   en: {
@@ -261,6 +264,7 @@ export const profileCopy: Record<"bn" | "en", ProfileCopy> = {
     },
     mobileLocked:
       "The mobile number cannot be changed here — contact an administrator for help.",
+    mobileEditableHint: "The new number is saved after you verify the OTP code.",
     selectPlaceholder: "Select",
   },
 };

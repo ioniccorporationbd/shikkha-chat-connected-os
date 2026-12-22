@@ -3575,8 +3575,9 @@ const pendingProfileOtps = new Map(); // email -> { code, attempts, values, expi
 
 // --- self-service profile (mirrors shikkha_os.api.v1.profile.*) ------------- //
 const profileExtras = new Map(); // email -> editable extras (except full_name)
-// Mirrors the ERP allow-list. `mobile_no` is a recovery channel: read-only in
-// the form, never editable, so it is deliberately absent here.
+// Mirrors the ERP allow-list. `mobile_no` is the OTP / recovery channel, so
+// only a portal customer (Website User) may edit it — profileEditable() injects
+// it per account rather than listing it here.
 const PROFILE_EDITABLE = [
   "full_name",
   "phone",
@@ -3589,6 +3590,15 @@ const PROFILE_EDITABLE = [
   "department",
   "language",
 ];
+
+const PROFILE_MOBILE_FIELD = {
+  fieldname: "mobile_no",
+  label: "Mobile Number",
+  fieldtype: "Data",
+  options: [],
+  section: "basic",
+  required: false,
+};
 
 // Field presentation meta, shaped exactly like shikkha_os _field_meta().
 const PROFILE_FIELDS = [
@@ -3604,9 +3614,40 @@ const PROFILE_FIELDS = [
   { fieldname: "language", label: "Language", fieldtype: "Select", options: ["bn", "en"], section: "work", required: false },
 ];
 
+/**
+ * Mirrors the ERP: `mobile_no` joins the editable list for a Website User only,
+ * right after `full_name`; every desk (System User) account keeps it read-only.
+ */
+function profileEditable(account) {
+  const editable = [...PROFILE_EDITABLE];
+  if ((account?.profile?.user_type ?? "") === "Website User") editable.splice(1, 0, "mobile_no");
+  return editable;
+}
+
+function profileFields(account) {
+  const editable = profileEditable(account);
+  const all = [PROFILE_FIELDS[0], PROFILE_MOBILE_FIELD, ...PROFILE_FIELDS.slice(1)];
+  return all.filter((field) => editable.includes(field.fieldname));
+}
+
+// The second demo customer owns its own number so an edit to it can be refused
+// as "already in use"; every other demo account shares the default.
+const PROFILE_DEFAULT_MOBILES = {
+  "client2@example.com": "8801812345678",
+};
+
+/** Another account must not already own the number (mirrors the ERP check). */
+function profileMobileInUse(mobile, selfEmail) {
+  for (const email of new Set([...Object.keys(DEMO_USERS), ...profileExtras.keys()])) {
+    if (email === selfEmail) continue;
+    if (normalizeMobile(profileMobile(email)) === mobile) return true;
+  }
+  return takenMobiles.has(mobile);
+}
+
 function profileValues(account, email) {
   const extra = profileExtras.get(email) ?? {};
-  return {
+  const values = {
     full_name: account.profile.full_name || "",
     phone: extra.phone ?? "",
     location: extra.location ?? "",
@@ -3618,10 +3659,18 @@ function profileValues(account, email) {
     department: extra.department ?? account.profile.department ?? "",
     language: extra.language ?? account.profile.language ?? "",
   };
+  if (profileEditable(account).includes("mobile_no")) {
+    return { full_name: values.full_name, mobile_no: profileMobile(email), ...values };
+  }
+  return values;
 }
 
 function profileMobile(email) {
-  return profileExtras.get(email)?.mobile_no ?? "8801712345678";
+  return (
+    profileExtras.get(email)?.mobile_no ??
+    PROFILE_DEFAULT_MOBILES[email] ??
+    "8801712345678"
+  );
 }
 
 function maskEmail(value) {
@@ -8593,8 +8642,8 @@ const server = createServer(async (request, response) => {
       mobile_no: profileMobile(email),
       user_type: account.profile.user_type,
       roles: account.profile.roles,
-      editable: PROFILE_EDITABLE,
-      fields: PROFILE_FIELDS,
+      editable: profileEditable(account),
+      fields: profileFields(account),
       values: profileValues(account, email),
     });
     return;
@@ -8615,24 +8664,62 @@ const server = createServer(async (request, response) => {
     }
 
     const body = await readBody(request);
+    const editable = profileEditable(account);
     const current = profileValues(account, email);
-    const changed = PROFILE_EDITABLE.filter(
-      (field) => typeof body[field] === "string" && body[field].trim() !== (current[field] ?? "")
-    );
+    const changed = editable.filter((field) => {
+      if (typeof body[field] !== "string") return false;
+      if (field === "mobile_no") {
+        return normalizeMobile(body[field]) !== normalizeMobile(current.mobile_no ?? "");
+      }
+      return body[field].trim() !== (current[field] ?? "");
+    });
     const hasImage = typeof body.user_image === "string" && body.user_image.trim();
     const removeImage = truthy(body.remove_image);
+    const lang = String(body.ui_language || "bn").trim().toLowerCase();
 
     if (!changed.length && !hasImage && !removeImage) {
       failure(response, 417, "ValidationError", "There is nothing to update.", "Edit Profile");
       return;
     }
 
+    const mobileChanged = changed.includes("mobile_no");
+    if (mobileChanged) {
+      const mobile = normalizeMobile(body.mobile_no);
+      if (mobile.length < 11 || mobile.length > 15) {
+        failure(
+          response,
+          417,
+          "ValidationError",
+          lang === "en"
+            ? "Enter a valid mobile number (e.g. 017XXXXXXXX)."
+            : "সঠিক মোবাইল নম্বর দিন (যেমন ০১৭XXXXXXXX)।",
+          "Edit Profile"
+        );
+        return;
+      }
+      if (profileMobileInUse(mobile, email)) {
+        failure(
+          response,
+          417,
+          "ValidationError",
+          lang === "en"
+            ? "That mobile number already has an account."
+            : "এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে।",
+          "Edit Profile"
+        );
+        return;
+      }
+    }
+
     const mobileNo = profileMobile(email);
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const values = {};
-    for (const field of PROFILE_EDITABLE) {
-      if (typeof body[field] === "string") values[field] = body[field].trim();
+    for (const field of editable) {
+      if (typeof body[field] !== "string") continue;
+      if (field === "mobile_no" && !mobileChanged) continue;
+      values[field] = body[field].trim();
     }
+    if (mobileChanged) values.mobile_no = normalizeMobile(values.mobile_no);
     if (hasImage) values.user_image = body.user_image.trim();
     if (removeImage) values.remove_image = "1";
 
@@ -8693,7 +8780,7 @@ const server = createServer(async (request, response) => {
     if (typeof pending.values.full_name === "string" && pending.values.full_name.trim()) {
       account.profile.full_name = pending.values.full_name.trim();
     }
-    for (const field of PROFILE_EDITABLE) {
+    for (const field of profileEditable(account)) {
       if (field === "full_name") continue;
       if (typeof pending.values[field] === "string") extra[field] = pending.values[field].trim();
     }
