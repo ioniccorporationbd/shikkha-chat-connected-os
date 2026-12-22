@@ -2118,15 +2118,23 @@ export function useLiveVoice({
  * exact voice-note UI (recording bar, red pulsing mic, reply card): the panel
  * never swaps to the live-voice call screen, so the layout is unchanged.
  * A mic tap while the session is on closes the mic at once.
+ *
+ * Asking again BEFORE the answer finished is allowed: tapping the mic while an
+ * answer is still streaming (or being spoken) cuts that answer — speech + the
+ * chat request — and opens the mic straight away, so the next question never
+ * waits for the assistant to finish.
  */
 export function useMicLoop({
   voiceNote,
   speechOutput,
   busy,
+  stopChat,
 }: {
   voiceNote: VoiceNoteState;
   speechOutput: SpeechOutputState;
   busy: boolean;
+  /** Cancels the answer that is still streaming (useChat's stop). */
+  stopChat?: () => void;
 }): {
   /** `true` while the session is on (mic keeps re-arming by itself). */
   active: boolean;
@@ -2151,6 +2159,19 @@ export function useMicLoop({
   const speaking = speechOutput.speaking;
   const stopSpeech = speechOutput.stop;
   const resetError = voiceNote.resetError;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const stopChatRef = useRef(stopChat);
+  stopChatRef.current = stopChat;
+
+  // Barge-in: cut whatever the assistant is still doing (spoken playback and
+  // the streaming answer) the moment the mic re-opens, so its own voice never
+  // lands in the next recording and the new question is accepted as a fresh
+  // turn instead of being refused until the answer ends.
+  const cutAnswer = () => {
+    stopSpeech();
+    if (busyRef.current) stopChatRef.current?.();
+  };
 
   // Pause while the tab is hidden; resume when it becomes visible again
   // (mobile browsers suspend the mic while backgrounded anyway).
@@ -2193,6 +2214,7 @@ export function useMicLoop({
   const begin = () => {
     resetError();
     setWanted(true);
+    cutAnswer();
     start();
   };
 

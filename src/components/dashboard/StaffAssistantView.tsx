@@ -222,6 +222,13 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
     // Silence auto-stop hands the just-recorded question here; reuse submit so
     // auth, guards, consume() and the guest path all stay in one place.
     onAutoSubmit: () => {
+      // Recorded while an answer was still streaming (ask-before-finish):
+      // cancel that answer, then send this question as a fresh turn.
+      if (busy) {
+        void stop();
+        window.setTimeout(() => void submit("", true), 60);
+        return;
+      }
       void submit("");
     },
     // Live voice / continuous mic: drop an empty (word-less) recording so the
@@ -296,7 +303,12 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
   // listening — after each answer the recorder re-opens for the next question
   // (same voice-note UI: recording bar, red pulsing mic, reply card; no call
   // screen swap, no layout change). A mic tap while the session is on ends it.
-  const micLoop = useMicLoop({ voiceNote, speechOutput, busy });
+  const micLoop = useMicLoop({
+    voiceNote,
+    speechOutput,
+    busy,
+    stopChat: () => void stop(),
+  });
   useEffect(() => {
     micLoopActiveRef.current = micLoop.active;
   }, [micLoop.active]);
@@ -309,7 +321,10 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
         start: voiceNote.start,
         stop: voiceNote.stop,
         toggle: () => {
-          if (micLoop.active) {
+          // Tap while the mic is listening → close the session. Any other
+          // tap (including mid-answer) opens the mic at once: begin() cuts a
+          // half-finished answer so the next question never has to wait.
+          if (voiceNote.recording) {
             micLoop.stop();
             return;
           }
@@ -717,7 +732,7 @@ export default function StaffAssistantView({ onBack }: { onBack?: () => void }) 
             <MicButton
               state={micState}
               copy={copy}
-              disabled={disabled || (busy && !liveVoice.active && !micLoop.active)}
+              disabled={disabled}
               onActivate={() => setShowVoiceOptions(true)}
             />
             {busy ? (
