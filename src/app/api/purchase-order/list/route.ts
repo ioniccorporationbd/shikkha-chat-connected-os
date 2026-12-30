@@ -1,6 +1,7 @@
 import { callFrappe } from "@/lib/api/frappe";
 import { clearSessionCookie, fromFrappeFailure, jsonFail, jsonOk } from "@/lib/api/respond";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
+import { healMissingInvoices } from "@/lib/purchase-order/invoice";
 
 import type {
   PurchaseOrderListResult,
@@ -52,14 +53,9 @@ function num(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/** Purchase Order always carries its workflow `status`; fall back to docstatus labels. */
+/** The order's status always comes from the backend document (`Purchase Order.status`). */
 function displayStatus(row: Row): string {
-  const status = str(row.status).trim();
-  if (status) return status;
-  const docstatus = num(row.docstatus);
-  if (docstatus === 2) return "Cancelled";
-  if (docstatus === 1) return "Submitted";
-  return "Draft";
+  return str(row.status).trim();
 }
 
 /**
@@ -144,6 +140,12 @@ export async function GET(request: Request) {
       }
     }
   }
+
+  // Self-heal: every submitted order whose backend status is "To Receive and
+  // Bill" must have its linked draft Purchase Invoice. Orders missing it are
+  // healed on the spot through the shikkha_os endpoint (idempotent, bounded,
+  // throttled) — so simply opening this panel is enough.
+  await healMissingInvoices(sid, orders);
 
   const now = new Date();
   const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

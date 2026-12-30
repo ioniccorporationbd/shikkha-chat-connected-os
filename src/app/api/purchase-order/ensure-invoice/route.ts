@@ -56,7 +56,7 @@ export async function POST(request: Request) {
     return jsonOk({
       name,
       docstatus: 1,
-      status: str(poDoc.status) || "To Receive and Bill",
+      status: str(poDoc.status),
       grand_total: num(poDoc.grand_total),
       currency: str(poDoc.currency) || "BDT",
       submitted: true,
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
   return jsonOk({
     name,
     docstatus: 1,
-    status: str(poDoc.status) || "To Receive and Bill",
+    status: str(poDoc.status),
     grand_total: num(poDoc.grand_total),
     currency: str(poDoc.currency) || "BDT",
     submitted: true,

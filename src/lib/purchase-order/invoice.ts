@@ -113,6 +113,44 @@ export interface LinkedInvoiceOutcome {
   unauthorized?: boolean;
 }
 
+/** A submitted order with this backend status still owes its Purchase Invoice. */
+export const BILLABLE_STATUS = "to receive and bill";
+
+const HEAL_THROTTLE_MS = 5 * 60 * 1000;
+const healAttempts = new Map<string, number>();
+
+/**
+ * Self-heal for the requirement "when the Purchase Order status is *To Receive
+ * and Bill*, its draft Purchase Invoice exists": for every such submitted
+ * order that has no linked invoice yet, ask the ERP endpoint for it right now
+ * (desk submit before the on_submit hook was active, bulk submit, older
+ * orders). Idempotent server-side; bounded per call and throttled per order so
+ * a listing can never loop on one failing order. Only the deployed endpoint is
+ * used here — failures stay silent (the panel's explicit button reports them).
+ */
+export async function healMissingInvoices(
+  sid: string,
+  orders: { name: string; docstatus: number; status: string; purchase_invoice: string }[]
+): Promise<void> {
+  const targets = orders
+    .filter(
+      (order) =>
+        order.docstatus === 1 &&
+        !order.purchase_invoice &&
+        order.status.trim().toLowerCase() === BILLABLE_STATUS
+    )
+    .slice(0, 5);
+  if (!targets.length) return;
+  if (healAttempts.size > 500) healAttempts.clear();
+  for (const order of targets) {
+    const last = healAttempts.get(order.name) ?? 0;
+    if (Date.now() - last < HEAL_THROTTLE_MS) continue;
+    healAttempts.set(order.name, Date.now());
+    const ensured = await ensureBackendInvoice(sid, order.name);
+    if (ensured && ensured.invoice) order.purchase_invoice = ensured.invoice;
+  }
+}
+
 /**
  * Make sure the submitted order has its linked **draft** Purchase Invoice
  * (docstatus 0) — never submits it. The ERP app's `Purchase Order.on_submit`

@@ -164,7 +164,7 @@ export async function POST(request: Request) {
   const draftResult: PurchaseOrderResult = {
     name,
     docstatus: 0,
-    status: String(created.status ?? "Draft"),
+    status: String(created.status ?? ""),
     grand_total: Number(created.grand_total ?? 0),
     currency: String(created.currency ?? currency),
     submitted: false,

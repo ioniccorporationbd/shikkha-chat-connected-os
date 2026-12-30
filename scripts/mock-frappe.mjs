@@ -9892,6 +9892,24 @@ const server = createServer(async (request, response) => {
     });
     return;
   }
+  if (method === "mock.drop_purchase_invoice_link") {
+    // Test helper: forget the draft Purchase Invoice linked to a Purchase
+    // Order, reproducing a submitted order whose invoice was never raised
+    // (desk submit before the on_submit hook was active). The list route's
+    // auto-heal must rebuild the linked draft invoice on the next load.
+    const poName = String(url.searchParams.get("po_name") || "").trim();
+    let dropped = "";
+    for (const [name, invoice] of MOCK_PURCHASE_INVOICES) {
+      const linked = (invoice.items || []).some((line) => line.purchase_order === poName);
+      if (linked && Number(invoice.docstatus) === 0) {
+        MOCK_PURCHASE_INVOICES.delete(name);
+        dropped = name;
+        break;
+      }
+    }
+    ok(response, { po_name: poName, dropped });
+    return;
+  }
   if (method === "mock.pay_sales_order") {
     // Harness helper: post a SUBMITTED Payment Entry whose references row
     // points at a Sales Order, so a suite can prove the "delivered and paid"

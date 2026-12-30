@@ -87,7 +87,7 @@ export async function POST(request: Request) {
   const poResult: PurchaseOrderResult = {
     name: str(submitted.name) || name,
     docstatus: 1,
-    status: str(submitted.status) || "To Receive and Bill",
+    status: str(submitted.status) || str(poDoc.status),
     grand_total: num(submitted.grand_total ?? poDoc.grand_total),
     currency: str(submitted.currency) || str(poDoc.currency) || "BDT",
     submitted: true,

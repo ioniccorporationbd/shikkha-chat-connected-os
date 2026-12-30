@@ -295,6 +295,42 @@ try {
     "invoice built from ERPNext's PO->PI mapping (desk Create > Purchase Invoice)"
   );
 
+  // --- auto-heal: a submitted "To Receive and Bill" order WITHOUT its ------
+  // --- invoice gets the linked draft invoice the next time the panel loads -
+  const dropRes = await fetch(
+    `http://127.0.0.1:${MOCK_PORT}/api/method/mock.drop_purchase_invoice_link?po_name=PUR-ORD-2026-00001`
+  );
+  const dropJson = dropRes.ok ? await dropRes.json() : null;
+  const droppedName = dropJson?.message?.data?.dropped ?? "";
+  assert(droppedName === "ACC-PINV-2026-00001", "test setup: the linked draft invoice was removed from the ERP");
+  const beforeHeal = await readMockDocs();
+  assert(
+    (beforeHeal?.purchase_invoices ?? []).length === 0,
+    "submitted order currently has no Purchase Invoice"
+  );
+  assert(beforeHeal?.purchase_orders?.[0]?.status === "To Receive and Bill", "order status is To Receive and Bill");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByText(/PUR-ORD-2026-00001/).first().waitFor({ timeout: 90_000 });
+  const afterHeal = await readMockDocs();
+  const healedPi = (afterHeal?.purchase_invoices ?? [])[0];
+  assert(
+    Boolean(healedPi?.name) && healedPi.name !== "ACC-PINV-2026-00001",
+    "opening the panel re-raised a Purchase Invoice for the submitted order (auto-heal)"
+  );
+  assert(healedPi?.docstatus === 0, "the healed Purchase Invoice is a DRAFT (never submitted)");
+  assert(
+    healedPi?.items?.[0]?.purchase_order === "PUR-ORD-2026-00001",
+    "the healed Purchase Invoice stays linked to the Purchase Order"
+  );
+  const healedRowCreateBtn = await page
+    .locator("tbody tr", { hasText: /PUR-ORD-2026-00001/ })
+    .getByRole("button", { name: /create invoice|ইনভয়েস তৈরি/i })
+    .count();
+  assert(
+    healedRowCreateBtn === 0,
+    "history row no longer offers Create invoice once the healed invoice exists"
+  );
+
   assert(
     consoleLogs.some((line) => line.includes("[purchase-order] context loaded")),
     "console diagnostics emitted on load"
