@@ -79,6 +79,8 @@ export interface PurchaseOrderResult {
   purchase_invoice?: string | null;
   purchase_invoice_submitted?: boolean;
   purchase_invoice_message?: string;
+  /** Which builder produced the invoice payload (ERPNext mapper vs hand-built). */
+  purchase_invoice_source?: "mapped" | "manual";
 }
 
 export interface PurchaseOrderListRow {

@@ -9736,6 +9736,40 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (method === "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice") {
+    // The desk's "Create > Purchase Invoice" mapping for a submitted order.
+    const sourceName = String(url.searchParams.get("source_name") || "");
+    const po = MOCK_PURCHASE_ORDERS.get(sourceName);
+    if (!po) {
+      failure(response, 404, "DoesNotExistError", `Purchase Order ${sourceName} not found.`, "Not Found");
+      return;
+    }
+    if (Number(po.docstatus) !== 1) {
+      failure(response, 417, "ValidationError", "Purchase Order must be submitted.", "Validation Error");
+      return;
+    }
+    ok(response, {
+      doctype: "Purchase Invoice",
+      company: po.company,
+      supplier: po.supplier,
+      supplier_name: po.supplier_name,
+      currency: po.currency || "BDT",
+      conversion_rate: 1,
+      posting_date: po.transaction_date,
+      update_billed_amount_in_purchase_order: 1,
+      items: (po.items || []).map((line) => ({
+        item_code: line.item_code,
+        item_name: line.item_name,
+        qty: line.qty,
+        rate: line.rate,
+        uom: line.uom,
+        warehouse: line.warehouse,
+        purchase_order: po.name,
+        po_detail: line.name,
+      })),
+    });
+    return;
+  }
   if (method === "mock.purchase_docs") {
     // Lets the Purchase Order E2E read back exactly what the portal posted.
     ok(response, {

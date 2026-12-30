@@ -63,12 +63,13 @@ function displayStatus(row: Row): string {
 }
 
 /**
- * Same-origin proxy for the signed-in staff user's Purchase Orders
- * (`frappe.client.get_list` on Purchase Order), feeding the right-side history
- * table on `/userDashboard/purchase-order`. The row also carries the submitted
- * Purchase Invoice raised against the order (from `Purchase Invoice Item`
- * `purchase_order`) so the panel can show both documents, the same way the desk
- * does.
+ * Same-origin proxy for the desk's Purchase Order list
+ * (`/desk/buying/purchase-order` — `frappe.client.get_list` on Purchase Order,
+ * scoped only by the login's ERP read permission, not by owner), feeding the
+ * right-side history table on `/userDashboard/purchase-order`. The row also
+ * carries the Purchase Invoice raised against the order (from `Purchase Invoice
+ * Item` `purchase_order`) so the panel can show both documents, the same way the
+ * desk does.
  */
 export async function GET(request: Request) {
   const sid = readCookie(request, SESSION_COOKIE);
@@ -86,9 +87,7 @@ export async function GET(request: Request) {
     return clearSessionCookie(response);
   }
 
-  const rowsRes = await coreList(sid, LIST_FIELDS, "transaction_date desc, creation desc", [
-    ["owner", "=", user],
-  ]);
+  const rowsRes = await coreList(sid, LIST_FIELDS, "transaction_date desc, creation desc");
   if (!rowsRes.ok) {
     const response = fromFrappeFailure(rowsRes);
     return rowsRes.status === 401 ? clearSessionCookie(response) : response;
@@ -112,10 +111,10 @@ export async function GET(request: Request) {
     }))
     .filter((row) => Boolean(row.name));
 
-  // Link each order to the submitted Purchase Invoice raised against it. The
-  // link lives on the `Purchase Invoice Item` child table (`purchase_order`), so
-  // a login without read permission on child tables just gets no badge here
-  // instead of an error.
+  // Link each order to the Purchase Invoice raised against it (cancelled ones
+  // ignored, a submitted invoice winning over a draft). The link lives on the
+  // `Purchase Invoice Item` child table (`purchase_order`), so a login without
+  // read permission on child tables just gets no badge here instead of an error.
   if (orders.length) {
     const names = orders.map((row) => row.name);
     const invoiceRes = await coreList(
@@ -124,19 +123,24 @@ export async function GET(request: Request) {
       "",
       [
         ["purchase_order", "in", names],
-        ["docstatus", "=", 1],
+        ["docstatus", "!=", 2],
       ],
       "Purchase Invoice Item"
     );
     if (invoiceRes.ok && Array.isArray(invoiceRes.data)) {
-      const byOrder = new Map<string, string>();
+      const byOrder = new Map<string, { name: string; docstatus: number }>();
       for (const row of invoiceRes.data as Row[]) {
         const order = str(row.purchase_order);
         const invoice = str(row.parent);
-        if (order && invoice && !byOrder.has(order)) byOrder.set(order, invoice);
+        if (!order || !invoice) continue;
+        const docstatus = num(row.docstatus);
+        const current = byOrder.get(order);
+        if (!current || (current.docstatus !== 1 && docstatus === 1)) {
+          byOrder.set(order, { name: invoice, docstatus });
+        }
       }
       for (const row of orders) {
-        row.purchase_invoice = byOrder.get(row.name) || "";
+        row.purchase_invoice = byOrder.get(row.name)?.name || "";
       }
     }
   }

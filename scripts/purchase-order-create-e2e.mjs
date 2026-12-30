@@ -237,6 +237,13 @@ try {
     "Purchase Invoice lines point back at the Purchase Order row (purchase_order + po_detail)"
   );
   assert(piDoc?.update_billed_amount_in_purchase_order === 1, "invoice updates the billed amount on the order");
+  if (process.env.PO_DEBUG) {
+    for (const line of consoleLogs) if (line.includes("[purchase-order]")) console.log("  console:", line);
+  }
+  assert(
+    consoleLogs.some((line) => /invoiceSource/.test(line) && /mapped/.test(line)),
+    "invoice built from ERPNext's PO->PI mapping (desk Create > Purchase Invoice)"
+  );
 
   assert(
     consoleLogs.some((line) => line.includes("[purchase-order] context loaded")),
@@ -245,6 +252,10 @@ try {
   assert(
     consoleLogs.some((line) => line.includes("[purchase-order] item detail loaded")),
     "console diagnostics emitted on item pick"
+  );
+  assert(
+    consoleLogs.some((line) => line.includes("[purchase-order] created")),
+    "console diagnostics emitted on create"
   );
   assert(pageErrors.length === 0, `no page errors (${pageErrors.join(" | ") || "none"})`);
 

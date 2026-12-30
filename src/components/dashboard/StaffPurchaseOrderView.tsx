@@ -305,6 +305,13 @@ export default function StaffPurchaseOrderView({ onBack }: { onBack?: () => void
           })),
       };
       const result = await createPurchaseOrder(payload, language);
+      // One plain line (not an object): the browser console keeps the whole
+      // string, so it can be copied straight into a bug report.
+      console.info(
+        `[purchase-order] created order=${result.name} docstatus=${result.docstatus} status=${result.status}` +
+          ` invoice=${result.purchase_invoice ?? ""} invoiceSubmitted=${result.purchase_invoice_submitted ?? false}` +
+          ` invoiceSource=${result.purchase_invoice_source ?? ""} invoiceMessage=${result.purchase_invoice_message ?? ""}`
+      );
       if (result.submitted) {
         toast.success(
           copy.success

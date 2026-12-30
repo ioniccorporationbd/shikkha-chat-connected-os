@@ -20,6 +20,49 @@ function todayDhaka(): string {
   }
 }
 
+/**
+ * ERPNext's own "Create > Purchase Invoice" mapping for a submitted order
+ * (`erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice`,
+ * whitelisted in v16). It fills credit_to, cost_center, expense accounts and the
+ * per-row `purchase_order` / `po_detail` links exactly like the desk does, so the
+ * invoice validates the same way it would for a user clicking Create on the desk.
+ * Returns null when the mapper is unavailable or produced no rows.
+ */
+async function fetchMappedInvoice(sid: string, poName: string): Promise<Row | null> {
+  const res = await callFrappe<Row>(
+    `erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice?source_name=${encodeURIComponent(
+      poName
+    )}`,
+    { sid }
+  );
+  if (!res.ok || !res.data || typeof res.data !== "object") return null;
+  const source = res.data as Row;
+  const rawItems = Array.isArray(source.items) ? (source.items as Row[]) : [];
+  if (!rawItems.length) return null;
+
+  const doc: Row = { doctype: "Purchase Invoice" };
+  for (const [key, value] of Object.entries(source)) {
+    if (key.startsWith("__")) continue;
+    if (key === "name" || key === "idx" || key === "parent" || key === "parentfield" || key === "parenttype") continue;
+    doc[key] = value;
+  }
+  // The portal never receives goods itself: the warehouse keeper posts the
+  // receipt. The billed amount on the order is always updated.
+  doc.update_stock = 0;
+  doc.update_billed_amount_in_purchase_order = 1;
+  doc.items = rawItems.map((line) => {
+    const item: Row = {};
+    for (const [key, value] of Object.entries(line)) {
+      if (key.startsWith("__")) continue;
+      if (key === "name" || key === "idx" || key === "parent" || key === "parentfield" || key === "parenttype") continue;
+      item[key] = value;
+    }
+    if (!item.purchase_order) item.purchase_order = poName;
+    return item;
+  });
+  return doc;
+}
+
 /** Best-effort mirror of a portal-side failure into the ERP Error Log. */
 async function reportServerError(
   sid: string,
@@ -223,7 +266,9 @@ export async function POST(request: Request) {
     return String(poRows[matchIndex].name ?? "");
   });
 
-  const piDoc: Row = {
+  const mappedPi = await fetchMappedInvoice(sid, poResult.name);
+  const invoiceSource: "mapped" | "manual" = mappedPi ? "mapped" : "manual";
+  const piDoc: Row = mappedPi ?? {
     doctype: "Purchase Invoice",
     company,
     supplier,
@@ -265,6 +310,7 @@ export async function POST(request: Request) {
     return jsonOk({
       ...poResult,
       purchase_invoice: null,
+      purchase_invoice_source: invoiceSource,
       purchase_invoice_message: piInsertRes.message || "Purchase Invoice could not be created.",
     });
   }
@@ -279,6 +325,7 @@ export async function POST(request: Request) {
     return jsonOk({
       ...poResult,
       purchase_invoice: null,
+      purchase_invoice_source: invoiceSource,
       purchase_invoice_message: "The ERP did not return the new Purchase Invoice name.",
     });
   }
@@ -300,6 +347,7 @@ export async function POST(request: Request) {
     return jsonOk({
       ...poResult,
       purchase_invoice: piName,
+      purchase_invoice_source: invoiceSource,
       purchase_invoice_submitted: false,
       purchase_invoice_message: piSubmitRes.message || "Purchase Invoice was created as a draft but could not be submitted.",
     });
@@ -308,6 +356,7 @@ export async function POST(request: Request) {
   return jsonOk({
     ...poResult,
     purchase_invoice: piName,
+    purchase_invoice_source: invoiceSource,
     purchase_invoice_submitted: true,
   });
 }
