@@ -322,13 +322,12 @@ try {
     healedPi?.items?.[0]?.purchase_order === "PUR-ORD-2026-00001",
     "the healed Purchase Invoice stays linked to the Purchase Order"
   );
-  const healedRowCreateBtn = await page
-    .locator("tbody tr", { hasText: /PUR-ORD-2026-00001/ })
+  const createInvoiceButtons = await page
     .getByRole("button", { name: /create invoice|ইনভয়েস তৈরি/i })
     .count();
   assert(
-    healedRowCreateBtn === 0,
-    "history row no longer offers Create invoice once the healed invoice exists"
+    createInvoiceButtons === 0,
+    "the history table has no Create-invoice control (invoice creation stays backend-only)"
   );
 
   assert(
