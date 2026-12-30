@@ -49,8 +49,8 @@ export default async function PurchaseOrderPage() {
     redirect(CLIENT_DASHBOARD_PATH);
   }
 
-  // Role gate: only a login holding ALL FOUR roles (Employee + Purchase User +
-  // Purchase Manager + Purchase Master Manager) may open the Purchase Order
+  // Role gate: only a login holding Employee / Purchase User / Purchase Manager /
+  // Purchase Master Manager (or a System Manager) may open the Purchase Order
   // screen. Anyone else lands back on the staff dashboard overview.
   if (result.ok && !canUsePurchaseOrder(result.data.user)) {
     redirect(STAFF_DASHBOARD_PATH);

@@ -683,10 +683,9 @@ export default function DashboardShell({
   const showSalesOrder = !isClient && isSystemUser;
   // "Purchase Order" — the staff create-and-post-a-purchase-order form (which
   // also raises its Purchase Invoice) — sits directly below Proposal (Sales
-  // Order) in the rail. Desk staff panel only, and only for a login holding
-  // ALL FOUR purchasing roles (Employee + Purchase User + Purchase Manager +
-  // Purchase Master Manager); a login missing even one of them does not see
-  // the route.
+  // Order) in the rail. Desk staff panel only, and only for a login that holds
+  // a purchasing role (Employee / Purchase User / Purchase Manager / Purchase
+  // Master Manager); a System Manager (admin) always keeps access.
   const roles = user?.roles ?? [];
   const showPurchaseOrder = !isClient && isSystemUser && canUsePurchaseOrder(user);
   // "AI Assistant" — the staff chat panel — sits directly below the staff
