@@ -53,8 +53,32 @@ function statusLabel(status: string, copy: PurchaseOrderListCopy): string {
 function StatusBadge({ status, copy }: { status: string; copy: PurchaseOrderListCopy }) {
   const key = statusKey(status);
   const label = statusLabel(status, copy);
+  // Solid status pills: বাতিল (Cancelled) → red, প্রাপ্তি ও বিল বাকি
+  // (To Receive and Bill) → green. Every other status keeps the brand pill.
+  const fill =
+    key === "cancelled"
+      ? "var(--color-danger)"
+      : key === "to receive and bill"
+        ? "var(--color-success)"
+        : "";
+  if (fill) {
+    return (
+      <span
+        data-status-badge
+        data-status-key={key}
+        className="inline-flex items-center rounded-full px-2.5 py-1"
+        style={{ background: fill }}
+      >
+        <span className="text-[11.5px] font-semibold text-white">{label}</span>
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_6%,var(--color-white))] px-2.5 py-1">
+    <span
+      data-status-badge
+      data-status-key={key}
+      className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_6%,var(--color-white))] px-2.5 py-1"
+    >
       <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusTone(key) }} />
       <span className="text-[11.5px] font-semibold text-[var(--color-primary)]">{label}</span>
     </span>

@@ -399,6 +399,38 @@ try {
     "the history table has no Create-invoice control (invoice creation stays backend-only)"
   );
 
+  // --- status pill colours: প্রাপ্তি ও বিল বাকি → green, বাতিল → red --------
+  const readBadges = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll("[data-status-badge]")).map((el) => ({
+        key: el.getAttribute("data-status-key"),
+        bg: getComputedStyle(el).backgroundColor,
+        label: (el.textContent || "").trim(),
+      }))
+    );
+  const billBadges = await readBadges();
+  const billBadge = billBadges.find((b) => b.key === "to receive and bill");
+  assert(
+    Boolean(billBadge) && billBadge.bg === "rgb(47, 125, 90)",
+    `প্রাপ্তি ও বিল বাকি status pill has a green background (${billBadge ? billBadge.bg : "missing"})`
+  );
+  const cancelRes = await fetch(
+    `http://127.0.0.1:${MOCK_PORT}/api/method/mock.seed_cancelled_purchase_order`
+  );
+  const cancelJson = cancelRes.ok ? await cancelRes.json() : null;
+  assert(
+    cancelJson?.message?.data?.po_name === "PUR-ORD-2026-00099",
+    "test setup: a cancelled Purchase Order is seeded"
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.getByText(/PUR-ORD-2026-00099/).first().waitFor({ timeout: 90_000 });
+  const cancelledBadges = await readBadges();
+  const cancelBadge = cancelledBadges.find((b) => b.key === "cancelled");
+  assert(
+    Boolean(cancelBadge) && cancelBadge.bg === "rgb(180, 69, 58)",
+    `বাতিল status pill has a red background (${cancelBadge ? cancelBadge.bg : "missing"})`
+  );
+
   assert(
     consoleLogs.some((line) => line.includes("[purchase-order] context loaded")),
     "console diagnostics emitted on load"

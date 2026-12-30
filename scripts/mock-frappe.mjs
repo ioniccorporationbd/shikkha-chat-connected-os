@@ -9915,6 +9915,35 @@ const server = createServer(async (request, response) => {
     });
     return;
   }
+  if (method === "mock.seed_cancelled_purchase_order") {
+    // Test helper: a desk-cancelled Purchase Order so the panel renders the
+    // red "Cancelled / বাতিল" status pill in the history table.
+    const name = "PUR-ORD-2026-00099";
+    const stamp = nowStamp();
+    const supplierDoc = supplierDocs.find((s) => s.name === "SUP-0001");
+    MOCK_PURCHASE_ORDERS.set(name, {
+      doctype: "Purchase Order",
+      name,
+      docstatus: 2,
+      status: "Cancelled",
+      supplier: "SUP-0001",
+      supplier_name: supplierDoc ? supplierDoc.supplier_name : "SUP-0001",
+      company: "MSL",
+      currency: "BDT",
+      transaction_date: "2026-12-24",
+      schedule_date: "2026-12-30",
+      creation: stamp,
+      modified: stamp,
+      items: [],
+      total_qty: 0,
+      net_total: 500,
+      grand_total: 500,
+      rounded_total: 500,
+      purchase_invoice: "",
+    });
+    ok(response, { po_name: name });
+    return;
+  }
   if (method === "mock.drop_purchase_invoice_link") {
     // Test helper: forget the draft Purchase Invoice linked to a Purchase
     // Order, reproducing a submitted order whose invoice was never raised
