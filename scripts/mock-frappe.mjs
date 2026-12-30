@@ -8106,6 +8106,16 @@ const server = createServer(async (request, response) => {
       ok(response, doc);
       return;
     }
+    if (dt === "Purchase Invoice") {
+      const name = url.searchParams.get("name") || "";
+      const doc = MOCK_PURCHASE_INVOICES.get(name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Purchase Invoice ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
     if (dt === "Sales Order") {
       const name = url.searchParams.get("name") || "";
       const doc = MOCK_SALES_ORDERS.get(name) || staffSalesOrderDocs.find((e) => e.name === name);
@@ -8270,6 +8280,7 @@ const server = createServer(async (request, response) => {
       }));
       const total = items.reduce((sum, line) => sum + line.amount, 0);
       const supplierDoc = supplierDocs.find((s) => s.name === doc.supplier);
+      const stamp = nowStamp();
       const created = {
         ...doc,
         name,
@@ -8277,6 +8288,8 @@ const server = createServer(async (request, response) => {
         status: "Draft",
         currency: doc.currency || "BDT",
         supplier_name: supplierDoc ? supplierDoc.supplier_name : doc.supplier,
+        creation: stamp,
+        modified: stamp,
         items,
         total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
         net_total: total,
@@ -8298,6 +8311,7 @@ const server = createServer(async (request, response) => {
       }));
       const total = items.reduce((sum, line) => sum + line.amount, 0);
       const supplierDoc = supplierDocs.find((s) => s.name === doc.supplier);
+      const stamp = nowStamp();
       const created = {
         ...doc,
         name,
@@ -8305,6 +8319,8 @@ const server = createServer(async (request, response) => {
         status: "Draft",
         currency: doc.currency || "BDT",
         supplier_name: supplierDoc ? supplierDoc.supplier_name : doc.supplier,
+        creation: stamp,
+        modified: stamp,
         items,
         total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
         net_total: total,
@@ -8329,12 +8345,15 @@ const server = createServer(async (request, response) => {
       amount: (Number(line.qty) || 0) * (Number(line.rate) || 0),
     }));
     const total = items.reduce((sum, line) => sum + line.amount, 0);
+    const stamp = nowStamp();
     const created = {
       ...doc,
       name,
       docstatus: 0,
       status: "Draft",
       currency: "BDT",
+      creation: stamp,
+      modified: stamp,
       items,
       total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
       net_total: total,
@@ -8353,17 +8372,34 @@ const server = createServer(async (request, response) => {
     const target = ((body && body.doc) || {});
     const doctype = String(target.doctype || "");
     const name = String(target.name || "");
+    // Like Frappe's check_if_latest: the doc you submit must carry the current
+    // `modified` — a {doctype, name} stub fails with TimestampMismatchError.
+    const stale = (storedDoc, docType) => {
+      if (target.modified && target.modified === storedDoc.modified) return false;
+      failure(
+        response,
+        417,
+        "TimestampMismatchError",
+        `Error: ${name} (${docType}) has been modified after you have opened it. Please refresh to get the latest document.`,
+        "Timestamp Mismatch"
+      );
+      return true;
+    };
     const purchaseOrder = MOCK_PURCHASE_ORDERS.get(name);
     if (purchaseOrder && doctype !== "Purchase Invoice") {
+      if (stale(purchaseOrder, "Purchase Order")) return;
       purchaseOrder.docstatus = 1;
       purchaseOrder.status = "To Receive and Bill";
+      purchaseOrder.modified = nowStamp();
       ok(response, purchaseOrder);
       return;
     }
     const purchaseInvoice = MOCK_PURCHASE_INVOICES.get(name);
     if (purchaseInvoice) {
+      if (stale(purchaseInvoice, "Purchase Invoice")) return;
       purchaseInvoice.docstatus = 1;
       purchaseInvoice.status = "Unpaid";
+      purchaseInvoice.modified = nowStamp();
       ok(response, purchaseInvoice);
       return;
     }
@@ -8372,8 +8408,10 @@ const server = createServer(async (request, response) => {
       failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
       return;
     }
+    if (stale(stored, "Sales Order")) return;
     stored.docstatus = 1;
     stored.status = "To Deliver and Bill";
+    stored.modified = nowStamp();
     ok(response, stored);
     return;
   }

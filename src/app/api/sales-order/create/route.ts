@@ -1,4 +1,5 @@
 import { callFrappe } from "@/lib/api/frappe";
+import { submitFreshDocument } from "@/lib/api/frappe-submit";
 import { clearSessionCookie, fromFrappeFailure, jsonFail, jsonOk } from "@/lib/api/respond";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
 import type { SalesOrderCreateInput } from "@/lib/sales-order/types";
@@ -112,11 +113,7 @@ export async function POST(request: Request) {
   }
 
   // Post it: submit the draft so the order is a real, ledger-visible Sales Order.
-  const submitRes = await callFrappe<Row>("frappe.client.submit", {
-    httpMethod: "POST",
-    body: { doc: { doctype: "Sales Order", name } },
-    sid,
-  });
+  const submitRes = await submitFreshDocument(sid, "Sales Order", name);
 
   if (!submitRes.ok) {
     if (submitRes.status === 401) {

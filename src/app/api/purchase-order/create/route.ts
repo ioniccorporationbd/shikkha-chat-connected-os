@@ -1,4 +1,5 @@
 import { callFrappe } from "@/lib/api/frappe";
+import { submitFreshDocument } from "@/lib/api/frappe-submit";
 import { clearSessionCookie, fromFrappeFailure, jsonFail, jsonOk } from "@/lib/api/respond";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
 import type {
@@ -211,11 +212,7 @@ export async function POST(request: Request) {
 
   // 2. Submit the order — a Purchase Invoice can only be raised against a
   //    submitted order, and the desk user expects the finished documents.
-  const submitRes = await callFrappe<Row>("frappe.client.submit", {
-    httpMethod: "POST",
-    body: { doc: { doctype: "Purchase Order", name } },
-    sid,
-  });
+  const submitRes = await submitFreshDocument(sid, "Purchase Order", name);
 
   if (!submitRes.ok) {
     if (submitRes.status === 401) return clearSessionCookie(fromFrappeFailure(submitRes));
@@ -330,11 +327,7 @@ export async function POST(request: Request) {
     });
   }
 
-  const piSubmitRes = await callFrappe<Row>("frappe.client.submit", {
-    httpMethod: "POST",
-    body: { doc: { doctype: "Purchase Invoice", name: piName } },
-    sid,
-  });
+  const piSubmitRes = await submitFreshDocument(sid, "Purchase Invoice", piName);
   if (!piSubmitRes.ok) {
     if (piSubmitRes.status === 401) return clearSessionCookie(fromFrappeFailure(piSubmitRes));
     await reportServerError(sid, "purchase-order:create", piSubmitRes.message || "Purchase Invoice submit failed", {
