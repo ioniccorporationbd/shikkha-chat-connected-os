@@ -96,7 +96,10 @@ export async function ensureBackendInvoice(
 ): Promise<{ invoice: string | null; message: string } | null> {
   const res = await callFrappe<Row>(
     `shikkha_os.api.v1.purchase_order_invoice.ensure_purchase_invoice?po_name=${encodeURIComponent(poName)}`,
-    { sid }
+    // POST, not GET: the endpoint may create the invoice, and Frappe rolls
+    // back writes made during safe HTTP methods (GET/HEAD) — a GET call left
+    // the invoice rolled back after its name was already returned.
+    { sid, httpMethod: "POST" }
   );
   if (!res.ok) return null;
   const data = (res.data ?? {}) as Row;
