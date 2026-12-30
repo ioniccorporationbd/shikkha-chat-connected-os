@@ -77,6 +77,14 @@ export function submitPurchaseOrder(
   return postJson<PurchaseOrderResult>("/api/purchase-order/submit", { name, language });
 }
 
+/** Create (or fetch) the draft Purchase Invoice for an already submitted order. */
+export function ensurePurchaseOrderInvoice(
+  name: string,
+  language: string
+): Promise<PurchaseOrderResult> {
+  return postJson<PurchaseOrderResult>("/api/purchase-order/ensure-invoice", { name, language });
+}
+
 /** The signed-in user's Purchase Orders + totals block (right-side history table). */
 export function fetchPurchaseOrders(language: string): Promise<PurchaseOrderListResult> {
   const params = new URLSearchParams({ language, _ts: String(Date.now()) });

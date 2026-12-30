@@ -256,6 +256,25 @@ try {
   assert(true, "details popup shows the Purchase Invoice raised against the order");
   await page.keyboard.press("Escape");
 
+  // --- repair endpoint: idempotent, returns the same linked draft invoice ---
+  const ensureRes = await page.evaluate(async () => {
+    const res = await fetch("/api/purchase-order/ensure-invoice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "PUR-ORD-2026-00001", language: "en" }),
+    });
+    return { status: res.status, json: await res.json().catch(() => null) };
+  });
+  assert(ensureRes.status === 200, `ensure-invoice responds 200 (got ${ensureRes.status})`);
+  assert(
+    ensureRes.json?.data?.purchase_invoice === "ACC-PINV-2026-00001",
+    "ensure-invoice hands back the existing linked invoice (idempotent)"
+  );
+  assert(
+    ensureRes.json?.data?.purchase_invoice_submitted === false,
+    "ensure-invoice leaves the invoice as a draft"
+  );
+
   // --- every mocked document actually posted -----------------------------
   const postedData = await readMockDocs();
   const poDoc = postedData?.purchase_orders?.[0];

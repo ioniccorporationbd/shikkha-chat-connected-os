@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiDollarSign,
   FiEye,
+  FiFilePlus,
   FiLayers,
   FiPackage,
   FiRotateCcw,
@@ -30,6 +31,7 @@ import { formatAmount, formatDate } from "@/lib/payment-entry/format";
 import { statusTone } from "@/lib/payment-entry/status";
 import { toast } from "@/lib/ui/toast";
 import {
+  ensurePurchaseOrderInvoice,
   fetchPurchaseOrderDetail,
   fetchPurchaseOrders,
   submitPurchaseOrder,
@@ -128,6 +130,7 @@ export default function StaffPurchaseOrderHistoryPanel({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [submittingName, setSubmittingName] = useState("");
+  const [ensuringName, setEnsuringName] = useState("");
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [amountDraft, setAmountDraft] = useState<AmountFilter>(EMPTY_AMOUNT);
@@ -346,6 +349,52 @@ export default function StaffPurchaseOrderHistoryPanel({
     [language, copy, load, submittingName]
   );
 
+  /**
+   * Repair path: a submitted order that has no linked Purchase Invoice yet
+   * (desk submit before the ERP hook was active, bulk submit, or an older
+   * order) gets its draft invoice created from the panel. Server-side the call
+   * is idempotent — an existing linked invoice is returned, never a second one.
+   */
+  const ensureInvoice = useCallback(
+    async (row: PurchaseOrderListRow) => {
+      if (ensuringName || submittingName) return;
+      setEnsuringName(row.name);
+      try {
+        const result = await ensurePurchaseOrderInvoice(row.name, language);
+        console.info(
+          `[purchase-order] ensure-invoice order=${result.name} invoice=${result.purchase_invoice ?? ""}` +
+            ` invoiceSource=${result.purchase_invoice_source ?? ""} invoiceMessage=${result.purchase_invoice_message ?? ""}`
+        );
+        if (result.purchase_invoice) {
+          toast.success(
+            copy.ensureInvoiceSuccess
+              .replace("{name}", result.name)
+              .replace("{invoice}", result.purchase_invoice)
+          );
+        } else {
+          toast.warning(
+            copy.ensureInvoiceNoInvoice.replace(
+              "{reason}",
+              result.purchase_invoice_message || copy.ensureInvoiceError
+            )
+          );
+          reportClientError({
+            scope: "purchase-order:invoice",
+            message: `order=${result.name} invoice_refused=${result.purchase_invoice_message || "unknown"}`,
+          });
+        }
+        await load();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : copy.ensureInvoiceError;
+        toast.error(message);
+        reportClientError({ scope: "purchase-order:ensure-invoice", message });
+      } finally {
+        setEnsuringName("");
+      }
+    },
+    [language, copy, load, ensuringName, submittingName]
+  );
+
   return (
     <section className="flex flex-col gap-4">
       <header className="flex items-center gap-3">
@@ -527,6 +576,21 @@ export default function StaffPurchaseOrderHistoryPanel({
                                   </span>
                                   <span className="pointer-events-none">
                                     {submittingName === row.name ? copy.submittingDraft : copy.submitDraft}
+                                  </span>
+                                </button>
+                              ) : null}
+                              {Number(row.docstatus) === 1 && !row.purchase_invoice ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void ensureInvoice(row)}
+                                  disabled={ensuringName === row.name}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-action)_30%,transparent)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--color-action)] transition hover:bg-[color-mix(in_srgb,var(--color-action)_7%,var(--color-white))] disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <span className="pointer-events-none">
+                                    <FiFilePlus size={12} />
+                                  </span>
+                                  <span className="pointer-events-none">
+                                    {ensuringName === row.name ? copy.ensuringInvoice : copy.ensureInvoice}
                                   </span>
                                 </button>
                               ) : null}

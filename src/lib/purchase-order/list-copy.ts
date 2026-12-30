@@ -28,6 +28,11 @@ export interface PurchaseOrderListCopy extends ListFilterCopy, ListPaginationCop
   submitDraftSuccess: string;
   submitDraftNoInvoice: string;
   submitDraftError: string;
+  ensureInvoice: string;
+  ensuringInvoice: string;
+  ensureInvoiceSuccess: string;
+  ensureInvoiceNoInvoice: string;
+  ensureInvoiceError: string;
   close: string;
   detailsHeading: string;
   filterInvalidAmount: string;
@@ -101,6 +106,11 @@ const BN: Omit<PurchaseOrderListCopy, keyof ListFilterCopy | keyof ListPaginatio
   submitDraftSuccess: "পারচেজ অর্ডার {name} সাবমিট হয়েছে — পারচেজ ইনভয়েস {invoice} খসড়া হিসেবে তৈরি হয়েছে।",
   submitDraftNoInvoice: "পারচেজ অর্ডার {name} সাবমিট হয়েছে, কিন্তু পারচেজ ইনভয়েস তৈরি হয়নি: {reason}",
   submitDraftError: "পারচেজ অর্ডার সাবমিট করা যায়নি।",
+  ensureInvoice: "ইনভয়েস তৈরি করুন",
+  ensuringInvoice: "ইনভয়েস তৈরি হচ্ছে…",
+  ensureInvoiceSuccess: "পারচেজ অর্ডার {name} এর জন্য পারচেজ ইনভয়েস {invoice} খসড়া হিসেবে তৈরি হয়েছে।",
+  ensureInvoiceNoInvoice: "পারচেজ ইনভয়েস তৈরি হয়নি: {reason}",
+  ensureInvoiceError: "পারচেজ ইনভয়েস তৈরি করা যায়নি।",
   close: "বন্ধ করুন",
   detailsHeading: "পারচেজ অর্ডার বিবরণ",
   filterInvalidAmount: "সঠিক পরিমাণ লিখুন (০ বা তার বেশি)।",
@@ -185,6 +195,11 @@ const EN: Omit<PurchaseOrderListCopy, keyof ListFilterCopy | keyof ListPaginatio
   submitDraftSuccess: "Purchase Order {name} submitted — Purchase Invoice {invoice} created as a draft.",
   submitDraftNoInvoice: "Purchase Order {name} submitted, but the Purchase Invoice could not be created: {reason}",
   submitDraftError: "Could not submit the purchase order.",
+  ensureInvoice: "Create invoice",
+  ensuringInvoice: "Creating invoice…",
+  ensureInvoiceSuccess: "Purchase Invoice {invoice} created as a draft for Purchase Order {name}.",
+  ensureInvoiceNoInvoice: "The Purchase Invoice could not be created: {reason}",
+  ensureInvoiceError: "Could not create the purchase invoice.",
   close: "Close",
   detailsHeading: "Purchase Order details",
   filterInvalidAmount: "Enter a valid amount (0 or more).",
