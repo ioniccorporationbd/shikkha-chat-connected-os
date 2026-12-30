@@ -82,7 +82,7 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
       ? `${window.location.origin}${rawLogo}`
       : rawLogo;
   const logoHtml = logoHref
-    ? `<img class="brand-logo" src="${escapeHtml(logoHref)}" alt="${escapeHtml(brand)} logo" />`
+    ? `<img class="brand-logo" src="${escapeHtml(logoHref)}" alt="logo" />`
     : "";
   let generated = "";
   try {
@@ -136,6 +136,21 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
     ? `<p class="subtitle">${escapeHtml(input.subtitle)}</p>`
     : "";
 
+  // Print header: with a logoUrl the logo is centred at the top of the page and
+  // the "Shikkha Chat. / Connected Operating System" wordmark text is left out
+  // entirely. Without a logoUrl panels keep the original text header.
+  const headerHtml = logoHref
+    ? `<div class="brandbar centered">
+    ${logoHtml}
+    <div class="doc-meta">Generated: ${escapeHtml(generated)}</div>
+  </div>`
+    : `<div class="brandbar">
+    <div>
+      <div class="brand">${escapeHtml(brand)}<span class="dot">.</span></div>
+      <div class="brand-sub">Connected Operating System</div>
+    </div>
+    <div class="doc-meta">Generated: ${escapeHtml(generated)}</div>
+  </div>`;
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(input.title)} — ${escapeHtml(brand)}</title>
@@ -153,8 +168,9 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
   }
   .doc { max-width: 190mm; margin: 0 auto; }
   .brandbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 3px solid #e00516; }
-  .brand-left { display: flex; align-items: center; gap: 12px; }
-  .brand-logo { height: 46px; width: auto; display: block; }
+  .brandbar.centered { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; }
+  .brandbar.centered .doc-meta { text-align: center; }
+  .brand-logo { height: 64px; width: auto; display: block; margin: 0 auto; }
   .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #032521; }
   .brand .dot { color: #e00516; }
   .brand-sub { font-size: 10.5px; color: #6b7a76; margin-top: 2px; font-family: "Inter", system-ui, sans-serif; letter-spacing: 0.02em; }
@@ -180,16 +196,7 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
   .doc-footer { margin-top: 26px; padding-top: 10px; border-top: 1px solid #e2e8e5; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 10px; color: #8a9793; font-family: "Inter", system-ui, sans-serif; }
 </style></head>
 <body><div class="doc">
-  <div class="brandbar">
-    <div class="brand-left">
-      ${logoHtml}
-      <div>
-        <div class="brand">${escapeHtml(brand)}<span class="dot">.</span></div>
-        <div class="brand-sub">Connected Operating System</div>
-      </div>
-    </div>
-    <div class="doc-meta">Generated: ${escapeHtml(generated)}</div>
-  </div>
+  ${headerHtml}
   <div class="doc-title">
     <div class="eyebrow">${escapeHtml(input.eyebrow)}</div>
     <h1>${escapeHtml(input.title)}</h1>

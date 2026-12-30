@@ -311,6 +311,18 @@ try {
     ),
     "the logo sits at the top of the print page, above the document title"
   );
+  assert(
+    Boolean(printProbe && printProbe.html.includes("brandbar centered")),
+    "print header is centred (logo in the middle of the page)"
+  );
+  assert(
+    Boolean(printProbe && !printProbe.html.includes("Connected Operating System")),
+    "print header no longer carries the Connected Operating System text"
+  );
+  assert(
+    Boolean(printProbe && !printProbe.html.includes('class="brand"')),
+    "print header no longer carries the Shikkha Chat wordmark text"
+  );
   await page.keyboard.press("Escape");
 
   // --- repair endpoint: idempotent, returns the same linked draft invoice ---
