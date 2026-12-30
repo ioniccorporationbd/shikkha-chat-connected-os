@@ -23,6 +23,11 @@ export interface PurchaseOrderListCopy extends ListFilterCopy, ListPaginationCop
   noMatchHint: string;
   clearFilters: string;
   viewDetails: string;
+  submitDraft: string;
+  submittingDraft: string;
+  submitDraftSuccess: string;
+  submitDraftNoInvoice: string;
+  submitDraftError: string;
   close: string;
   detailsHeading: string;
   filterInvalidAmount: string;
@@ -91,6 +96,11 @@ const BN: Omit<PurchaseOrderListCopy, keyof ListFilterCopy | keyof ListPaginatio
   noMatchHint: "ফিল্টার বদলে আবার চেষ্টা করুন অথবা ফিল্টার মুছে দিন।",
   clearFilters: "ফিল্টার মুছুন",
   viewDetails: "বিস্তারিত দেখুন",
+  submitDraft: "সাবমিট করুন",
+  submittingDraft: "সাবমিট হচ্ছে…",
+  submitDraftSuccess: "পারচেজ অর্ডার {name} সাবমিট হয়েছে — পারচেজ ইনভয়েস {invoice} খসড়া হিসেবে তৈরি হয়েছে।",
+  submitDraftNoInvoice: "পারচেজ অর্ডার {name} সাবমিট হয়েছে, কিন্তু পারচেজ ইনভয়েস তৈরি হয়নি: {reason}",
+  submitDraftError: "পারচেজ অর্ডার সাবমিট করা যায়নি।",
   close: "বন্ধ করুন",
   detailsHeading: "পারচেজ অর্ডার বিবরণ",
   filterInvalidAmount: "সঠিক পরিমাণ লিখুন (০ বা তার বেশি)।",
@@ -170,6 +180,11 @@ const EN: Omit<PurchaseOrderListCopy, keyof ListFilterCopy | keyof ListPaginatio
   noMatchHint: "Adjust the filters or clear them and try again.",
   clearFilters: "Clear filters",
   viewDetails: "View details",
+  submitDraft: "Submit",
+  submittingDraft: "Submitting…",
+  submitDraftSuccess: "Purchase Order {name} submitted — Purchase Invoice {invoice} created as a draft.",
+  submitDraftNoInvoice: "Purchase Order {name} submitted, but the Purchase Invoice could not be created: {reason}",
+  submitDraftError: "Could not submit the purchase order.",
   close: "Close",
   detailsHeading: "Purchase Order details",
   filterInvalidAmount: "Enter a valid amount (0 or more).",

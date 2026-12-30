@@ -7,6 +7,7 @@ import {
   FiLayers,
   FiPackage,
   FiRotateCcw,
+  FiSend,
   FiUser,
 } from "react-icons/fi";
 
@@ -27,7 +28,12 @@ import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
 import { formatAmount, formatDate } from "@/lib/payment-entry/format";
 import { statusTone } from "@/lib/payment-entry/status";
-import { fetchPurchaseOrderDetail, fetchPurchaseOrders } from "@/lib/purchase-order/api";
+import { toast } from "@/lib/ui/toast";
+import {
+  fetchPurchaseOrderDetail,
+  fetchPurchaseOrders,
+  submitPurchaseOrder,
+} from "@/lib/purchase-order/api";
 import { purchaseOrderListCopyFor, type PurchaseOrderListCopy } from "@/lib/purchase-order/list-copy";
 import type {
   PurchaseOrderDetail,
@@ -121,6 +127,7 @@ export default function StaffPurchaseOrderHistoryPanel({
   const [detailMeta, setDetailMeta] = useState<PurchaseOrderDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [submittingName, setSubmittingName] = useState("");
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [amountDraft, setAmountDraft] = useState<AmountFilter>(EMPTY_AMOUNT);
@@ -294,6 +301,51 @@ export default function StaffPurchaseOrderHistoryPanel({
     [language, copy.detailError]
   );
 
+  /**
+   * Submit a draft Purchase Order; the server then raises its linked Purchase
+   * Invoice as a draft. Logs one plain console line and reports failures the
+   * same way as the rest of the portal (console + Error Log).
+   */
+  const submitDraft = useCallback(
+    async (row: PurchaseOrderListRow) => {
+      if (submittingName) return;
+      setSubmittingName(row.name);
+      try {
+        const result = await submitPurchaseOrder(row.name, language);
+        console.info(
+          `[purchase-order] submitted order=${result.name} docstatus=${result.docstatus} status=${result.status}` +
+            ` invoice=${result.purchase_invoice ?? ""} invoiceSubmitted=${result.purchase_invoice_submitted ?? false}` +
+            ` invoiceSource=${result.purchase_invoice_source ?? ""} invoiceMessage=${result.purchase_invoice_message ?? ""}`
+        );
+        if (result.purchase_invoice) {
+          toast.success(
+            copy.submitDraftSuccess
+              .replace("{name}", result.name)
+              .replace("{invoice}", result.purchase_invoice)
+          );
+        } else {
+          toast.warning(
+            copy.submitDraftNoInvoice
+              .replace("{name}", result.name)
+              .replace("{reason}", result.purchase_invoice_message || copy.submitDraftError)
+          );
+          reportClientError({
+            scope: "purchase-order:invoice",
+            message: `order=${result.name} invoice_refused=${result.purchase_invoice_message || "unknown"}`,
+          });
+        }
+        await load();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : copy.submitDraftError;
+        toast.error(message);
+        reportClientError({ scope: "purchase-order:submit", message });
+      } finally {
+        setSubmittingName("");
+      }
+    },
+    [language, copy, load, submittingName]
+  );
+
   return (
     <section className="flex flex-col gap-4">
       <header className="flex items-center gap-3">
@@ -462,16 +514,33 @@ export default function StaffPurchaseOrderHistoryPanel({
                             <StatusBadge status={row.status} copy={copy} />
                           </td>
                           <td className="whitespace-nowrap px-3 py-3">
-                            <button
-                              type="button"
-                              onClick={() => void openDetails(row)}
-                              className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-action)_30%,transparent)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--color-action)] transition hover:bg-[color-mix(in_srgb,var(--color-action)_7%,var(--color-white))]"
-                            >
-                              <span className="pointer-events-none">
-                                <FiEye size={12} />
-                              </span>
-                              <span className="pointer-events-none">{copy.viewDetails}</span>
-                            </button>
+                            <div className="flex items-center gap-2">
+                              {Number(row.docstatus) === 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void submitDraft(row)}
+                                  disabled={submittingName === row.name}
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--color-action)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--color-white)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  <span className="pointer-events-none">
+                                    <FiSend size={12} />
+                                  </span>
+                                  <span className="pointer-events-none">
+                                    {submittingName === row.name ? copy.submittingDraft : copy.submitDraft}
+                                  </span>
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={() => void openDetails(row)}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-action)_30%,transparent)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--color-action)] transition hover:bg-[color-mix(in_srgb,var(--color-action)_7%,var(--color-white))]"
+                              >
+                                <span className="pointer-events-none">
+                                  <FiEye size={12} />
+                                </span>
+                                <span className="pointer-events-none">{copy.viewDetails}</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}

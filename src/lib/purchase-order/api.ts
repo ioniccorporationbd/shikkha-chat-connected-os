@@ -61,12 +61,20 @@ export function fetchPurchaseOrderItemDetail(
   return getJson<ItemDetail>(`/api/purchase-order/item-detail?${params.toString()}`);
 }
 
-/** Create the Purchase Order, post it, and raise + post its Purchase Invoice. */
+/** Create the Purchase Order as a draft (docstatus 0). */
 export function createPurchaseOrder(
   values: PurchaseOrderCreateInput,
   language: string
 ): Promise<PurchaseOrderResult> {
   return postJson<PurchaseOrderResult>("/api/purchase-order/create", { data: values, language });
+}
+
+/** Submit a draft Purchase Order and raise its linked Purchase Invoice as a draft. */
+export function submitPurchaseOrder(
+  name: string,
+  language: string
+): Promise<PurchaseOrderResult> {
+  return postJson<PurchaseOrderResult>("/api/purchase-order/submit", { name, language });
 }
 
 /** The signed-in user's Purchase Orders + totals block (right-side history table). */

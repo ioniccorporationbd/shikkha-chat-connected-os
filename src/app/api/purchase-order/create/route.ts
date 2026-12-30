@@ -1,5 +1,4 @@
 import { callFrappe } from "@/lib/api/frappe";
-import { submitFreshDocument } from "@/lib/api/frappe-submit";
 import { clearSessionCookie, fromFrappeFailure, jsonFail, jsonOk } from "@/lib/api/respond";
 import { readCookie, SESSION_COOKIE } from "@/lib/auth/session";
 import type {
@@ -19,49 +18,6 @@ function todayDhaka(): string {
   } catch {
     return new Date().toISOString().slice(0, 10);
   }
-}
-
-/**
- * ERPNext's own "Create > Purchase Invoice" mapping for a submitted order
- * (`erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice`,
- * whitelisted in v16). It fills credit_to, cost_center, expense accounts and the
- * per-row `purchase_order` / `po_detail` links exactly like the desk does, so the
- * invoice validates the same way it would for a user clicking Create on the desk.
- * Returns null when the mapper is unavailable or produced no rows.
- */
-async function fetchMappedInvoice(sid: string, poName: string): Promise<Row | null> {
-  const res = await callFrappe<Row>(
-    `erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice?source_name=${encodeURIComponent(
-      poName
-    )}`,
-    { sid }
-  );
-  if (!res.ok || !res.data || typeof res.data !== "object") return null;
-  const source = res.data as Row;
-  const rawItems = Array.isArray(source.items) ? (source.items as Row[]) : [];
-  if (!rawItems.length) return null;
-
-  const doc: Row = { doctype: "Purchase Invoice" };
-  for (const [key, value] of Object.entries(source)) {
-    if (key.startsWith("__")) continue;
-    if (key === "name" || key === "idx" || key === "parent" || key === "parentfield" || key === "parenttype") continue;
-    doc[key] = value;
-  }
-  // The portal never receives goods itself: the warehouse keeper posts the
-  // receipt. The billed amount on the order is always updated.
-  doc.update_stock = 0;
-  doc.update_billed_amount_in_purchase_order = 1;
-  doc.items = rawItems.map((line) => {
-    const item: Row = {};
-    for (const [key, value] of Object.entries(line)) {
-      if (key.startsWith("__")) continue;
-      if (key === "name" || key === "idx" || key === "parent" || key === "parentfield" || key === "parenttype") continue;
-      item[key] = value;
-    }
-    if (!item.purchase_order) item.purchase_order = poName;
-    return item;
-  });
-  return doc;
 }
 
 /** Best-effort mirror of a portal-side failure into the ERP Error Log. */
@@ -85,20 +41,14 @@ async function reportServerError(
 }
 
 /**
- * Create a **Purchase Order** and, from the submitted order, its **Purchase
- * Invoice** — the two documents the desk user would otherwise create by hand
- * (`/desk/buying/purchase-order` then `/desk/accounts/purchase-invoice`).
+ * Create a **Purchase Order** as a **DRAFT** (docstatus 0) — the same starting
+ * point as pressing Save on `/desk/buying/purchase-order`.
  *
- * Everything goes through the ERP's CORE API with the caller's own session
- * (`frappe.client.insert` / `frappe.client.submit`), so no custom backend method
- * has to be deployed and the caller's permissions still apply.
- *
- * Flow: insert PO (draft) -> submit PO -> insert PI linked to the PO
- * (`purchase_order` + `po_detail`, qty/rate taken from the PO) -> submit PI.
- * If the PO cannot be posted the draft is returned with the refusal reason; if
- * the PO posts but the invoice does not, the PO result comes back with
- * `purchase_invoice: null` and the invoice refusal reason, and the failure is
- * written to the ERP Error Log (`/desk/system/error-log`).
+ * The order is NOT submitted here: the user submits it from the history table
+ * (`POST /api/purchase-order/submit`), and only then is the linked Purchase
+ * Invoice raised as a draft. Everything goes through the ERP's CORE API with
+ * the caller's own session (`frappe.client.insert`), so no custom backend
+ * method has to be deployed and the caller's permissions still apply.
  */
 export async function POST(request: Request) {
   const sid = readCookie(request, SESSION_COOKIE);
@@ -210,146 +160,15 @@ export async function POST(request: Request) {
     return jsonFail("The ERP did not return the new Purchase Order name.", "no_name", 502);
   }
 
-  // 2. Submit the order — a Purchase Invoice can only be raised against a
-  //    submitted order, and the desk user expects the finished documents.
-  const submitRes = await submitFreshDocument(sid, "Purchase Order", name);
-
-  if (!submitRes.ok) {
-    if (submitRes.status === 401) return clearSessionCookie(fromFrappeFailure(submitRes));
-    await reportServerError(sid, "purchase-order:create", submitRes.message || "Purchase Order submit failed", {
-      stage: "po-submit",
-      name,
-      error: submitRes.message,
-      status: submitRes.status,
-    });
-    // Creation worked, posting did not: report the draft + the refusal reason.
-    const draftResult: PurchaseOrderResult = {
-      name,
-      docstatus: 0,
-      status: String(created.status ?? "Draft"),
-      grand_total: Number(created.grand_total ?? 0),
-      currency: String(created.currency ?? currency),
-      submitted: false,
-      submit_message: submitRes.message,
-      purchase_invoice: null,
-      purchase_invoice_message: "Purchase Invoice was not created because the order is still a draft.",
-    };
-    return jsonOk(draftResult);
-  }
-
-  const submitted = (submitRes.data ?? {}) as Row;
-  const poResult: PurchaseOrderResult = {
-    name: String(submitted.name ?? name),
-    docstatus: Number(submitted.docstatus ?? 1),
-    status: String(submitted.status ?? "To Receive and Bill"),
-    grand_total: Number(submitted.grand_total ?? created.grand_total ?? 0),
-    currency: String(submitted.currency ?? created.currency ?? currency),
-    submitted: Number(submitted.docstatus ?? 1) === 1,
+  // 2. Done — the order stays a draft until the user submits it from the list.
+  const draftResult: PurchaseOrderResult = {
+    name,
+    docstatus: 0,
+    status: String(created.status ?? "Draft"),
+    grand_total: Number(created.grand_total ?? 0),
+    currency: String(created.currency ?? currency),
+    submitted: false,
     purchase_invoice: null,
   };
-
-  // 3. Purchase Invoice linked to the submitted order.
-  const poRows = Array.isArray(submitted.items) ? (submitted.items as Row[]) : [];
-  const usedRows = new Set<number>();
-  const poItemNames: string[] = items.map((item, index) => {
-    let matchIndex = poRows.findIndex(
-      (row, rowIndex) => !usedRows.has(rowIndex) && String(row.item_code ?? "") === item.item_code
-    );
-    if (matchIndex < 0) {
-      matchIndex = poRows.findIndex((row, rowIndex) => !usedRows.has(rowIndex) && Number(row.idx ?? 0) === index + 1);
-    }
-    if (matchIndex < 0) return "";
-    usedRows.add(matchIndex);
-    return String(poRows[matchIndex].name ?? "");
-  });
-
-  const mappedPi = await fetchMappedInvoice(sid, poResult.name);
-  const invoiceSource: "mapped" | "manual" = mappedPi ? "mapped" : "manual";
-  const piDoc: Row = mappedPi ?? {
-    doctype: "Purchase Invoice",
-    company,
-    supplier,
-    posting_date: transactionDate,
-    bill_date: transactionDate,
-    update_stock: 0,
-    update_billed_amount_in_purchase_order: 1,
-    ignore_pricing_rule: 1,
-    currency,
-    conversion_rate: 1,
-    plc_conversion_rate: 1,
-    ...(buyingPriceList ? { buying_price_list: buyingPriceList } : {}),
-    items: items.map((item, index) => ({
-      item_code: item.item_code,
-      qty: item.qty,
-      rate: item.rate,
-      price_list_rate: item.rate,
-      conversion_factor: 1,
-      warehouse: item.warehouse || setWarehouse,
-      purchase_order: poResult.name,
-      ...(poItemNames[index] ? { po_detail: poItemNames[index] } : {}),
-      ...(item.uom ? { uom: item.uom } : {}),
-    })),
-  };
-
-  const piInsertRes = await callFrappe<Row>("frappe.client.insert", {
-    httpMethod: "POST",
-    body: { doc: piDoc },
-    sid,
-  });
-  if (!piInsertRes.ok) {
-    if (piInsertRes.status === 401) return clearSessionCookie(fromFrappeFailure(piInsertRes));
-    await reportServerError(sid, "purchase-order:create", piInsertRes.message || "Purchase Invoice insert failed", {
-      stage: "pi-insert",
-      purchase_order: poResult.name,
-      error: piInsertRes.message,
-      status: piInsertRes.status,
-    });
-    return jsonOk({
-      ...poResult,
-      purchase_invoice: null,
-      purchase_invoice_source: invoiceSource,
-      purchase_invoice_message: piInsertRes.message || "Purchase Invoice could not be created.",
-    });
-  }
-
-  const piCreated = (piInsertRes.data ?? {}) as Row;
-  const piName = String(piCreated.name ?? "");
-  if (!piName) {
-    await reportServerError(sid, "purchase-order:create", "Purchase Invoice insert returned no name", {
-      stage: "pi-insert",
-      purchase_order: poResult.name,
-    });
-    return jsonOk({
-      ...poResult,
-      purchase_invoice: null,
-      purchase_invoice_source: invoiceSource,
-      purchase_invoice_message: "The ERP did not return the new Purchase Invoice name.",
-    });
-  }
-
-  const piSubmitRes = await submitFreshDocument(sid, "Purchase Invoice", piName);
-  if (!piSubmitRes.ok) {
-    if (piSubmitRes.status === 401) return clearSessionCookie(fromFrappeFailure(piSubmitRes));
-    await reportServerError(sid, "purchase-order:create", piSubmitRes.message || "Purchase Invoice submit failed", {
-      stage: "pi-submit",
-      purchase_order: poResult.name,
-      purchase_invoice: piName,
-      error: piSubmitRes.message,
-      status: piSubmitRes.status,
-    });
-    return jsonOk({
-      ...poResult,
-      purchase_invoice: piName,
-      purchase_invoice_source: invoiceSource,
-      purchase_invoice_submitted: false,
-      purchase_invoice_message: piSubmitRes.message || "Purchase Invoice was created as a draft but could not be submitted.",
-    });
-  }
-
-  return jsonOk({
-    ...poResult,
-    purchase_invoice: piName,
-    purchase_invoice_source: invoiceSource,
-    purchase_invoice_submitted: true,
-  });
+  return jsonOk(draftResult);
 }

@@ -308,43 +308,18 @@ export default function StaffPurchaseOrderView({ onBack }: { onBack?: () => void
       // One plain line (not an object): the browser console keeps the whole
       // string, so it can be copied straight into a bug report.
       console.info(
-        `[purchase-order] created order=${result.name} docstatus=${result.docstatus} status=${result.status}` +
-          ` invoice=${result.purchase_invoice ?? ""} invoiceSubmitted=${result.purchase_invoice_submitted ?? false}` +
-          ` invoiceSource=${result.purchase_invoice_source ?? ""} invoiceMessage=${result.purchase_invoice_message ?? ""}`
+        `[purchase-order] created order=${result.name} docstatus=${result.docstatus} status=${result.status} draft=true`
       );
-      if (result.submitted) {
-        toast.success(
-          copy.success
-            .replace("{name}", result.name)
-            .replace("{status}", result.status)
-            .replace("{total}", formatAmount(result.grand_total, result.currency || currency, language))
-            .replace("{invoice}", result.purchase_invoice || "")
-        );
-        if (result.purchase_invoice_message) {
-          toast.warning(result.purchase_invoice_message);
-          reportClientError({
-            scope: "purchase-order:invoice",
-            message: `order=${result.name} invoice_refused=${result.purchase_invoice_message}`,
-          });
-        }
-        resetForm();
-        setHistoryToken((token) => token + 1);
-        setFormOpen(false);
-      } else {
-        // The draft was created but posting was refused — surface the why.
-        toast.warning(
-          copy.draftOnly
-            .replace("{name}", result.name)
-            .replace("{reason}", result.submit_message || copy.submitError)
-        );
-        reportClientError({
-          scope: "purchase-order:submit",
-          message: `created=${result.name} submit_refused=${result.submit_message || "unknown"}`,
-        });
-        resetForm();
-        setHistoryToken((token) => token + 1);
-        setFormOpen(false);
-      }
+      // The order is only a draft now; the linked Purchase Invoice is raised
+      // when the order is submitted from the history table.
+      toast.success(
+        copy.draftSaved
+          .replace("{name}", result.name)
+          .replace("{total}", formatAmount(result.grand_total, result.currency || currency, language))
+      );
+      resetForm();
+      setHistoryToken((token) => token + 1);
+      setFormOpen(false);
     } catch (error) {
       const message = error instanceof Error ? error.message : copy.submitError;
       toast.error(message);
@@ -673,8 +648,7 @@ interface Copy {
   submit: string;
   reset: string;
   submitting: string;
-  success: string;
-  draftOnly: string;
+  draftSaved: string;
   submitError: string;
   errCompany: string;
   errSupplier: string;
@@ -724,12 +698,11 @@ const EN: Copy = {
   colAction: "Action",
   totalQty: "Total qty",
   totalAmount: "Grand total",
-  submit: "Create & post purchase order",
+  submit: "Create purchase order (draft)",
   reset: "Reset",
-  submitting: "Posting…",
-  success: "Purchase Order {name} posted ({status}) — total {total}. Purchase Invoice: {invoice}.",
-  draftOnly:
-    "Purchase Order {name} was saved as a DRAFT but could not be posted: {reason}. Check the Submit permission on Purchase Order for this login.",
+  submitting: "Saving…",
+  draftSaved:
+    "Purchase Order {name} saved as DRAFT — total {total}. Submit it from the history table to create its Purchase Invoice.",
   submitError: "Could not create the purchase order.",
   errCompany: "Choose a company.",
   errSupplier: "Choose a supplier.",
@@ -777,12 +750,11 @@ const BN: Copy = {
   colAction: "অ্যাকশন",
   totalQty: "মোট পরিমাণ",
   totalAmount: "সর্বমোট",
-  submit: "পারচেজ অর্ডার তৈরি ও পোস্ট করুন",
+  submit: "পারচেজ অর্ডার তৈরি করুন (খসড়া)",
   reset: "রিসেট",
-  submitting: "পোস্ট হচ্ছে…",
-  success: "পারচেজ অর্ডার {name} পোস্ট হয়েছে ({status}) — মোট {total}। পারচেজ ইনভয়েস: {invoice}।",
-  draftOnly:
-    "পারচেজ অর্ডার {name} খসড়া হিসেবে সেভ হয়েছে কিন্তু পোস্ট করা যায়নি: {reason}। এই লগিনের Purchase Order সাবমিট পারমিশন যাচাই করুন।",
+  submitting: "সেভ হচ্ছে…",
+  draftSaved:
+    "পারচেজ অর্ডার {name} খসড়া হিসেবে সেভ হয়েছে — মোট {total}। তালিকা থেকে সাবমিট করলেই পারচেজ ইনভয়েস খসড়া হিসেবে তৈরি হবে।",
   submitError: "পারচেজ অর্ডার তৈরি করা যায়নি।",
   errCompany: "একটি কোম্পানি নির্বাচন করুন।",
   errSupplier: "একটি সরবরাহকারী নির্বাচন করুন।",

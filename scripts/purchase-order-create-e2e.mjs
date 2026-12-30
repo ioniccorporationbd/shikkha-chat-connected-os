@@ -195,24 +195,59 @@ try {
   const qtyInput = page.getByLabel(/qty|পরিমাণ/i).first();
   await qtyInput.fill("2");
 
-  // --- submit ------------------------------------------------------------
-  await page.getByRole("button", { name: /create & post purchase order|তৈরি ও পোস্ট/i }).click();
+  // --- create → the order must stay a DRAFT, no Purchase Invoice yet ------ 
+  await page.getByRole("button", { name: /create purchase order|তৈরি করুন/i }).click();
 
-  const toastText = await page
+  const createToast = page
     .locator(".Toastify__toast", { hasText: /PUR-ORD-2026-00001/ })
-    .first()
-    .innerText();
-  assert(/PUR-ORD-2026-00001/.test(toastText), "success toast names the posted order");
-  assert(/To Receive and Bill/.test(toastText), "success toast reports posted status");
+    .first();
+  const createToastText = await createToast.innerText();
+  assert(/PUR-ORD-2026-00001/.test(createToastText), "toast names the new purchase order");
+  assert(/draft|খসড়া/i.test(createToastText), "toast says the order was saved as a draft");
   assert(
-    /ACC-PINV-2026-00001/.test(toastText),
-    "success toast names the Purchase Invoice raised from the order"
+    !/ACC-PINV/.test(createToastText),
+    "no Purchase Invoice is mentioned while the order is still a draft"
   );
 
-  // --- the panel returns and lists the new order ------------------------
+  // --- the panel returns and lists the draft ------------------------------
   const row = page.locator("tbody").getByText(/PUR-ORD-2026-00001/).first();
   await row.waitFor({ timeout: 60_000 });
-  assert(true, "history table shows the new order after posting");
+  assert(true, "history table shows the new draft order");
+
+  const readMockDocs = async () => {
+    const res = await fetch(`http://127.0.0.1:${MOCK_PORT}/api/method/mock.purchase_docs`);
+    const json = res.ok ? await res.json() : null;
+    return json?.message?.data ?? json?.message ?? {};
+  };
+  const afterCreate = await readMockDocs();
+  const draftPo = afterCreate?.purchase_orders?.[0];
+  assert(draftPo && draftPo.docstatus === 0, "Purchase Order was created as a DRAFT in the ERP");
+  assert(
+    (afterCreate?.purchase_invoices ?? []).length === 0,
+    "no Purchase Invoice exists while the order is still a draft"
+  );
+
+  // --- submit the draft from the history row ------------------------------
+  await createToast.waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
+  const submitButton = page
+    .locator("tbody tr", { hasText: /PUR-ORD-2026-00001/ })
+    .getByRole("button", { name: /submit|সাবমিট/i })
+    .first();
+  await submitButton.waitFor({ state: "visible", timeout: 30_000 });
+  await submitButton.click();
+
+  const submitToast = page
+    .locator(".Toastify__toast", { hasText: /PUR-ORD-2026-00001/ })
+    .last();
+  const submitToastText = await submitToast.innerText();
+  assert(/PUR-ORD-2026-00001/.test(submitToastText), "submit toast names the order");
+  assert(
+    /ACC-PINV-2026-00001/.test(submitToastText),
+    "submit toast names the Purchase Invoice raised from the order"
+  );
+  assert(/draft|খসড়া/i.test(submitToastText), "submit toast says the invoice is a draft");
+
+  // --- the history row now opens a details popup with the invoice ---------
   const detailButtons = page.getByRole("button", { name: /details|বিস্তারিত/i });
   await detailButtons.first().click();
   await page.getByText(/order date|অর্ডার তারিখ/i).first().waitFor({ timeout: 60_000 });
@@ -222,15 +257,11 @@ try {
   await page.keyboard.press("Escape");
 
   // --- every mocked document actually posted -----------------------------
-  const postedRes = await fetch(`http://127.0.0.1:${MOCK_PORT}/api/method/mock.purchase_docs`, {
-    method: "GET",
-  });
-  const posted = postedRes.ok ? await postedRes.json() : null;
-  const postedData = posted?.message?.data ?? posted?.message ?? {};
+  const postedData = await readMockDocs();
   const poDoc = postedData?.purchase_orders?.[0];
   const piDoc = postedData?.purchase_invoices?.[0];
   assert(poDoc && poDoc.docstatus === 1, "Purchase Order was submitted in the ERP");
-  assert(piDoc && piDoc.docstatus === 1, "Purchase Invoice was submitted in the ERP");
+  assert(piDoc && piDoc.docstatus === 0, "Purchase Invoice exists in the ERP as a DRAFT");
   assert(
     piDoc?.items?.[0]?.purchase_order === poDoc?.name &&
       Boolean(piDoc?.items?.[0]?.po_detail),
@@ -254,8 +285,14 @@ try {
     "console diagnostics emitted on item pick"
   );
   assert(
-    consoleLogs.some((line) => line.includes("[purchase-order] created")),
-    "console diagnostics emitted on create"
+    consoleLogs.some((line) => /\[purchase-order\] created .*draft=true/.test(line)),
+    "console diagnostics emitted on create (draft)"
+  );
+  assert(
+    consoleLogs.some(
+      (line) => /\[purchase-order\] submitted /.test(line) && /invoice=ACC-PINV-2026-00001/.test(line)
+    ),
+    "console diagnostics emitted on submit (with the invoice)"
   );
   assert(pageErrors.length === 0, `no page errors (${pageErrors.join(" | ") || "none"})`);
 
