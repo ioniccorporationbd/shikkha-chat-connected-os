@@ -54,6 +54,13 @@ const serverMessages = (message, title = "") =>
 // here so `frappe.client.submit` can flip them to docstatus 1 like the real ERP.
 const MOCK_SALES_ORDERS = new Map();
 let MOCK_SALES_ORDER_SEQ = 0;
+// Purchase Order / Purchase Invoice state for the staff "Purchase Order" form:
+// insert -> submit PO -> insert -> submit PI, all kept so the history table and
+// details popup can read them back.
+const MOCK_PURCHASE_ORDERS = new Map();
+const MOCK_PURCHASE_INVOICES = new Map();
+let MOCK_PURCHASE_ORDER_SEQ = 0;
+let MOCK_PURCHASE_INVOICE_SEQ = 0;
 
 // The staff AI Assistant reads proposals with `owner == <user>` filters (like
 // the history panels). These two rows answer ONLY that owner-filtered read, so
@@ -7448,6 +7455,25 @@ const server = createServer(async (request, response) => {
           }
         } catch { /* ignore malformed filters */ }
       }
+      if (!rows.length) {
+        // Fall back to the desk selling/customer rows the Sales Order Link field
+        // searches, so a typed name like "tajul23" still resolves.
+        const lookup = [
+          { name: "CUST-0001", customer_name: "Acme Ltd", customer_group: "Commercial" },
+          { name: "tajul23", customer_name: "tajul23", customer_group: "Individual" },
+        ];
+        const needles = String(url.searchParams.get("or_filters") || "")
+          .toLowerCase()
+          .split(/[^a-z0-9_-]+/)
+          .filter((part) => part.length > 2 && part !== "like" && part !== "name" && part !== "customer");
+        rows = lookup.filter(
+          (c) =>
+            !needles.length ||
+            needles.some(
+              (n) => c.name.toLowerCase().includes(n) || c.customer_name.toLowerCase().includes(n)
+            )
+        );
+      }
       const limit = Number(url.searchParams.get("limit_page_length")) || 10;
       ok(response, rows.slice(0, limit));
       return;
@@ -7709,7 +7735,46 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (dt === "Warehouse") {
-      ok(response, [{ name: "Stores - MSL" }]);
+      ok(response, [
+        { name: "Stores - MSL", parent_warehouse: "", is_group: 0, lft: 1, disabled: 0 },
+        { name: "Finished Goods - MSL", parent_warehouse: "", is_group: 0, lft: 2, disabled: 0 },
+      ]);
+      return;
+    }
+    if (dt === "Item Default") {
+      ok(response, [{ default_warehouse: "Stores - MSL" }]);
+      return;
+    }
+    // ---- Staff Purchase Order form lookups ---------------------------------
+    if (dt === "Purchase Order") {
+      const rows = [...MOCK_PURCHASE_ORDERS.values()].map((doc) => ({
+        name: doc.name,
+        supplier: doc.supplier || "",
+        supplier_name: doc.supplier_name || doc.supplier || "",
+        transaction_date: doc.transaction_date || "",
+        schedule_date: doc.schedule_date || "",
+        grand_total: doc.grand_total || 0,
+        currency: doc.currency || "BDT",
+        status: doc.status || "Draft",
+        docstatus: doc.docstatus || 0,
+        company: doc.company || "",
+        creation: doc.creation || `${doc.transaction_date || ""} 10:00:00`,
+      }));
+      ok(response, rows);
+      return;
+    }
+    if (dt === "Purchase Invoice Item") {
+      const rows = [];
+      for (const invoice of MOCK_PURCHASE_INVOICES.values()) {
+        for (const line of invoice.items || []) {
+          rows.push({
+            parent: invoice.name,
+            purchase_order: line.purchase_order || "",
+            docstatus: invoice.docstatus || 0,
+          });
+        }
+      }
+      ok(response, rows);
       return;
     }
     if (dt === "Sales Order") {
@@ -8031,6 +8096,16 @@ const server = createServer(async (request, response) => {
       });
       return;
     }
+    if (dt === "Purchase Order") {
+      const name = url.searchParams.get("name") || "";
+      const doc = MOCK_PURCHASE_ORDERS.get(name);
+      if (!doc) {
+        failure(response, 404, "DoesNotExistError", `Purchase Order ${name} not found.`, "Not Found");
+        return;
+      }
+      ok(response, doc);
+      return;
+    }
     if (dt === "Sales Order") {
       const name = url.searchParams.get("name") || "";
       const doc = MOCK_SALES_ORDERS.get(name) || staffSalesOrderDocs.find((e) => e.name === name);
@@ -8184,6 +8259,63 @@ const server = createServer(async (request, response) => {
   if (method === "frappe.client.insert") {
     const body = await readBody(request);
     const doc = (body && body.doc) || {};
+    if (doc.doctype === "Purchase Order") {
+      MOCK_PURCHASE_ORDER_SEQ += 1;
+      const name = `PUR-ORD-2026-${String(MOCK_PURCHASE_ORDER_SEQ).padStart(5, "0")}`;
+      const items = (Array.isArray(doc.items) ? doc.items : []).map((line, index) => ({
+        ...line,
+        name: `${name}-item-${index + 1}`,
+        idx: index + 1,
+        amount: (Number(line.qty) || 0) * (Number(line.rate) || 0),
+      }));
+      const total = items.reduce((sum, line) => sum + line.amount, 0);
+      const supplierDoc = supplierDocs.find((s) => s.name === doc.supplier);
+      const created = {
+        ...doc,
+        name,
+        docstatus: 0,
+        status: "Draft",
+        currency: doc.currency || "BDT",
+        supplier_name: supplierDoc ? supplierDoc.supplier_name : doc.supplier,
+        items,
+        total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
+        net_total: total,
+        grand_total: total,
+        rounded_total: total,
+      };
+      MOCK_PURCHASE_ORDERS.set(name, created);
+      ok(response, created);
+      return;
+    }
+    if (doc.doctype === "Purchase Invoice") {
+      MOCK_PURCHASE_INVOICE_SEQ += 1;
+      const name = `ACC-PINV-2026-${String(MOCK_PURCHASE_INVOICE_SEQ).padStart(5, "0")}`;
+      const items = (Array.isArray(doc.items) ? doc.items : []).map((line, index) => ({
+        ...line,
+        name: `${name}-item-${index + 1}`,
+        idx: index + 1,
+        amount: (Number(line.qty) || 0) * (Number(line.rate) || 0),
+      }));
+      const total = items.reduce((sum, line) => sum + line.amount, 0);
+      const supplierDoc = supplierDocs.find((s) => s.name === doc.supplier);
+      const created = {
+        ...doc,
+        name,
+        docstatus: 0,
+        status: "Draft",
+        currency: doc.currency || "BDT",
+        supplier_name: supplierDoc ? supplierDoc.supplier_name : doc.supplier,
+        items,
+        total_qty: items.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
+        net_total: total,
+        grand_total: total,
+        rounded_total: total,
+        outstanding_amount: total,
+      };
+      MOCK_PURCHASE_INVOICES.set(name, created);
+      ok(response, created);
+      return;
+    }
     if (doc.doctype !== "Sales Order") {
       failure(response, 417, "ValidationError", "Unsupported doctype in mock.", "Validation Error");
       return;
@@ -8219,7 +8351,22 @@ const server = createServer(async (request, response) => {
   if (method === "frappe.client.submit") {
     const body = await readBody(request);
     const target = ((body && body.doc) || {});
+    const doctype = String(target.doctype || "");
     const name = String(target.name || "");
+    const purchaseOrder = MOCK_PURCHASE_ORDERS.get(name);
+    if (purchaseOrder && doctype !== "Purchase Invoice") {
+      purchaseOrder.docstatus = 1;
+      purchaseOrder.status = "To Receive and Bill";
+      ok(response, purchaseOrder);
+      return;
+    }
+    const purchaseInvoice = MOCK_PURCHASE_INVOICES.get(name);
+    if (purchaseInvoice) {
+      purchaseInvoice.docstatus = 1;
+      purchaseInvoice.status = "Unpaid";
+      ok(response, purchaseInvoice);
+      return;
+    }
     const stored = MOCK_SALES_ORDERS.get(name);
     if (!stored) {
       failure(response, 404, "DoesNotExistError", `Sales Order ${name} not found.`, "Not Found");
@@ -9589,6 +9736,14 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (method === "mock.purchase_docs") {
+    // Lets the Purchase Order E2E read back exactly what the portal posted.
+    ok(response, {
+      purchase_orders: [...MOCK_PURCHASE_ORDERS.values()],
+      purchase_invoices: [...MOCK_PURCHASE_INVOICES.values()],
+    });
+    return;
+  }
   if (method === "mock.pay_sales_order") {
     // Harness helper: post a SUBMITTED Payment Entry whose references row
     // points at a Sales Order, so a suite can prove the "delivered and paid"

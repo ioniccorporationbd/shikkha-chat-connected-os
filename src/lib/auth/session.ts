@@ -67,6 +67,15 @@ export const JOURNAL_ENTRY_PATH = `${STAFF_DASHBOARD_PATH}/journal-entry`;
 export const SALES_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/sales-order`;
 
 /**
+ * Staff Purchase Order creator (`/userDashboard/purchase-order`). Sits directly
+ * below Proposal (Sales Order) in the rail; the form creates and posts a
+ * Purchase Order (`/desk/buying/purchase-order`) and then its Purchase Invoice
+ * (`/desk/accounts/purchase-invoice`) with suppliers from the Supplier doctype,
+ * warehouses from the Warehouse tree and items from the enabled Item list.
+ */
+export const PURCHASE_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/purchase-order`;
+
+/**
  * Staff-only sub-route that renders the CRM lead board (`/userDashboard/leads`),
  * the portal mirror of Desk's `/crm/leads/view/list`.
  */

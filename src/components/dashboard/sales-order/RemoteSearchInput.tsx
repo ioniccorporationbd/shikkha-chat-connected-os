@@ -24,6 +24,8 @@ interface RemoteSearchInputProps {
 
 const DEBOUNCE_MS = 250;
 const LIMIT_HINT = 20;
+/** Matches the list's `max-h-60` so the flip test uses the real menu height. */
+const MENU_MAX_HEIGHT = 240;
 
 /**
  * Link-style searchable field used by the Sales Order form (customer + item
@@ -50,7 +52,13 @@ export function RemoteSearchInput({
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(0);
-  const [coords, setCoords] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    /** Open upwards when there is no room below — keeps the menu on screen. */
+    flip: boolean;
+  } | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -82,7 +90,18 @@ export function RemoteSearchInput({
   const placeMenu = () => {
     const rect = inputRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setCoords({ top: rect.bottom + 6, left: rect.left, width: rect.width });
+    // The list is portalled and fixed-positioned, so on a short viewport a field
+    // near the bottom would push the whole menu off screen. Flip it above the
+    // field whenever there is more room up there than down below.
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const flip = spaceBelow < MENU_MAX_HEIGHT + 12 && spaceAbove > spaceBelow;
+    setCoords({
+      top: flip ? rect.top - 6 : rect.bottom + 6,
+      left: rect.left,
+      width: rect.width,
+      flip,
+    });
   };
 
   const openMenu = (seed?: string) => {
@@ -211,7 +230,13 @@ export function RemoteSearchInput({
               ref={listRef}
               role="listbox"
               aria-label={ariaLabel}
-              style={{ position: "fixed", top: coords.top, left: coords.left, width: coords.width }}
+              style={{
+                position: "fixed",
+                top: coords.top,
+                left: coords.left,
+                width: coords.width,
+                transform: coords.flip ? "translateY(-100%)" : undefined,
+              }}
               className="fixed z-[120] max-h-60 origin-top overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_16%,transparent)] bg-[var(--color-white)] p-1.5 shadow-[0_26px_54px_-24px_color-mix(in_srgb,var(--color-primary)_60%,transparent)]"
             >
               {loading ? (

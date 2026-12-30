@@ -19,6 +19,7 @@ export interface DashboardCopy {
     salesOrder: string;
     /** Staff rail label for the same route — shown as "Proposal" on the desk. */
     salesOrderStaff: string;
+    purchaseOrderStaff: string;
     /** Customer-facing Payment History link (client scope only). */
     paymentHistory: string;
     /** Customer-facing Service Build (Sales Invoice) link (client scope only). */
@@ -172,6 +173,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       journalEntry: "জার্নাল এন্ট্রি",
       salesOrder: "প্রস্তাবনা",
       salesOrderStaff: "প্রস্তাবনা",
+      purchaseOrderStaff: "পারচেজ অর্ডার",
       paymentHistory: "পেমেন্ট এন্ট্রি",
       serviceBuild: "সার্ভিস বিল্ড",
       aiAssistant: "এআই অ্যাসিস্ট্যান্ট",
@@ -346,6 +348,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       journalEntry: "Journal Entry",
       salesOrder: "Proposal",
       salesOrderStaff: "Proposal",
+      purchaseOrderStaff: "Purchase Order",
       paymentHistory: "Payment Entry",
       serviceBuild: "Service Build",
       aiAssistant: "AI Assistant",

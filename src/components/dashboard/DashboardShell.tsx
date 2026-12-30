@@ -46,6 +46,7 @@ import ClientSalesOrderView from "@/components/dashboard/ClientSalesOrderView";
 import StaffPaymentEntryView from "@/components/dashboard/StaffPaymentEntryView";
 import StaffJournalEntryView from "@/components/dashboard/StaffJournalEntryView";
 import StaffSalesOrderView from "@/components/dashboard/StaffSalesOrderView";
+import StaffPurchaseOrderView from "@/components/dashboard/StaffPurchaseOrderView";
 import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import QuickLinks from "@/components/dashboard/QuickLinks";
 import StatCard from "@/components/dashboard/StatCard";
@@ -406,6 +407,7 @@ export default function DashboardShell({
   const paymentEntryPath = `${basePath}/payment-entry`;
   const journalEntryPath = `${basePath}/journal-entry`;
   const salesOrderPath = `${basePath}/sales-order`;
+  const purchaseOrderPath = `${basePath}/purchase-order`;
   const onCreateView = !isClient && pathname.startsWith(createCustomerPath);
   const onCheckinView = !isClient && pathname.startsWith(checkinPath);
   const onLeadsView = !isClient && pathname.startsWith(leadsPath);
@@ -417,6 +419,9 @@ export default function DashboardShell({
   const onJournalEntryView = !isClient && pathname.startsWith(journalEntryPath);
   // The staff "Sales Order" form, directly below Journal Entry in the rail.
   const onSalesOrderView = !isClient && pathname.startsWith(salesOrderPath);
+  // The staff "Purchase Order" form, directly below Proposal (Sales Order) in
+  // the rail; it creates the Purchase Order and its Purchase Invoice.
+  const onPurchaseOrderView = !isClient && pathname.startsWith(purchaseOrderPath);
   // The client panel's own sub-route: the account's Payment Entry history.
   const onPaymentHistoryView = isClient && pathname.startsWith(PAYMENT_HISTORY_PATH);
   // The client panel's child route: the confirmation page for a just-created
@@ -570,6 +575,8 @@ export default function DashboardShell({
       ? copy.nav.aiAssistant
       : onSalesOrderView
       ? copy.nav.salesOrderStaff
+      : onPurchaseOrderView
+      ? copy.nav.purchaseOrderStaff
       : onLeadsView
       ? copy.nav.leads
       : onExpenseClaimNewView
@@ -674,6 +681,10 @@ export default function DashboardShell({
   // "Sales Order" — the staff create-and-post-a-sales-order form — sits directly
   // below Journal Entry in the rail. Same audience (the desk staff panel).
   const showSalesOrder = !isClient && isSystemUser;
+  // "Purchase Order" — the staff create-and-post-a-purchase-order form (which
+  // also raises its Purchase Invoice) — sits directly below Proposal (Sales
+  // Order) in the rail. Same audience (the desk staff panel).
+  const showPurchaseOrder = !isClient && isSystemUser;
   // "AI Assistant" — the staff chat panel — sits directly below the staff
   // Proposal link in the rail. Same audience (the desk staff panel).
   const showStaffAssistant = !isClient && isSystemUser;
@@ -742,7 +753,7 @@ export default function DashboardShell({
   const renderNav = () => {
     const items = navKeys.map((key) => {
       const Icon = NAV_ICONS[key];
-      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onAssistantView && !onHelpDeskView;
+      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onPurchaseOrderView && !onAssistantView && !onHelpDeskView;
 
       return (
         <button
@@ -925,6 +936,29 @@ export default function DashboardShell({
           <span className={navLabelClass(active)}>
             <SalesOrderIcon className="shrink-0 text-[16px]" />
             <span className="truncate">{copy.nav.salesOrderStaff}</span>
+          </span>
+        </button>
+      );
+    }
+
+    if (showPurchaseOrder) {
+      const PurchaseOrderIcon = NAV_ICONS.purchaseorder;
+      const active = onPurchaseOrderView;
+
+      items.push(
+        <button
+          key="purchase-order"
+          type="button"
+          onClick={() => {
+            router.push(purchaseOrderPath);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <PurchaseOrderIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.purchaseOrderStaff}</span>
           </span>
         </button>
       );
@@ -1305,6 +1339,8 @@ export default function DashboardShell({
               <StaffJournalEntryView onBack={() => router.push(basePath)} />
             ) : onSalesOrderView ? (
               <StaffSalesOrderView onBack={() => router.push(basePath)} />
+            ) : onPurchaseOrderView ? (
+              <StaffPurchaseOrderView onBack={() => router.push(basePath)} />
             ) : onPaymentEntryView ? (
               <StaffPaymentEntryView onBack={() => router.push(basePath)} />
             ) : onExpenseClaimNewView ? (
