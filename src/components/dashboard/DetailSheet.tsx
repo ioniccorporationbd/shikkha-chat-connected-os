@@ -108,6 +108,7 @@ export default function DetailSheet({
     if (!documentMeta) return "";
     return buildDetailDocumentHtml({
       brand: documentMeta.brand,
+      logoUrl: documentMeta.logoUrl,
       eyebrow,
       title,
       subtitle,

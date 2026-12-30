@@ -254,6 +254,63 @@ try {
   assert(true, "detail popup opens from the history row");
   await page.getByText(/ACC-PINV-2026-00001/).first().waitFor({ timeout: 30_000 });
   assert(true, "details popup shows the Purchase Invoice raised against the order");
+
+  // --- print document: the Shikkha Chat logo sits at the top of the page ---
+  await page.evaluate(() => {
+    window.__printProbes = [];
+    const origCreate = document.createElement.bind(document);
+    document.createElement = function (tag, ...rest) {
+      const el = origCreate(tag, ...rest);
+      if (String(tag).toLowerCase() === "iframe") window.__printProbes.push(el);
+      return el;
+    };
+  });
+  await page.getByRole("button", { name: /প্রিন্ট|Print/i }).click();
+  let printProbe = null;
+  for (let i = 0; i < 60 && !printProbe; i += 1) {
+    printProbe = await page.evaluate(() => {
+      const probes = window.__printProbes || [];
+      const frame = probes.find((f) => {
+        try {
+          const d = f.contentDocument;
+          return Boolean(d && d.querySelector && d.querySelector(".brandbar"));
+        } catch {
+          return false;
+        }
+      });
+      if (!frame) return null;
+      const doc = frame.contentDocument;
+      const img = doc.querySelector(".brand-logo");
+      return {
+        html: doc.documentElement.outerHTML,
+        logo: img
+          ? {
+              src: img.getAttribute("src"),
+              alt: img.getAttribute("alt"),
+              loaded: img.complete && img.naturalWidth > 0,
+            }
+          : null,
+      };
+    });
+    if (!printProbe) await sleep(200);
+  }
+  assert(printProbe && printProbe.logo, "print document header carries the Shikkha Chat logo image");
+  assert(
+    Boolean(printProbe && printProbe.logo && /\/images\/logo\.png/.test(printProbe.logo.src)),
+    `print logo src points at /images/logo.png (${printProbe && printProbe.logo && printProbe.logo.src})`
+  );
+  assert(
+    Boolean(printProbe && printProbe.logo && printProbe.logo.loaded),
+    "print logo image finished loading before the print dialog fired"
+  );
+  assert(
+    Boolean(
+      printProbe &&
+        printProbe.html.indexOf("brand-logo") > -1 &&
+        printProbe.html.indexOf("brand-logo") < printProbe.html.indexOf("eyebrow")
+    ),
+    "the logo sits at the top of the print page, above the document title"
+  );
   await page.keyboard.press("Escape");
 
   // --- repair endpoint: idempotent, returns the same linked draft invoice ---

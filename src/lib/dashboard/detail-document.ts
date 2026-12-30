@@ -32,6 +32,11 @@ export interface DetailDocumentTable {
 /** Per-popup options supplied by the view that owns the details card. */
 export interface DetailDocumentMeta {
   brand?: string;
+  /**
+   * Opt-in logo shown at the top of the printed/downloaded document (e.g.
+   * "/images/logo.png"). Panels that leave it out keep the text-only header.
+   */
+  logoUrl?: string;
   badges?: string[];
   tables?: DetailDocumentTable[];
   filename?: string;
@@ -44,6 +49,8 @@ export interface DetailDocumentMeta {
 
 export interface DetailDocumentInput {
   brand?: string;
+  /** Opt-in logo image shown at the top of the document header. */
+  logoUrl?: string;
   eyebrow: string;
   title: string;
   subtitle?: string;
@@ -67,6 +74,16 @@ function escapeHtml(value: string): string {
 export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
   const brand = input.brand || "Shikkha Chat";
   const locale = input.locale || "bn-BD";
+  // Opt-in print logo. A root-relative path (e.g. "/images/logo.png") is turned
+  // into an absolute URL so the image also resolves inside the print iframe.
+  const rawLogo = (input.logoUrl || "").trim();
+  const logoHref =
+    rawLogo && !/^(https?:|data:)/i.test(rawLogo) && typeof window !== "undefined"
+      ? `${window.location.origin}${rawLogo}`
+      : rawLogo;
+  const logoHtml = logoHref
+    ? `<img class="brand-logo" src="${escapeHtml(logoHref)}" alt="${escapeHtml(brand)} logo" />`
+    : "";
   let generated = "";
   try {
     generated = new Date().toLocaleString(locale);
@@ -136,6 +153,8 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
   }
   .doc { max-width: 190mm; margin: 0 auto; }
   .brandbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 3px solid #e00516; }
+  .brand-left { display: flex; align-items: center; gap: 12px; }
+  .brand-logo { height: 46px; width: auto; display: block; }
   .brand { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; color: #032521; }
   .brand .dot { color: #e00516; }
   .brand-sub { font-size: 10.5px; color: #6b7a76; margin-top: 2px; font-family: "Inter", system-ui, sans-serif; letter-spacing: 0.02em; }
@@ -162,9 +181,12 @@ export function buildDetailDocumentHtml(input: DetailDocumentInput): string {
 </style></head>
 <body><div class="doc">
   <div class="brandbar">
-    <div>
-      <div class="brand">${escapeHtml(brand)}<span class="dot">.</span></div>
-      <div class="brand-sub">Connected Operating System</div>
+    <div class="brand-left">
+      ${logoHtml}
+      <div>
+        <div class="brand">${escapeHtml(brand)}<span class="dot">.</span></div>
+        <div class="brand-sub">Connected Operating System</div>
+      </div>
     </div>
     <div class="doc-meta">Generated: ${escapeHtml(generated)}</div>
   </div>
@@ -222,12 +244,34 @@ export function printDetailDocument(html: string): void {
 
   // Wait for the webfonts so Bengali is laid out before printing.
   const fontsReady = (doc as Document & { fonts?: { ready?: Promise<unknown> } }).fonts?.ready;
-  if (fontsReady && typeof fontsReady.then === "function") {
-    fontsReady.then(() => window.setTimeout(fire, 120)).catch(() => window.setTimeout(fire, 400));
-  } else {
-    window.setTimeout(fire, 500);
-  }
-  // Safety net in case fonts.ready never resolves (offline etc.).
+  const fontsWait =
+    fontsReady && typeof fontsReady.then === "function"
+      ? (fontsReady as Promise<unknown>).catch(() => undefined)
+      : Promise.resolve();
+  // ...and for the header logo image to finish loading, else it prints blank.
+  const imagesWait = () => {
+    try {
+      const imgs = Array.from(doc.images || []);
+      if (!imgs.length) return Promise.resolve();
+      return Promise.all(
+        imgs.map(
+          (img) =>
+            new Promise<void>((resolve) => {
+              if (img.complete) return resolve();
+              img.addEventListener("load", () => resolve());
+              img.addEventListener("error", () => resolve());
+            })
+        )
+      ).then(() => undefined);
+    } catch {
+      return Promise.resolve();
+    }
+  };
+  fontsWait
+    .then(imagesWait)
+    .then(() => window.setTimeout(fire, 120))
+    .catch(() => window.setTimeout(fire, 400));
+  // Safety net in case fonts.ready or the logo never resolves (offline etc.).
   window.setTimeout(fire, 1800);
 }
 

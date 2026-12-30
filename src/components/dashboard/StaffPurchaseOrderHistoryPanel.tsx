@@ -591,6 +591,7 @@ export default function StaffPurchaseOrderHistoryPanel({
           sections={detailSections(detailRow, detailMeta, copy, language)}
           document={{
             brand: "Shikkha Chat",
+            logoUrl: "/images/logo.png",
             badges: statusLabel(detailRow.status, copy) ? [statusLabel(detailRow.status, copy)] : [],
             filename: `purchase-order-${detailRow.name}`,
             printLabel: language === "en" ? "Print" : "প্রিন্ট",
