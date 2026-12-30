@@ -76,9 +76,10 @@ export const SALES_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/sales-order`;
 export const PURCHASE_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/purchase-order`;
 
 /**
- * Roles allowed to see and open the staff Purchase Order screen: Employee,
- * Purchase User, Purchase Manager and Purchase Master Manager. A System
- * Manager (`is_admin`) always keeps access.
+ * Roles that must ALL be present on the login to see and open the staff
+ * Purchase Order screen: Employee, Purchase User, Purchase Manager and
+ * Purchase Master Manager. Extra roles are fine, but a login missing even one
+ * of the four (e.g. Employee without Purchase User) does not get the route.
  */
 export const PURCHASE_ORDER_ROLES = [
   "Employee",
@@ -87,14 +88,13 @@ export const PURCHASE_ORDER_ROLES = [
   "Purchase Master Manager",
 ] as const;
 
-/** True when the signed-in user may open `/userDashboard/purchase-order`. */
+/** True when the signed-in user holds ALL FOUR purchasing roles. */
 export function canUsePurchaseOrder(
-  user: { roles?: readonly string[]; is_admin?: boolean } | null | undefined
+  user: { roles?: readonly string[] } | null | undefined
 ): boolean {
   if (!user) return false;
-  if (user.is_admin) return true;
   const roles = user.roles ?? [];
-  return PURCHASE_ORDER_ROLES.some((role) => roles.includes(role));
+  return PURCHASE_ORDER_ROLES.every((role) => roles.includes(role));
 }
 
 /**

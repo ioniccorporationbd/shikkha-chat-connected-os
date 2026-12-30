@@ -462,44 +462,56 @@ try {
   await row.scrollIntoViewIfNeeded().catch(() => {});
   await page.screenshot({ path: "/tmp/po-staff-status.png" });
 
-  // --- role gate: the Purchase Order rail item is only for purchasing roles --
+  // --- role gate: the Purchase Order rail item needs ALL FOUR roles ----------
+  // Employee + Purchase User + Purchase Manager + Purchase Master Manager;
+  // extra roles are fine, but a login missing even ONE of the four must not
+  // see the rail item nor reach the route.
   {
-    // Staff login holding only "Sales User": the rail must NOT offer Purchase
-    // Order, and a direct visit to the URL must be redirected back.
-    const ctx = await browser.newContext();
-    const p2 = await ctx.newPage();
-    await login(p2, "sales@ioniccorporation.com");
-    await p2.waitForLoadState("domcontentloaded");
-    await p2.waitForTimeout(1500);
-    const hiddenForSales = await p2
-      .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
-      .count();
-    assert(
-      hiddenForSales === 0,
-      "Purchase Order rail item is hidden for a staff login without a purchasing role (Sales User)"
-    );
-    await p2.goto(`${APP_URL}/userDashboard/purchase-order`, { waitUntil: "domcontentloaded" });
-    await p2.waitForTimeout(1500);
-    assert(
-      !p2.url().includes("/purchase-order"),
-      `direct visit to /userDashboard/purchase-order redirects away (${p2.url()})`
-    );
-    await ctx.close();
+    const hiddenFor = [
+      ["sales@ioniccorporation.com", "no purchasing role (Sales User only)"],
+      ["purchase@ioniccorporation.com", "only Purchase User"],
+      ["employee@ioniccorporation.com", "only Employee"],
+      ["purchasemaster@ioniccorporation.com", "only Purchase Master Manager"],
+    ];
+    for (const [email, why] of hiddenFor) {
+      const ctx = await browser.newContext();
+      const pg = await ctx.newPage();
+      await login(pg, email);
+      await pg.waitForLoadState("domcontentloaded");
+      await pg.waitForTimeout(1500);
+      const shown = await pg
+        .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
+        .count();
+      assert(
+        shown === 0,
+        `Purchase Order rail item is hidden for ${email} (${why}) — all four roles are required`
+      );
+      // ...and a direct visit to the URL is redirected back to the overview.
+      await pg.goto(`${APP_URL}/userDashboard/purchase-order`, { waitUntil: "domcontentloaded" });
+      await pg.waitForTimeout(1500);
+      assert(
+        !pg.url().includes("/purchase-order"),
+        `direct visit to /userDashboard/purchase-order redirects away for ${email} (${pg.url()})`
+      );
+      await ctx.close();
+    }
 
-    // Staff login holding "Purchase User": the rail DOES show it.
-    const ctx2 = await browser.newContext();
-    const p3 = await ctx2.newPage();
-    await login(p3, "purchase@ioniccorporation.com");
-    await p3.waitForLoadState("domcontentloaded");
-    await p3.waitForTimeout(1500);
-    const shownForPurchase = await p3
-      .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
-      .count();
-    assert(
-      shownForPurchase >= 1,
-      "Purchase Order rail item is shown for a staff login with the Purchase User role"
-    );
-    await ctx2.close();
+    // A login holding all four roles PLUS an extra (Stock User) DOES see it.
+    {
+      const ctx = await browser.newContext();
+      const pg = await ctx.newPage();
+      await login(pg, "purchasemanager@ioniccorporation.com");
+      await pg.waitForLoadState("domcontentloaded");
+      await pg.waitForTimeout(1500);
+      const shown = await pg
+        .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
+        .count();
+      assert(
+        shown >= 1,
+        "Purchase Order rail item is shown for a login holding all four roles plus an extra role"
+      );
+      await ctx.close();
+    }
   }
 
   console.log("\nAll Purchase Order E2E checks passed.");

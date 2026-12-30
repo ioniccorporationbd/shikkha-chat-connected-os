@@ -226,7 +226,7 @@ const DEMO_USERS = {
       time_zone: "Asia/Dhaka",
       language: "en",
       user_type: "System User",
-      roles: ["System Manager", "Desk User"],
+      roles: ["System Manager", "Desk User", "Employee", "Purchase User", "Purchase Manager", "Purchase Master Manager"],
       is_admin: true,
       designation: "Junior Developer",
       department: "Engineering",
@@ -278,9 +278,11 @@ const DEMO_USERS = {
       dashboard_route: "/userDashboard",
     },
   },
-  // A staff login holding exactly the role that may open the staff Purchase
-  // Order screen (role gate: Employee / Purchase User / Purchase Manager /
-  // Purchase Master Manager). Drives the rail-visibility check in the PO E2E.
+  // Staff logins for the Purchase Order role gate: the route needs ALL FOUR
+  // roles (Employee + Purchase User + Purchase Manager + Purchase Master
+  // Manager); extra roles are fine. purchase@/employee@/purchasemaster@ hold
+  // only one of them (must NOT see the route), purchasemanager@ holds all
+  // four plus an extra (must see it).
   "purchase@ioniccorporation.com": {
     password: PASSWORD,
     kind: "staff",
@@ -297,6 +299,66 @@ const DEMO_USERS = {
       roles: ["Purchase User"],
       is_admin: false,
       designation: "Purchase Officer",
+      department: "Purchase",
+      dashboard_route: "/userDashboard",
+    },
+  },
+  "employee@ioniccorporation.com": {
+    password: PASSWORD,
+    kind: "staff",
+    can_create_customer: false,
+    profile: {
+      authenticated: true,
+      name: "employee@ioniccorporation.com",
+      full_name: "Employee Account",
+      email: "employee@ioniccorporation.com",
+      user_image: "",
+      time_zone: "Asia/Dhaka",
+      language: "en",
+      user_type: "System User",
+      roles: ["Employee"],
+      is_admin: false,
+      designation: "Executive",
+      department: "Operations",
+      dashboard_route: "/userDashboard",
+    },
+  },
+  "purchasemanager@ioniccorporation.com": {
+    password: PASSWORD,
+    kind: "staff",
+    can_create_customer: false,
+    profile: {
+      authenticated: true,
+      name: "purchasemanager@ioniccorporation.com",
+      full_name: "Purchase Manager",
+      email: "purchasemanager@ioniccorporation.com",
+      user_image: "",
+      time_zone: "Asia/Dhaka",
+      language: "en",
+      user_type: "System User",
+      roles: ["Employee", "Purchase User", "Purchase Manager", "Purchase Master Manager", "Stock User"],
+      is_admin: false,
+      designation: "Purchase Manager",
+      department: "Purchase",
+      dashboard_route: "/userDashboard",
+    },
+  },
+  "purchasemaster@ioniccorporation.com": {
+    password: PASSWORD,
+    kind: "staff",
+    can_create_customer: false,
+    profile: {
+      authenticated: true,
+      name: "purchasemaster@ioniccorporation.com",
+      full_name: "Purchase Master Manager",
+      email: "purchasemaster@ioniccorporation.com",
+      user_image: "",
+      time_zone: "Asia/Dhaka",
+      language: "en",
+      user_type: "System User",
+      roles: ["Purchase Master Manager"],
+      is_admin: false,
+      designation: "Head of Purchase",
       department: "Purchase",
       dashboard_route: "/userDashboard",
     },
