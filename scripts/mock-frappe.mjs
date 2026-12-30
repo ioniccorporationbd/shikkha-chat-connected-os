@@ -62,6 +62,67 @@ const MOCK_PURCHASE_INVOICES = new Map();
 let MOCK_PURCHASE_ORDER_SEQ = 0;
 let MOCK_PURCHASE_INVOICE_SEQ = 0;
 
+// Mirrors `shikkha_os.api.v1.purchase_order_invoice` and the
+// `Purchase Order.on_submit` doc_event: a submitted order gets ONE draft
+// Purchase Invoice linked row-by-row through `purchase_order` / `po_detail`.
+// Idempotent — an existing (non-cancelled) linked invoice is handed back.
+function mockEnsurePurchaseInvoice(poName) {
+  const po = MOCK_PURCHASE_ORDERS.get(poName);
+  if (!po) {
+    return { notFound: true };
+  }
+  if (Number(po.docstatus) !== 1) {
+    return { invoice: null, source: null, message: "Purchase Order must be submitted." };
+  }
+  const existing = [...MOCK_PURCHASE_INVOICES.values()].find(
+    (pi) =>
+      Number(pi.docstatus) < 2 &&
+      (pi.items || []).some((line) => line.purchase_order === poName)
+  );
+  if (existing) {
+    return { invoice: existing.name, source: "existing", message: null };
+  }
+  MOCK_PURCHASE_INVOICE_SEQ += 1;
+  const name = `ACC-PINV-2026-${String(MOCK_PURCHASE_INVOICE_SEQ).padStart(5, "0")}`;
+  const stamp = nowStamp();
+  const rows = (po.items || []).map((line, index) => ({
+    ...line,
+    name: `${name}-item-${index + 1}`,
+    idx: index + 1,
+    doctype: "Purchase Invoice Item",
+    purchase_order: po.name,
+    po_detail: line.name,
+  }));
+  const total = rows.reduce(
+    (sum, line) => sum + (Number(line.qty) || 0) * (Number(line.rate) || 0),
+    0
+  );
+  const created = {
+    doctype: "Purchase Invoice",
+    name,
+    docstatus: 0,
+    status: "Draft",
+    company: po.company,
+    supplier: po.supplier,
+    supplier_name: po.supplier_name,
+    currency: po.currency || "BDT",
+    conversion_rate: 1,
+    posting_date: po.transaction_date,
+    update_stock: 0,
+    update_billed_amount_in_purchase_order: 1,
+    creation: stamp,
+    modified: stamp,
+    items: rows,
+    total_qty: rows.reduce((sum, line) => sum + (Number(line.qty) || 0), 0),
+    net_total: total,
+    grand_total: total,
+    rounded_total: total,
+    outstanding_amount: total,
+  };
+  MOCK_PURCHASE_INVOICES.set(name, created);
+  return { invoice: name, source: "mapped", message: null };
+}
+
 // The staff AI Assistant reads proposals with `owner == <user>` filters (like
 // the history panels). These two rows answer ONLY that owner-filtered read, so
 // the plain history table starts empty and the sales-order E2E flow is
@@ -8391,6 +8452,9 @@ const server = createServer(async (request, response) => {
       purchaseOrder.docstatus = 1;
       purchaseOrder.status = "To Receive and Bill";
       purchaseOrder.modified = nowStamp();
+      // Mirrors the `Purchase Order.on_submit` doc_event: the submit itself
+      // raises the linked draft Purchase Invoice, whoever submitted the order.
+      mockEnsurePurchaseInvoice(purchaseOrder.name);
       ok(response, purchaseOrder);
       return;
     }
@@ -9806,6 +9870,18 @@ const server = createServer(async (request, response) => {
         po_detail: line.name,
       })),
     });
+    return;
+  }
+  if (method === "shikkha_os.api.v1.purchase_order_invoice.ensure_purchase_invoice") {
+    // The deployed app's entry point: the on_submit hook has normally created
+    // the draft invoice already, so this returns it (or creates it on demand).
+    const poName = String(url.searchParams.get("po_name") || "").trim();
+    const result = mockEnsurePurchaseInvoice(poName);
+    if (result.notFound) {
+      failure(response, 404, "DoesNotExistError", `Purchase Order ${poName} not found.`, "Not Found");
+      return;
+    }
+    ok(response, { invoice: result.invoice, source: result.source, message: result.message });
     return;
   }
   if (method === "mock.purchase_docs") {

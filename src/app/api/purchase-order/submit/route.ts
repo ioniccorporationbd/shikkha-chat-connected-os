@@ -83,24 +83,53 @@ function str(value: unknown): string {
   return value === null || value === undefined ? "" : String(value);
 }
 
+/**
+ * Ask the ERP's `shikkha_os.api.v1.purchase_order_invoice.ensure_purchase_invoice`
+ * for the order's draft Purchase Invoice. The app raises the invoice from its
+ * `Purchase Order.on_submit` doc_event while submitting, so this call normally
+ * hands back the invoice that already exists (and creates it when that hook is
+ * not deployed yet — the endpoint is idempotent). Returns null when the
+ * endpoint itself is unavailable, so the caller keeps its own mapper fallback.
+ */
+async function ensureBackendInvoice(
+  sid: string,
+  poName: string
+): Promise<{ invoice: string | null; message: string } | null> {
+  const res = await callFrappe<Row>(
+    `shikkha_os.api.v1.purchase_order_invoice.ensure_purchase_invoice?po_name=${encodeURIComponent(poName)}`,
+    { sid }
+  );
+  if (!res.ok) return null;
+  const data = (res.data ?? {}) as Row;
+  return {
+    invoice: str(data.invoice).trim() || null,
+    message: str(data.message).trim(),
+  };
+}
+
 function num(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number.parseFloat(str(value) || "0");
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
 /**
- * Submit a **Purchase Order** draft and raise its linked **Purchase Invoice** as
- * a **draft** — the two steps the desk user would take by hand
- * (`/desk/buying/purchase-order` -> Submit, then Create > Purchase Invoice).
+ * Submit a **Purchase Order** draft and make sure its linked **Purchase
+ * Invoice** exists as a **draft** — the two steps the desk user would take by
+ * hand (`/desk/buying/purchase-order` -> Submit, then Create > Purchase
+ * Invoice).
  *
  * 1. Load the order fresh. `frappe.client.submit` builds the doc from the dict
  *    you send (`Document.init_from_dict` never reads the DB), so the payload
  *    must carry the current `modified` — otherwise Frappe's optimistic lock
  *    refuses with "has been modified after you have opened it".
- * 2. Submit the order with that fresh document.
- * 3. Build the Purchase Invoice from ERPNext's PO->PI mapper (falling back to a
- *    hand-built payload) and insert it — left as a draft (docstatus 0) for the
- *    accounts user to review on `/desk/accounts/purchase-invoice`.
+ * 2. Submit the order with that fresh document. The shikkha_os
+ *    `Purchase Order.on_submit` hook raises the linked draft invoice during
+ *    this very call, so a desk-side submit produces the same invoice.
+ * 3. `ensure_purchase_invoice` returns that invoice (creating it when the hook
+ *    is not deployed yet); left as a draft (docstatus 0) for the accounts user
+ *    to review on `/desk/accounts/purchase-invoice`.
+ * 4. Only if that endpoint is missing entirely: build the invoice from
+ *    ERPNext's PO->PI mapper (then a hand-built payload) and insert it here.
  *
  * The invoice failure never loses the submit: the PO stays submitted and the
  * response carries `purchase_invoice: null` plus the refusal reason, which the
@@ -171,7 +200,35 @@ export async function POST(request: Request) {
     purchase_invoice: null,
   };
 
-  // 3. Purchase Invoice as a DRAFT, linked to the submitted order.
+  // 3. Purchase Invoice as a DRAFT, linked to the submitted order. The app's
+  //    `Purchase Order.on_submit` hook normally raised it during the submit
+  //    itself, so `ensure_purchase_invoice` just returns that invoice (it also
+  //    raises one when the hook is not deployed yet — idempotent either way).
+  const ensured = await ensureBackendInvoice(sid, poResult.name);
+  if (ensured) {
+    if (ensured.invoice) {
+      return jsonOk({
+        ...poResult,
+        purchase_invoice: ensured.invoice,
+        purchase_invoice_source: "mapped",
+        purchase_invoice_submitted: false,
+      });
+    }
+    await reportServerError(sid, "purchase-order:submit", ensured.message || "Purchase Invoice not created", {
+      stage: "pi-ensure",
+      purchase_order: poResult.name,
+    });
+    return jsonOk({
+      ...poResult,
+      purchase_invoice: null,
+      purchase_invoice_source: "mapped",
+      purchase_invoice_message: ensured.message || "Purchase Invoice could not be created.",
+    });
+  }
+
+  // 4. Fallback for a site where the shikkha_os endpoint is not deployed yet:
+  //    build the invoice here exactly like before — ERPNext's PO->PI mapper
+  //    first, then the hand-built payload.
   const mappedPi = await fetchMappedInvoice(sid, poResult.name);
   const invoiceSource: "mapped" | "manual" = mappedPi ? "mapped" : "manual";
 
