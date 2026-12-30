@@ -113,6 +113,27 @@ export interface LinkedInvoiceOutcome {
   unauthorized?: boolean;
 }
 
+/**
+ * Confirm the ERP really holds this Purchase Invoice. The portal must never
+ * toast "invoice created" for a document the backend cannot show — every
+ * invoice name the routes report is read back from the ERP first. A failed
+ * verification call itself (permission, network) never blocks a real success:
+ * only an explicit "no such document" answer does.
+ */
+export async function invoiceExists(sid: string, name: string): Promise<boolean> {
+  const clean = str(name).trim();
+  if (!clean) return false;
+  const filters = encodeURIComponent(JSON.stringify({ name: clean }));
+  const res = await callFrappe<Row>(
+    `frappe.client.get_value?doctype=${encodeURIComponent("Purchase Invoice")}` +
+      `&fieldname=${encodeURIComponent("name")}&filters=${filters}`,
+    { sid }
+  );
+  if (!res.ok) return true;
+  const data = res.data as Row | null | undefined;
+  return str(data?.name).trim() === clean;
+}
+
 /** A submitted order with this backend status still owes its Purchase Invoice. */
 export const BILLABLE_STATUS = "to receive and bill";
 
@@ -147,7 +168,9 @@ export async function healMissingInvoices(
     if (Date.now() - last < HEAL_THROTTLE_MS) continue;
     healAttempts.set(order.name, Date.now());
     const ensured = await ensureBackendInvoice(sid, order.name);
-    if (ensured && ensured.invoice) order.purchase_invoice = ensured.invoice;
+    if (ensured && ensured.invoice && (await invoiceExists(sid, ensured.invoice))) {
+      order.purchase_invoice = ensured.invoice;
+    }
   }
 }
 
@@ -169,7 +192,16 @@ export async function ensureLinkedInvoice(
   const ensured = await ensureBackendInvoice(sid, poName);
   if (ensured) {
     if (ensured.invoice) {
-      return { invoice: ensured.invoice, source: "mapped", message: "" };
+      if (await invoiceExists(sid, ensured.invoice)) {
+        return { invoice: ensured.invoice, source: "mapped", message: "" };
+      }
+      const missing = `Purchase Invoice ${ensured.invoice} was reported by the ERP but no such document exists.`;
+      await reportServerError(sid, "purchase-order:invoice", missing, {
+        stage: "pi-verify",
+        purchase_order: poName,
+        invoice: ensured.invoice,
+      });
+      return { invoice: null, source: "mapped", message: missing };
     }
     await reportServerError(sid, "purchase-order:invoice", ensured.message || "Purchase Invoice not created", {
       stage: "pi-ensure",
@@ -245,6 +277,15 @@ export async function ensureLinkedInvoice(
       source,
       message: "The ERP did not return the new Purchase Invoice name.",
     };
+  }
+  if (!(await invoiceExists(sid, piName))) {
+    const missing = `Insert answered with Purchase Invoice ${piName} but the ERP has no such document.`;
+    await reportServerError(sid, "purchase-order:invoice", missing, {
+      stage: "pi-verify",
+      purchase_order: poName,
+      invoice: piName,
+    });
+    return { invoice: null, source, message: missing };
   }
   return { invoice: piName, source, message: "" };
 }

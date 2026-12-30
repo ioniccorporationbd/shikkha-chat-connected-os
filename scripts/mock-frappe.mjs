@@ -9910,6 +9910,27 @@ const server = createServer(async (request, response) => {
     ok(response, { po_name: poName, dropped });
     return;
   }
+  if (method === "frappe.client.get_value") {
+    // Only Purchase Invoice lookups are answered here (the portal verifies a
+    // reported invoice really exists before toasting it). Every other doctype
+    // keeps the mock's previous behaviour.
+    const doctype = String(url.searchParams.get("doctype") || "");
+    if (doctype !== "Purchase Invoice") {
+      // fall through is not possible here, so answer "no value"
+      ok(response, null);
+      return;
+    }
+    const fieldname = String(url.searchParams.get("fieldname") || "name");
+    let filters = {};
+    try {
+      filters = JSON.parse(url.searchParams.get("filters") || "{}");
+    } catch (parseError) {
+      filters = {};
+    }
+    const invoice = MOCK_PURCHASE_INVOICES.get(String(filters.name || ""));
+    ok(response, invoice ? { [fieldname]: invoice[fieldname] ?? invoice.name } : null);
+    return;
+  }
   if (method === "mock.pay_sales_order") {
     // Harness helper: post a SUBMITTED Payment Entry whose references row
     // points at a Sales Order, so a suite can prove the "delivered and paid"
