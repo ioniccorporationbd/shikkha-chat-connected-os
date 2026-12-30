@@ -278,6 +278,29 @@ const DEMO_USERS = {
       dashboard_route: "/userDashboard",
     },
   },
+  // A staff login holding exactly the role that may open the staff Purchase
+  // Order screen (role gate: Employee / Purchase User / Purchase Manager /
+  // Purchase Master Manager). Drives the rail-visibility check in the PO E2E.
+  "purchase@ioniccorporation.com": {
+    password: PASSWORD,
+    kind: "staff",
+    can_create_customer: false,
+    profile: {
+      authenticated: true,
+      name: "purchase@ioniccorporation.com",
+      full_name: "Purchase Officer",
+      email: "purchase@ioniccorporation.com",
+      user_image: "",
+      time_zone: "Asia/Dhaka",
+      language: "en",
+      user_type: "System User",
+      roles: ["Purchase User"],
+      is_admin: false,
+      designation: "Purchase Officer",
+      department: "Purchase",
+      dashboard_route: "/userDashboard",
+    },
+  },
   "client@example.com": {
     password: PASSWORD,
     kind: "client",
@@ -691,7 +714,7 @@ function crmLeadNotes(name, language) {
       key: "note:CRM-NOTE-00002",
       kind: "note",
       actor: "MD Shahzalal Amin Surker",
-      actor_email: "shahzalal@ionicorporation.com",
+      actor_email: "shahzalal@ioniccorporation.com",
       actor_image: "",
       text: t("Call recap — revised quotation", "কল সারসংক্ষেপ — সংশোধিত কোটেশন"),
       body: t(
@@ -705,7 +728,7 @@ function crmLeadNotes(name, language) {
       key: "note:CRM-NOTE-00001",
       kind: "note",
       actor: "MD Shahzalal Amin Surker",
-      actor_email: "shahzalal@ionicorporation.com",
+      actor_email: "shahzalal@ioniccorporation.com",
       actor_image: "",
       text: t("Budget approved for the demo batch", "ডেমো ব্যাচের বাজেট অনুমোদিত"),
       body: t(
@@ -817,7 +840,7 @@ crmLeadTasks.set("CRM-LEAD-2026-00021", [
     title: "Confirm campus visit date",
     status: "In Progress",
     priority: "Medium",
-    assigned_to: "sabina@ionicorporation.com",
+    assigned_to: "sabina@ioniccorporation.com",
     assigned_label: "Sabina Akter",
     due_date: "2026-12-11",
     description: "Confirm the on-site visit with the parents' committee.",
@@ -938,7 +961,7 @@ function crmLeadDetailPayload(name, language) {
   const bn = String(language || "bn").toLowerCase().startsWith("bn");
   const t = (en, bnText) => (bn ? bnText : en);
   const actress = "MD Shahzalal Amin Surker";
-  const actorEmail = "shahzalal@ionicorporation.com";
+  const actorEmail = "shahzalal@ioniccorporation.com";
 
   const now = Date.now();
   const iso = (offsetMs) => new Date(now - offsetMs).toISOString().replace("T", " ").slice(0, 19);

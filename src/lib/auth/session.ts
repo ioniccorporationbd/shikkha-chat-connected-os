@@ -76,6 +76,28 @@ export const SALES_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/sales-order`;
 export const PURCHASE_ORDER_PATH = `${STAFF_DASHBOARD_PATH}/purchase-order`;
 
 /**
+ * Roles allowed to see and open the staff Purchase Order screen: Employee,
+ * Purchase User, Purchase Manager and Purchase Master Manager. A System
+ * Manager (`is_admin`) always keeps access.
+ */
+export const PURCHASE_ORDER_ROLES = [
+  "Employee",
+  "Purchase User",
+  "Purchase Manager",
+  "Purchase Master Manager",
+] as const;
+
+/** True when the signed-in user may open `/userDashboard/purchase-order`. */
+export function canUsePurchaseOrder(
+  user: { roles?: readonly string[]; is_admin?: boolean } | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.is_admin) return true;
+  const roles = user.roles ?? [];
+  return PURCHASE_ORDER_ROLES.some((role) => roles.includes(role));
+}
+
+/**
  * Staff-only sub-route that renders the CRM lead board (`/userDashboard/leads`),
  * the portal mirror of Desk's `/crm/leads/view/list`.
  */

@@ -57,7 +57,7 @@ import { postJson } from "@/lib/api/http";
 import { reportClientError } from "@/lib/log/report-error";
 import { authCopyFor } from "@/lib/auth/messages";
 import { useDashboardQuery } from "@/lib/auth/queries";
-import { CLIENT_ASSISTANT_PATH, CLIENT_DASHBOARD_PATH, LOGIN_PATH, PAYMENT_HISTORY_PATH, PAYMENT_SUCCESS_PATH, SERVICE_BUILD_PATH, STAFF_ASSISTANT_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
+import { canUsePurchaseOrder, CLIENT_ASSISTANT_PATH, CLIENT_DASHBOARD_PATH, LOGIN_PATH, PAYMENT_HISTORY_PATH, PAYMENT_SUCCESS_PATH, SERVICE_BUILD_PATH, STAFF_ASSISTANT_PATH, STAFF_DASHBOARD_PATH } from "@/lib/auth/session";
 import { useAuthStore } from "@/lib/auth/store";
 import type { DashboardLink, DashboardPayload } from "@/lib/auth/types";
 import { dashboardCopyFor, localizeStat } from "@/lib/dashboard/messages";
@@ -683,13 +683,15 @@ export default function DashboardShell({
   const showSalesOrder = !isClient && isSystemUser;
   // "Purchase Order" — the staff create-and-post-a-purchase-order form (which
   // also raises its Purchase Invoice) — sits directly below Proposal (Sales
-  // Order) in the rail. Same audience (the desk staff panel).
-  const showPurchaseOrder = !isClient && isSystemUser;
+  // Order) in the rail. Desk staff panel only, and only for a login that holds
+  // a purchasing role (Employee / Purchase User / Purchase Manager / Purchase
+  // Master Manager); a System Manager (admin) always keeps access.
+  const roles = user?.roles ?? [];
+  const showPurchaseOrder = !isClient && isSystemUser && canUsePurchaseOrder(user);
   // "AI Assistant" — the staff chat panel — sits directly below the staff
   // Proposal link in the rail. Same audience (the desk staff panel).
   const showStaffAssistant = !isClient && isSystemUser;
 
-  const roles = user?.roles ?? [];
   // The Payment History link is a customer-panel feature: it appears only on the
   // client dashboard, and only for an account that is a customer (a Website User,
   // or one holding the Customer role). The staff panel never shows it, so there

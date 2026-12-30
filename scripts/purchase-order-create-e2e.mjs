@@ -59,19 +59,19 @@ function latestOtp(email) {
   return matches.length ? matches[matches.length - 1][1] : null;
 }
 
-async function login(page) {
+async function login(page, email = EMAIL) {
   await page.goto(`${APP_URL}/login`, { waitUntil: "domcontentloaded", timeout: 120_000 });
-  await page.fill("input[name=username]", EMAIL);
+  await page.fill("input[name=username]", email);
   await page.fill("input[type=password]", PASSWORD);
   await page.click("button[type=submit]");
   const box = page.locator("input[inputmode=numeric]").first();
   await box.waitFor({ timeout: 60_000 });
   let code = null;
   for (let i = 0; i < 100 && !code; i += 1) {
-    code = latestOtp(EMAIL);
+    code = latestOtp(email);
     if (!code) await sleep(250);
   }
-  if (!code) throw new Error(`no OTP logged for ${EMAIL}`);
+  if (!code) throw new Error(`no OTP logged for ${email}`);
   await box.click();
   await page.keyboard.type(code, { delay: 60 });
   await sleep(700);
@@ -352,6 +352,46 @@ try {
 
   await row.scrollIntoViewIfNeeded().catch(() => {});
   await page.screenshot({ path: "/tmp/po-staff-status.png" });
+
+  // --- role gate: the Purchase Order rail item is only for purchasing roles --
+  {
+    // Staff login holding only "Sales User": the rail must NOT offer Purchase
+    // Order, and a direct visit to the URL must be redirected back.
+    const ctx = await browser.newContext();
+    const p2 = await ctx.newPage();
+    await login(p2, "sales@ioniccorporation.com");
+    await p2.waitForLoadState("domcontentloaded");
+    await p2.waitForTimeout(1500);
+    const hiddenForSales = await p2
+      .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
+      .count();
+    assert(
+      hiddenForSales === 0,
+      "Purchase Order rail item is hidden for a staff login without a purchasing role (Sales User)"
+    );
+    await p2.goto(`${APP_URL}/userDashboard/purchase-order`, { waitUntil: "domcontentloaded" });
+    await p2.waitForTimeout(1500);
+    assert(
+      !p2.url().includes("/purchase-order"),
+      `direct visit to /userDashboard/purchase-order redirects away (${p2.url()})`
+    );
+    await ctx.close();
+
+    // Staff login holding "Purchase User": the rail DOES show it.
+    const ctx2 = await browser.newContext();
+    const p3 = await ctx2.newPage();
+    await login(p3, "purchase@ioniccorporation.com");
+    await p3.waitForLoadState("domcontentloaded");
+    await p3.waitForTimeout(1500);
+    const shownForPurchase = await p3
+      .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
+      .count();
+    assert(
+      shownForPurchase >= 1,
+      "Purchase Order rail item is shown for a staff login with the Purchase User role"
+    );
+    await ctx2.close();
+  }
 
   console.log("\nAll Purchase Order E2E checks passed.");
 } catch (error) {

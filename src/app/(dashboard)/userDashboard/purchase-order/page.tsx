@@ -5,11 +5,13 @@ import { redirect } from "next/navigation";
 import DashboardShell from "@/components/dashboard/DashboardShell";
 import { callFrappe } from "@/lib/api/frappe";
 import {
+  canUsePurchaseOrder,
   CLIENT_DASHBOARD_PATH,
   dashboardPathFor,
   LOGIN_PATH,
   PURCHASE_ORDER_PATH,
   SESSION_COOKIE,
+  STAFF_DASHBOARD_PATH,
 } from "@/lib/auth/session";
 import type { DashboardPayload } from "@/lib/auth/types";
 
@@ -45,6 +47,13 @@ export default async function PurchaseOrderPage() {
 
   if (result.ok && dashboardPathFor(result.data.user) === CLIENT_DASHBOARD_PATH) {
     redirect(CLIENT_DASHBOARD_PATH);
+  }
+
+  // Role gate: only a login holding Employee / Purchase User / Purchase Manager /
+  // Purchase Master Manager (or a System Manager) may open the Purchase Order
+  // screen. Anyone else lands back on the staff dashboard overview.
+  if (result.ok && !canUsePurchaseOrder(result.data.user)) {
+    redirect(STAFF_DASHBOARD_PATH);
   }
 
   return (
