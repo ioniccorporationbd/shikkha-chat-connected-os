@@ -236,9 +236,11 @@ export default function AssistantLauncher() {
   // full-page chat (the bubble would sit on top of the page's own composer).
   const isAuthRoute = /^\/(login|register)(\/|$)/.test(routeKey);
   const isAssistantPage = /\/assistant$/.test(routeKey);
-  const staffAnywhere = isStaffUser && !isAuthRoute && !isAssistantPage;
   const clientAnywhere = isClientUser && !isAuthRoute && !isAssistantPage;
-  const shouldRender = staffAnywhere || clientAnywhere || onHome || onClientPanel || onStaffPanel;
+  // The staff/system-user dashboard no longer shows the assistant anywhere:
+  // এআই অ্যাসিস্ট্যান্ট was removed from /userDashboard on request, while the
+  // client dashboard keeps it. Guests and client users render as before.
+  const shouldRender = !isStaffUser && (clientAnywhere || onHome || onClientPanel || onStaffPanel);
 
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AssistantStatus>(null);

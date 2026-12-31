@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 /**
- * E2E: STAFF dashboard "AI Assistant" route (Vercel AI SDK).
+ * E2E: the staff "AI Assistant" is GONE from `/userDashboard`.
  *
- * Boots the Frappe mock + Next (with AI_MOCK=1, so answers stream from the
- * caller's own records without any model key), logs in as the demo employee
- * (tamim@ioniccorporation.com), then checks:
- *   - the staff rail shows "AI Assistant" directly BELOW "Proposal"
- *   - clicking it navigates to /userDashboard/assistant and the chat panel
- *     renders (heading, composer, suggestion chips)
- *   - the status probe reports the staff endpoint as answerable
- *   - sending a question streams a real answer built from THIS employee's
- *     leads / customers / attendance / claims / payments / journal / proposals
- *   - "New chat" clears the transcript and a suggestion chip answers
- *   - the staff endpoint refuses an unauthenticated POST (401, no cookie)
- *   - existing panels still work after the assistant was mounted (Proposal)
+ * Boots the Frappe mock + Next, logs in as the demo employee
+ * (tamim@ioniccorporation.com) and checks:
+ *   - the staff rail no longer carries an "এআই অ্যাসিস্ট্যান্ট / AI Assistant"
+ *     link
+ *   - the floating assistant launcher is not rendered on the staff dashboard
+ *   - the deep link /userDashboard/assistant redirects to /userDashboard
+ *   - existing panels still work (Proposal)
+ *
+ * The client assistant (/clientDashboard/assistant) is covered separately by
+ * scripts/ai-assistant-e2e.mjs and must keep working.
  *
  *   node scripts/staff-assistant-e2e.mjs           # dev server
  *   E2E_PROD=1 node scripts/staff-assistant-e2e.mjs
@@ -35,7 +33,7 @@ const APP_URL = `http://localhost:${APP_PORT}`;
 const EMAIL = "tamim@ioniccorporation.com";
 const PASSWORD = "demo1234";
 const LOG = path.join("/tmp", `staff-assistant-e2e-${process.pid}.log`);
-const SHOT = process.env.E2E_SHOT || "/tmp/staff-assistant.png";
+const SHOT = process.env.E2E_SHOT || "/tmp/staff-assistant-removed.png";
 
 const children = [];
 let page = null;
@@ -173,7 +171,6 @@ try {
   await login(page);
   console.log("logged in →", page.url());
 
-  // --- 1) Rail order: AI Assistant directly below Proposal -----------------
   await page.locator("aside, nav").first().waitFor({ timeout: 60_000 });
   await page.waitForFunction(
     () => document.body.innerText.match(/(প্রস্তাবনা|proposal)/i) !== null,
@@ -181,104 +178,38 @@ try {
     { timeout: 90_000 }
   );
 
-  const order = await page.evaluate(() => {
-    const labels = [...document.querySelectorAll("button")]
+  // --- 1) The staff rail has no AI Assistant link anymore ------------------
+  const assistantButtons = await page.evaluate(() =>
+    [...document.querySelectorAll("button")]
       .map((el) => (el.innerText || "").trim())
-      .filter(Boolean);
-    const proposal = labels.findIndex((t) => /^proposal$/i.test(t) || /প্রস্তাবনা/.test(t));
-    const assistant = labels.findIndex((t) => /(ai assistant|এআই অ্যাসিস্ট্যান্ট)/i.test(t));
-    return { proposal, assistant, gap: assistant - proposal, labels };
-  });
-  assert(order.assistant !== -1, "staff rail contains an AI Assistant link");
-  assert(order.proposal !== -1 && order.gap > 0, "AI Assistant sits below Proposal in the staff rail");
-
-  // --- 2) Status probe reports the endpoint as answerable ------------------
-  const probe = await page.evaluate(async () => {
-    const response = await fetch("/api/assistant/staff/chat", { cache: "no-store" });
-    return { status: response.status, body: await response.json() };
-  });
-  assert(probe.status === 200 && probe.body.configured === true, "staff status probe: configured=true (demo mode)");
-  assert(probe.body.scope === "staff", "staff status probe: scope=staff");
-
-  // --- 3) Click the rail link: real navigation -----------------------------
-  await page
-    .locator("button")
-    .filter({ hasText: /এআই অ্যাসিস্ট্যান্ট|ai assistant/i })
-    .first()
-    .click();
-  await page.waitForURL(/\/userDashboard\/assistant/, { timeout: 120_000 });
-  assert(true, "clicking AI Assistant navigates to /userDashboard/assistant");
-
-  await page.waitForFunction(
-    () => [...document.querySelectorAll("h2")].some((h) => /এআই অ্যাসিস্ট্যান্ট|ai assistant/i.test(h.innerText)),
-    undefined,
-    { timeout: 120_000 }
+      .filter((text) => /(ai assistant|এআই অ্যাসিস্ট্যান্ট)/i.test(text))
   );
-  assert(true, "assistant panel heading rendered");
-
-  const composer = page.locator("textarea");
-  await composer.waitFor({ timeout: 60_000 });
-  const chipCount = await page
-    .locator("button")
-    .filter({ hasText: /(লিড|lead|চেক-ইন|check-in|পেমেন্ট|payment|প্রস্তাবনা|proposal)/i })
-    .count();
-  assert(chipCount >= 1, "suggestion chips rendered in the empty state");
-
-  // --- 4) Ask a question: a real streamed answer from own records ----------
-  await composer.click();
-  await page.keyboard.type("আমার লিড, পেমেন্ট ও প্রস্তাবনার সর্বশেষ অবস্থা কী?", { delay: 10 });
-  await page.keyboard.press("Enter");
-
-  await page.waitForFunction(
-    () => /ডেমো মোড|demo mode/i.test(document.body.innerText),
-    undefined,
-    { timeout: 120_000 }
+  assert(
+    assistantButtons.length === 0,
+    `staff rail no longer shows AI Assistant (${assistantButtons.join(" | ") || "none"})`
   );
-  await sleep(1200);
 
-  const transcript = await page.evaluate(() => document.body.innerText);
-  assert(/লিড|leads/i.test(transcript), "answer covers leads");
-  assert(/পেমেন্ট এন্ট্রি|payment entr/i.test(transcript), "answer covers payment entries");
-  assert(/ACC-PAY-/.test(transcript), "answer quotes a real payment entry id");
-  assert(/SAL-ORD-/.test(transcript), "answer quotes a real proposal id");
-  assert(/এক্সপেন্স ক্লেইম|expense claim/i.test(transcript), "answer covers expense claims");
-  assert(/এআই অ্যাসিস্ট্যান্ট|ai assistant/i.test(transcript), "user bubble + assistant label present");
-
-  await page.screenshot({ path: SHOT, fullPage: false });
-  console.log(`  ✓ screenshot → ${SHOT}`);
-
-  // --- 5) New chat clears; a suggestion chip answers -----------------------
-  await page
-    .locator("button")
-    .filter({ hasText: /নতুন চ্যাট|new chat/i })
-    .first()
-    .click();
-  await sleep(400);
-  const cleared = await page.evaluate(() => !/ডেমো মোড|demo mode/i.test(document.body.innerText));
-  assert(cleared, "New chat clears the transcript");
-
-  // Pick the exact suggestion chip from the empty state; a loose /লিড/ match
-  // would hit the rail's "Leads" nav button instead.
-  await page
-    .locator("button")
-    .filter({ hasText: /আমার সাম্প্রতিক লিডগুলো|my latest leads/i })
-    .first()
-    .click();
-  await page.waitForFunction(
-    () => /ডেমো মোড|demo mode/i.test(document.body.innerText),
-    undefined,
-    { timeout: 120_000 }
+  // --- 2) The floating assistant launcher is not rendered ------------------
+  const launchers = await page.evaluate(() =>
+    [...document.querySelectorAll("button[aria-label]")].filter((el) =>
+      /(এআই|ai assistant)/i.test(el.getAttribute("aria-label") || "")
+    ).length
   );
-  assert(true, "suggestion chip sends and answers");
+  assert(launchers === 0, "no floating AI Assistant launcher on /userDashboard");
 
-  // --- 6) Existing panels still work --------------------------------------
+  // --- 3) Deep link /userDashboard/assistant redirects to the dashboard ----
+  await page.goto(`${APP_URL}/userDashboard/assistant`, { waitUntil: "domcontentloaded" });
+  await page.waitForURL(/\/userDashboard$/, { timeout: 120_000 });
+  assert(true, "/userDashboard/assistant redirects to /userDashboard");
+
+  // --- 4) Existing panels still work --------------------------------------
   await page
     .locator("button")
     .filter({ hasText: /প্রস্তাবনা|proposal/i })
     .first()
     .click();
   await page.waitForURL(/\/userDashboard\/sales-order/, { timeout: 120_000 });
-  assert(true, "Proposal panel still navigates after the staff assistant mounted");
+  assert(true, "Proposal panel still navigates on the staff dashboard");
 
   assert(pageErrors.length === 0, `no page errors (${pageErrors.join(" | ") || "none"})`);
 
@@ -287,7 +218,7 @@ try {
   );
   assert(relevantErrors.length === 0, `no console errors (${relevantErrors.join(" | ") || "none"})`);
 
-  console.log("\nALL STAFF AI ASSISTANT CHECKS PASSED");
+  console.log("\nALL STAFF ASSISTANT-REMOVAL CHECKS PASSED");
 } catch (error) {
   console.error("\nE2E FAILED:", error instanceof Error ? error.message : error);
   process.exitCode = 1;
