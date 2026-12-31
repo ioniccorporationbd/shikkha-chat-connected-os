@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FiArrowLeft, FiChevronRight, FiUserPlus, FiUsers } from "react-icons/fi";
+import { FiArrowLeft, FiCalendar, FiChevronRight, FiUserPlus, FiUsers } from "react-icons/fi";
 
-import { HR_EMPLOYEE_PATH } from "@/lib/auth/session";
+import { HR_EMPLOYEE_PATH, HR_LEAVE_APPLICATION_PATH } from "@/lib/auth/session";
 import { hrCopyFor } from "@/lib/hr/messages";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 
@@ -63,6 +63,26 @@ export default function StaffHrView({ onBack }: { onBack?: () => void }) {
               </span>
               <span className="mt-0.5 block truncate text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_56%,transparent)]">
                 {copy.employeeRouteHint}
+              </span>
+            </span>
+            <FiChevronRight size={16} className="shrink-0 text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]" aria-hidden />
+          </button>
+
+          <button
+            type="button"
+            data-hr-route="leave-application"
+            onClick={() => router.push(HR_LEAVE_APPLICATION_PATH)}
+            className="flex w-full items-center gap-3 rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-3.5 py-3 text-left transition hover:border-[color-mix(in_srgb,var(--color-primary)_30%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_5%,var(--color-white))]"
+          >
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--color-primary)_8%,var(--color-white))] text-[var(--color-primary)]">
+              <FiCalendar size={18} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold text-[var(--color-primary)]">
+                {copy.leaveRoute}
+              </span>
+              <span className="mt-0.5 block truncate text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_56%,transparent)]">
+                {copy.leaveRouteHint}
               </span>
             </span>
             <FiChevronRight size={16} className="shrink-0 text-[color-mix(in_srgb,var(--color-primary)_45%,transparent)]" aria-hidden />

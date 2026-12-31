@@ -117,6 +117,13 @@ export const HR_PATH = `${STAFF_DASHBOARD_PATH}/hr`;
 export const HR_EMPLOYEE_PATH = `${HR_PATH}/employee`;
 
 /**
+ * HR → Leave Application sub-route (`/userDashboard/hr/leave-application`):
+ * the leave application list (Desk `/desk/leaves/leave-application`) with a
+ * details sheet for each application.
+ */
+export const HR_LEAVE_APPLICATION_PATH = `${HR_PATH}/leave-application`;
+
+/**
  * Customer-facing sub-route that renders the account's own Payment Entry
  * history, on its own URL inside the client dashboard shell so opening it is a
  * real navigation (the address bar changes, Back works) rather than an in-place

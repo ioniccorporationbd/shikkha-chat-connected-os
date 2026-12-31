@@ -20,6 +20,32 @@ export interface EmployeeListPayload {
   summary: { total: number; active: number };
 }
 
+/** One row of the Desk List at `/desk/leaves/leave-application`. */
+export interface LeaveApplicationRow {
+  name: string;
+  employee?: string;
+  employee_name?: string;
+  leave_type?: string;
+  from_date?: string;
+  to_date?: string;
+  posting_date?: string;
+  total_leave_days?: number;
+  half_day?: number;
+  leave_approver?: string;
+  leave_approver_name?: string;
+  company?: string;
+  status?: string;
+  docstatus?: number;
+  creation?: string;
+  modified?: string;
+}
+
+export interface LeaveApplicationListPayload {
+  rows: LeaveApplicationRow[];
+  count: number;
+  summary: { total: number; open: number; approved: number; rejected: number };
+}
+
 export interface EmployeeFormOptions {
   companies: string[];
   designations: string[];

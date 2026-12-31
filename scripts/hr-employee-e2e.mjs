@@ -175,6 +175,10 @@ try {
     (await page.locator("[data-nav-hr-employee]").count()) === 0,
     "HR drop-down is closed by default (no Employee entry before HR is clicked)"
   );
+  assert(
+    (await page.locator("[data-nav-hr-leave-application]").count()) === 0,
+    "HR drop-down is closed by default (no Leave Application entry before HR is clicked)"
+  );
 
   await page.locator("[data-nav-hr-toggle]").first().click();
   await page
@@ -182,6 +186,19 @@ try {
     .first()
     .waitFor({ state: "visible", timeout: 30_000 });
   assert(true, "clicking HR opens the drop-down listing the Employee route");
+  await page
+    .locator("[data-nav-hr-leave-application]")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
+  const hrEntryOrder = await page.evaluate(() => {
+    const emp = document.querySelector("[data-nav-hr-employee]");
+    const leave = document.querySelector("[data-nav-hr-leave-application]");
+    return emp && leave ? emp.compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_FOLLOWING : 0;
+  });
+  assert(
+    hrEntryOrder !== 0,
+    "Leave Application entry sits below Employee in the HR drop-down"
+  );
 
   // Clicking HR a second time collapses the group again.
   await page.locator("[data-nav-hr-toggle]").first().click();
@@ -216,7 +233,48 @@ try {
   const employeeRoute = page.locator('[data-hr-route="employee"]').first();
   await employeeRoute.waitFor({ state: "visible", timeout: 60_000 });
   assert(true, "HR landing page still lists the Employee sub-route");
-  await employeeRoute.click();
+
+  // --- Leave Application sub-route: list + view details --------------------
+  const leaveRoute = page.locator('[data-hr-route="leave-application"]').first();
+  await leaveRoute.waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "HR landing page lists the Leave Application sub-route below Employee");
+  await leaveRoute.click();
+  await page.waitForURL(/userDashboard\/hr\/leave-application/, { timeout: 90_000 });
+
+  const leaveTable = page.locator('[data-hr-table="leave-applications"]').first();
+  await leaveTable.waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "leave application panel renders the list (like the Employee right side)");
+  await page.getByText(/HR-LAP-2026-00004/).first().waitFor({ timeout: 30_000 });
+  assert(true, "seeded leave application HR-LAP-2026-00004 is listed");
+  assert(
+    /মোট আবেদন: 3|Total applications: 3/.test(await page.locator("main,body").first().innerText()),
+    "summary counts all seeded leave applications"
+  );
+
+  // View details opens the detail sheet with this application's data.
+  const leaveRow = page.locator('[data-leave-row="HR-LAP-2026-00004"]').first();
+  await leaveRow.locator("button").first().click();
+  const leaveSheet = page.locator("[data-detail-sheet]").first();
+  await leaveSheet.waitFor({ state: "visible", timeout: 30_000 });
+  const leaveSheetText = await leaveSheet.innerText();
+  assert(/Leave Without Pay/.test(leaveSheetText), "details sheet shows the leave type");
+  assert(/HR-EMP-00004/.test(leaveSheetText), "details sheet shows the employee id");
+  assert(/MD Shahzalal Amin Surker/.test(leaveSheetText), "details sheet shows the approver name");
+  await leaveSheet
+    .getByRole("button", { name: /বন্ধ করুন|Close/i })
+    .first()
+    .click();
+  await page.waitForFunction(() => !document.querySelector("[data-detail-sheet]"), undefined, {
+    timeout: 10_000,
+  });
+  assert(true, "details sheet closes cleanly");
+
+  // Back to the HR landing page, then open the Employee sub-route.
+  await page.locator('[data-hr-action="back"]').first().click();
+  await page.waitForURL(/userDashboard\/hr$/, { timeout: 90_000 });
+  const employeeRouteAgain = page.locator('[data-hr-route="employee"]').first();
+  await employeeRouteAgain.waitFor({ state: "visible", timeout: 60_000 });
+  await employeeRouteAgain.click();
   await page.waitForURL(/userDashboard\/hr\/employee/, { timeout: 90_000 });
   await page.locator('[data-hr-table="employees"]').first().waitFor({ state: "visible", timeout: 60_000 });
   assert(true, "Employee sub-route opens from the HR landing page");

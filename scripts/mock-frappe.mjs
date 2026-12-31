@@ -4141,6 +4141,65 @@ const HR_OPTIONS = {
 const HR_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const HR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// --- HR Leave Application mock state (hr_leave.* handler below) ------------- //
+// Mirrors the real Desk list at /desk/leaves/leave-application (HR-LAP-#####).
+const hrLeaveApplications = [
+  {
+    name: "HR-LAP-2026-00004",
+    employee: "HR-EMP-00004",
+    employee_name: "Nusrat Jahan",
+    leave_type: "Leave Without Pay",
+    from_date: "2027-01-08",
+    to_date: "2027-01-14",
+    posting_date: "2026-12-31",
+    total_leave_days: 7,
+    half_day: 0,
+    leave_approver: "magneticsolutionltdbd@gmail.com",
+    leave_approver_name: "MD Shahzalal Amin Surker",
+    company: "Magnetic Solution Limited",
+    status: "Open",
+    docstatus: 0,
+    creation: "2026-12-31 17:04:55.861842",
+    modified: "2026-12-31 17:04:55.861842",
+  },
+  {
+    name: "HR-LAP-2026-00003",
+    employee: "HR-EMP-00005",
+    employee_name: "MD Shahzalal Amin Surker",
+    leave_type: "Casual Leave",
+    from_date: "2026-11-20",
+    to_date: "2026-11-22",
+    posting_date: "2026-11-18",
+    total_leave_days: 3,
+    half_day: 0,
+    leave_approver: "magneticsolutionltdbd@gmail.com",
+    leave_approver_name: "MD Shahzalal Amin Surker",
+    company: "Magnetic Solution Limited",
+    status: "Approved",
+    docstatus: 1,
+    creation: "2026-11-18 10:22:11.000000",
+    modified: "2026-11-19 13:05:40.000000",
+  },
+  {
+    name: "HR-LAP-2026-00002",
+    employee: "HR-EMP-00004",
+    employee_name: "Nusrat Jahan",
+    leave_type: "Sick Leave",
+    from_date: "2026-10-05",
+    to_date: "2026-10-05",
+    posting_date: "2026-10-03",
+    total_leave_days: 1,
+    half_day: 0,
+    leave_approver: "magneticsolutionltdbd@gmail.com",
+    leave_approver_name: "MD Shahzalal Amin Surker",
+    company: "Magnetic Solution Limited",
+    status: "Rejected",
+    docstatus: 0,
+    creation: "2026-10-03 09:41:25.000000",
+    modified: "2026-10-04 11:15:02.000000",
+  },
+];
+
 // --- Help Desk mock state (see the help_desk_messages handler below) -------- //
 // Tickets created through the mocked `help_desk.create_ticket` live here for the
 // length of the process; the wizard + list/detail pages read them back.
@@ -10568,6 +10627,44 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (method === "shikkha_os.api.v1.hr_leave.list_leave_applications") {
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(
+        response,
+        403,
+        "PermissionError",
+        "You need permission to manage Leave Application records.",
+        "Leave Application"
+      );
+      return;
+    }
+
+    const limitRaw = Number(url.searchParams.get("limit"));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : 200;
+    const leaveRows = hrLeaveApplications.slice(0, limit).map((row) => ({ ...row }));
+    ok(response, {
+      rows: leaveRows,
+      count: leaveRows.length,
+      summary: {
+        total: hrLeaveApplications.length,
+        open: hrLeaveApplications.filter((row) => row.status === "Open").length,
+        approved: hrLeaveApplications.filter((row) => row.status === "Approved").length,
+        rejected: hrLeaveApplications.filter((row) => row.status === "Rejected").length,
+      },
+    });
+    return;
+  }
+
   if (method === "shikkha_os.api.v1.hr_employee.form_options") {
     if (request.method !== "GET") {
       failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
@@ -10698,7 +10795,11 @@ const server = createServer(async (request, response) => {
   }
 
   if (method === "mock.hr.users.list") {
-    ok(response, { users: [...hrCreatedUsers.values()], employees: hrEmployees.map((row) => ({ ...row })) });
+    ok(response, {
+      users: [...hrCreatedUsers.values()],
+      employees: hrEmployees.map((row) => ({ ...row })),
+      leaveApplications: hrLeaveApplications.map((row) => ({ ...row })),
+    });
     return;
   }
 

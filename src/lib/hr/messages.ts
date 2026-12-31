@@ -13,6 +13,8 @@ export interface HrCopy {
   hrSubtitle: string;
   employeeRoute: string;
   employeeRouteHint: string;
+  leaveRoute: string;
+  leaveRouteHint: string;
   routesHeading: string;
   back: string;
   loading: string;
@@ -67,6 +69,8 @@ const BN: HrCopy = {
   hrSubtitle: "কর্মচারী ও মানবসম্পদ ব্যবস্থাপনা",
   employeeRoute: "কর্মচারী",
   employeeRouteHint: "কর্মচারীর তালিকা দেখুন ও নতুন কর্মচারী তৈরি করুন",
+  leaveRoute: "ছুটির আবেদন",
+  leaveRouteHint: "সব ছুটির আবেদন ও প্রতিটির বিস্তারিত দেখুন",
   routesHeading: "এইচআর মডিউল",
   back: "ফিরে যান",
   loading: "লোড হচ্ছে…",
@@ -121,6 +125,8 @@ const EN: HrCopy = {
   hrSubtitle: "Employee & people management",
   employeeRoute: "Employee",
   employeeRouteHint: "Browse the employee list and onboard a new employee",
+  leaveRoute: "Leave Application",
+  leaveRouteHint: "Browse every leave application and open its details",
   routesHeading: "HR modules",
   back: "Back",
   loading: "Loading…",

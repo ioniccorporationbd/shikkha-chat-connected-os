@@ -49,6 +49,7 @@ import StaffSalesOrderView from "@/components/dashboard/StaffSalesOrderView";
 import StaffPurchaseOrderView from "@/components/dashboard/StaffPurchaseOrderView";
 import StaffHrView from "@/components/dashboard/StaffHrView";
 import StaffEmployeeView from "@/components/dashboard/StaffEmployeeView";
+import StaffLeaveApplicationView from "@/components/dashboard/StaffLeaveApplicationView";
 import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import QuickLinks from "@/components/dashboard/QuickLinks";
 import StatCard from "@/components/dashboard/StatCard";
@@ -416,12 +417,14 @@ export default function DashboardShell({
   // lists sub-routes; `/hr/employee` is the Employee master (list + create).
   const hrPath = `${basePath}/hr`;
   const hrEmployeePath = `${hrPath}/employee`;
+  const hrLeaveApplicationPath = `${hrPath}/leave-application`;
   const onCreateView = !isClient && pathname.startsWith(createCustomerPath);
   const onCheckinView = !isClient && pathname.startsWith(checkinPath);
   const onLeadsView = !isClient && pathname.startsWith(leadsPath);
   // The staff "HR" landing (`/hr`) and its Employee sub-route (`/hr/employee`).
   const onHrView = !isClient && (pathname === hrPath || pathname.startsWith(`${hrPath}/`));
   const onHrEmployeeView = !isClient && pathname.startsWith(hrEmployeePath);
+  const onHrLeaveApplicationView = !isClient && pathname.startsWith(hrLeaveApplicationPath);
   // Landing on any HR route opens the drop-down so the active Employee entry is
   // visible; everywhere else it starts closed.
   useEffect(() => {
@@ -590,6 +593,8 @@ export default function DashboardShell({
       ? copy.nav.purchaseOrderStaff
       : onLeadsView
       ? copy.nav.leads
+      : onHrLeaveApplicationView
+      ? copy.nav.hrLeaveApplication
       : onHrView
       ? copy.nav.hr
       : onExpenseClaimNewView
@@ -822,8 +827,10 @@ export default function DashboardShell({
     if (showHr) {
       const HrIcon = NAV_ICONS.hr;
       const HrEmployeeIcon = NAV_ICONS.hrEmployee;
+      const HrLeaveIcon = NAV_ICONS.hrLeaveApplication;
       const active = onHrView;
       const employeeActive = onHrEmployeeView;
+      const leaveActive = onHrLeaveApplicationView;
       const parentActive = active && !hrOpen;
 
       items.push(
@@ -869,6 +876,21 @@ export default function DashboardShell({
                 <span className={navLabelClass(employeeActive)}>
                   <HrEmployeeIcon className="shrink-0 text-[15px]" />
                   <span className="truncate">{copy.nav.hrEmployee}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  router.push(hrLeaveApplicationPath);
+                  setNavOpen(false);
+                }}
+                aria-current={leaveActive ? "page" : undefined}
+                data-nav-hr-leave-application=""
+                className={navButtonClass(leaveActive)}
+              >
+                <span className={navLabelClass(leaveActive)}>
+                  <HrLeaveIcon className="shrink-0 text-[15px]" />
+                  <span className="truncate">{copy.nav.hrLeaveApplication}</span>
                 </span>
               </button>
             </div>
@@ -1383,6 +1405,8 @@ export default function DashboardShell({
               <CheckInOutView onBack={() => router.push(basePath)} />
             ) : onLeadsView ? (
               <LeadsView />
+            ) : onHrLeaveApplicationView ? (
+              <StaffLeaveApplicationView onBack={() => router.push(hrPath)} />
             ) : onHrEmployeeView ? (
               <StaffEmployeeView onBack={() => router.push(hrPath)} />
             ) : onHrView ? (

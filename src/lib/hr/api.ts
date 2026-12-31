@@ -7,12 +7,19 @@ import type {
   EmployeeCreateResult,
   EmployeeFormOptions,
   EmployeeListPayload,
+  LeaveApplicationListPayload,
 } from "./types";
 
 /** `GET /api/hr/employees` — the Employee master list (newest first). */
 export function fetchHrEmployees(language: string): Promise<EmployeeListPayload> {
   const params = new URLSearchParams({ language });
   return getJson<EmployeeListPayload>(`/api/hr/employees?${params.toString()}`);
+}
+
+/** `GET /api/hr/leave-applications` — Leave Application list (newest first). */
+export function fetchHrLeaveApplications(language: string): Promise<LeaveApplicationListPayload> {
+  const params = new URLSearchParams({ language });
+  return getJson<LeaveApplicationListPayload>(`/api/hr/leave-applications?${params.toString()}`);
 }
 
 /** `GET /api/hr/options` — Select options for the Create Employee form. */
