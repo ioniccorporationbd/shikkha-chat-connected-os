@@ -53,23 +53,21 @@ function statusLabel(status: string, copy: PurchaseOrderListCopy): string {
 function StatusBadge({ status, copy }: { status: string; copy: PurchaseOrderListCopy }) {
   const key = statusKey(status);
   const label = statusLabel(status, copy);
-  // Solid status pills: বাতিল (Cancelled) → red, প্রাপ্তি ও বিল বাকি
-  // (To Receive and Bill) → green. Every other status keeps the brand pill.
-  const fill =
+  // Text-only status colours: বাতিল (Cancelled) → red text, প্রাপ্তি ও বিল বাকি
+  // (To Receive and Bill) → green text, both with NO background fill. Every
+  // other status keeps the brand-tinted pill.
+  const tone =
     key === "cancelled"
       ? "var(--color-danger)"
       : key === "to receive and bill"
         ? "var(--color-success)"
         : "";
-  if (fill) {
+  if (tone) {
     return (
-      <span
-        data-status-badge
-        data-status-key={key}
-        className="inline-flex items-center rounded-full px-2.5 py-1"
-        style={{ background: fill }}
-      >
-        <span className="text-[11.5px] font-semibold text-white">{label}</span>
+      <span data-status-badge data-status-key={key} className="inline-flex items-center">
+        <span className="text-[11.5px] font-semibold" style={{ color: tone }}>
+          {label}
+        </span>
       </span>
     );
   }

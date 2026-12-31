@@ -399,20 +399,26 @@ try {
     "the history table has no Create-invoice control (invoice creation stays backend-only)"
   );
 
-  // --- status pill colours: প্রাপ্তি ও বিল বাকি → green, বাতিল → red --------
+  // --- status colours: প্রাপ্তি ও বিল বাকি → green text, বাতিল → red text,
+  // --- both with NO background fill -----------------------------------------
   const readBadges = () =>
     page.evaluate(() =>
       Array.from(document.querySelectorAll("[data-status-badge]")).map((el) => ({
         key: el.getAttribute("data-status-key"),
         bg: getComputedStyle(el).backgroundColor,
+        color: el.firstElementChild
+          ? getComputedStyle(el.firstElementChild).color
+          : getComputedStyle(el).color,
         label: (el.textContent || "").trim(),
       }))
     );
   const billBadges = await readBadges();
   const billBadge = billBadges.find((b) => b.key === "to receive and bill");
   assert(
-    Boolean(billBadge) && billBadge.bg === "rgb(47, 125, 90)",
-    `প্রাপ্তি ও বিল বাকি status pill has a green background (${billBadge ? billBadge.bg : "missing"})`
+    Boolean(billBadge) &&
+      billBadge.color === "rgb(47, 125, 90)" &&
+      billBadge.bg === "rgba(0, 0, 0, 0)",
+    `প্রাপ্তি ও বিল বাকি status has green text with no background (color=${billBadge ? billBadge.color : "missing"}, bg=${billBadge ? billBadge.bg : "missing"})`
   );
   const cancelRes = await fetch(
     `http://127.0.0.1:${MOCK_PORT}/api/method/mock.seed_cancelled_purchase_order`
@@ -427,8 +433,10 @@ try {
   const cancelledBadges = await readBadges();
   const cancelBadge = cancelledBadges.find((b) => b.key === "cancelled");
   assert(
-    Boolean(cancelBadge) && cancelBadge.bg === "rgb(180, 69, 58)",
-    `বাতিল status pill has a red background (${cancelBadge ? cancelBadge.bg : "missing"})`
+    Boolean(cancelBadge) &&
+      cancelBadge.color === "rgb(180, 69, 58)" &&
+      cancelBadge.bg === "rgba(0, 0, 0, 0)",
+    `বাতিল status has red text with no background (color=${cancelBadge ? cancelBadge.color : "missing"}, bg=${cancelBadge ? cancelBadge.bg : "missing"})`
   );
 
   assert(
