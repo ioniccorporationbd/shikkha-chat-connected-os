@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   FiCamera,
+  FiChevronDown,
   FiClock,
   FiDollarSign,
   FiEdit2,
@@ -171,6 +172,8 @@ export default function DashboardShell({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  // The HR rail group (HR → Employee) is a closed-by-default drop-down.
+  const [hrOpen, setHrOpen] = useState(false);
   const drawerPresence = useOverlayPresence(navOpen, 300);
   const [editOpen, setEditOpen] = useState(false);
   const [imageMenuOpen, setImageMenuOpen] = useState(false);
@@ -419,6 +422,11 @@ export default function DashboardShell({
   // The staff "HR" landing (`/hr`) and its Employee sub-route (`/hr/employee`).
   const onHrView = !isClient && (pathname === hrPath || pathname.startsWith(`${hrPath}/`));
   const onHrEmployeeView = !isClient && pathname.startsWith(hrEmployeePath);
+  // Landing on any HR route opens the drop-down so the active Employee entry is
+  // visible; everywhere else it starts closed.
+  useEffect(() => {
+    if (onHrView) setHrOpen(true);
+  }, [onHrView]);
   const onExpenseClaimNewView = !isClient && pathname.startsWith(expenseClaimNewPath);
   const onExpenseClaimView =
     !isClient && pathname.startsWith(expenseClaimPath) && !onExpenseClaimNewView;
@@ -808,29 +816,64 @@ export default function DashboardShell({
       );
     }
 
-    // HR sits directly below Leads in the rail; it opens the HR module landing
-    // (`/hr`) whose sub-route is Employee (`/hr/employee`).
+    // HR sits directly below Leads in the rail as a closed-by-default drop-down:
+    // clicking HR toggles the group, and the group's Employee entry routes to
+    // `/hr/employee` (the Employee master: list + create).
     if (showHr) {
       const HrIcon = NAV_ICONS.hr;
+      const HrEmployeeIcon = NAV_ICONS.hrEmployee;
       const active = onHrView;
+      const employeeActive = onHrEmployeeView;
+      const parentActive = active && !hrOpen;
 
       items.push(
-        <button
-          key="hr"
-          type="button"
-          onClick={() => {
-            router.push(hrPath);
-            setNavOpen(false);
-          }}
-          aria-current={active ? "page" : undefined}
-          data-nav-hr=""
-          className={navButtonClass(active)}
-        >
-          <span className={navLabelClass(active)}>
-            <HrIcon className="shrink-0 text-[16px]" />
-            <span className="truncate">{copy.nav.hr}</span>
-          </span>
-        </button>
+        <div key="hr" data-nav-hr="" className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHrOpen((open) => !open)}
+            aria-expanded={hrOpen}
+            aria-controls="rail-hr-subnav"
+            aria-current={parentActive ? "page" : undefined}
+            data-nav-hr-toggle=""
+            className={navButtonClass(parentActive)}
+          >
+            <span className={navLabelClass(parentActive)}>
+              <HrIcon className="shrink-0 text-[16px]" />
+              <span className="truncate">{copy.nav.hr}</span>
+            </span>
+            <FiChevronDown
+              aria-hidden="true"
+              className={`shrink-0 text-[14px] transition-transform ${hrOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+
+          {hrOpen ? (
+            <div
+              id="rail-hr-subnav"
+              data-nav-hr-subnav=""
+              className="ml-4 flex flex-col gap-1.5 border-l pl-2"
+              style={{
+                borderColor: "color-mix(in srgb, var(--color-primary) 14%, transparent)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  router.push(hrEmployeePath);
+                  setNavOpen(false);
+                }}
+                aria-current={employeeActive ? "page" : undefined}
+                data-nav-hr-employee=""
+                className={navButtonClass(employeeActive)}
+              >
+                <span className={navLabelClass(employeeActive)}>
+                  <HrEmployeeIcon className="shrink-0 text-[15px]" />
+                  <span className="truncate">{copy.nav.hrEmployee}</span>
+                </span>
+              </button>
+            </div>
+          ) : null}
+        </div>
       );
     }
 

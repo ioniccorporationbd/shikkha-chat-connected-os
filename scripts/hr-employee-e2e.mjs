@@ -170,15 +170,36 @@ try {
     `HR rail item sits directly below Leads (leads=${order.leads}, hr=${order.hr})`
   );
 
-  // --- click HR → module landing → Employee sub-route ---------------------
-  await hrNav.click();
-  await page.waitForURL(/userDashboard\/hr$/, { timeout: 90_000 });
-  const employeeRoute = page.locator('[data-hr-route="employee"]').first();
-  await employeeRoute.waitFor({ state: "visible", timeout: 60_000 });
-  assert(true, "HR landing page lists the Employee sub-route");
+  // --- HR is a closed-by-default drop-down: click HR → Employee entry ------
+  assert(
+    (await page.locator("[data-nav-hr-employee]").count()) === 0,
+    "HR drop-down is closed by default (no Employee entry before HR is clicked)"
+  );
 
-  await employeeRoute.click();
+  await page.locator("[data-nav-hr-toggle]").first().click();
+  await page
+    .locator("[data-nav-hr-employee]")
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 });
+  assert(true, "clicking HR opens the drop-down listing the Employee route");
+
+  // Clicking HR a second time collapses the group again.
+  await page.locator("[data-nav-hr-toggle]").first().click();
+  await page.waitForFunction(
+    () => document.querySelectorAll("[data-nav-hr-employee]").length === 0,
+    undefined,
+    { timeout: 10_000 }
+  );
+  assert(true, "clicking HR again closes the drop-down");
+
+  // Open it once more and take the Employee entry.
+  await page.locator("[data-nav-hr-toggle]").first().click();
+  const hrEmployeeEntry = page.locator("[data-nav-hr-employee]").first();
+  await hrEmployeeEntry.waitFor({ state: "visible", timeout: 30_000 });
+  await hrEmployeeEntry.click();
   await page.waitForURL(/userDashboard\/hr\/employee/, { timeout: 90_000 });
+  assert(true, "Employee entry in the drop-down links to /userDashboard/hr/employee");
+
   const table = page.locator('[data-hr-table="employees"]').first();
   await table.waitFor({ state: "visible", timeout: 60_000 });
   assert(true, "employee panel renders the list (like the Purchase Order right side)");
@@ -187,6 +208,21 @@ try {
   assert(
     /মোট কর্মচারী: 2|Total employees: 2/.test(await page.locator("main,body").first().innerText()),
     "summary counts both seeded employees"
+  );
+
+  // --- the HR landing page is still reachable (back button) ----------------
+  await page.locator('[data-hr-action="back"]').first().click();
+  await page.waitForURL(/userDashboard\/hr$/, { timeout: 90_000 });
+  const employeeRoute = page.locator('[data-hr-route="employee"]').first();
+  await employeeRoute.waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "HR landing page still lists the Employee sub-route");
+  await employeeRoute.click();
+  await page.waitForURL(/userDashboard\/hr\/employee/, { timeout: 90_000 });
+  await page.locator('[data-hr-table="employees"]').first().waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "Employee sub-route opens from the HR landing page");
+  assert(
+    (await page.locator("[data-nav-hr-employee]").count()) === 1,
+    "HR drop-down is open on the Employee route (active entry stays visible)"
   );
 
   // --- open the Create Employee form --------------------------------------

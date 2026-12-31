@@ -286,6 +286,7 @@ export default function StaffEmployeeView({ onBack }: { onBack?: () => void }) {
             <button
               type="button"
               onClick={onBack}
+              data-hr-action="back"
               className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-primary)_20%,transparent)] px-3 py-1.5 text-[12.5px] font-semibold text-[color-mix(in_srgb,var(--color-primary)_70%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-primary)_6%,var(--color-white))]"
             >
               <FiArrowLeft size={13} /> {copy.back}

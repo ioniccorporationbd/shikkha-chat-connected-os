@@ -13,6 +13,8 @@ export interface DashboardCopy {
     leads: string;
     /** Staff-only HR module (`/userDashboard/hr`) — Employee list + onboarding. */
     hr: string;
+    /** HR rail drop-down entry (`/userDashboard/hr/employee`). */
+    hrEmployee: string;
     expenseClaim: string;
     /** Staff-only make-a-payment form (`/userDashboard/payment-entry`). */
     paymentEntry: string;
@@ -171,6 +173,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       checkin: "চেক ইন / আউট",
       leads: "লিডস",
       hr: "এইচআর",
+      hrEmployee: "কর্মচারী",
       expenseClaim: "এক্সপেন্স ক্লেম",
       paymentEntry: "পেমেন্ট এন্ট্রি",
       journalEntry: "জার্নাল এন্ট্রি",
@@ -347,6 +350,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       checkin: "Check In / Out",
       leads: "Leads",
       hr: "HR",
+      hrEmployee: "Employee",
       expenseClaim: "Expense Claim",
       paymentEntry: "Payment Entry",
       journalEntry: "Journal Entry",
