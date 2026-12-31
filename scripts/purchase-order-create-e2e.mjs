@@ -512,6 +512,25 @@ try {
       );
       await ctx.close();
     }
+
+    // A login with a LONG role list (29 roles, purchasing four buried inside —
+    // mirrors the real 54-role desk user) also sees it. Guards against any
+    // role-list truncation between backend and portal.
+    {
+      const ctx = await browser.newContext();
+      const pg = await ctx.newPage();
+      await login(pg, "multirole@ioniccorporation.com");
+      await pg.waitForLoadState("domcontentloaded");
+      await pg.waitForTimeout(1500);
+      const shown = await pg
+        .getByRole("button", { name: /পারচেজ অর্ডার|Purchase Order/i })
+        .count();
+      assert(
+        shown >= 1,
+        "Purchase Order rail item is shown for a login with 29 roles (four purchasing roles buried late in the list)"
+      );
+      await ctx.close();
+    }
   }
 
   console.log("\nAll Purchase Order E2E checks passed.");
