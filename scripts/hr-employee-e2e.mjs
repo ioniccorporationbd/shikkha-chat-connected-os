@@ -262,6 +262,40 @@ try {
   assert(/MD Shahzalal Amin Surker/.test(leaveSheetText), "details sheet shows the approver name");
   const leaveDescription = await leaveSheet.locator("[data-leave-description]").first().innerText();
   assert(leaveDescription.includes("dsfsfsdfsdgvdf"), "details sheet shows the description field");
+
+  // --- update the status from inside the popup -----------------------------
+  const statusForm = leaveSheet.locator("[data-leave-status-form]").first();
+  await statusForm.waitFor({ state: "visible", timeout: 15_000 });
+  const statusSelect = statusForm.locator("[data-leave-status-select]").first();
+  assert((await statusSelect.inputValue()) === "Approved", "status select defaults to Approved");
+  await statusSelect.selectOption("Rejected");
+  await statusForm.locator("[data-leave-status-submit]").first().click();
+  const statusToast = page
+    .locator(".Toastify__toast", { hasText: /স্ট্যাটাস আপডেট হয়েছে|Status updated/i })
+    .first();
+  await statusToast.waitFor({ state: "visible", timeout: 30_000 });
+  assert(true, "updating the status shows the success toast");
+  await page.waitForFunction(
+    () => {
+      const sheet = document.querySelector("[data-detail-sheet]");
+      return sheet && /প্রত্যাখ্যাত|Rejected/.test(sheet.innerText);
+    },
+    undefined,
+    { timeout: 30_000 }
+  );
+  assert(true, "the details popup reflects the new status (Rejected)");
+  const leaveLockedText = await statusForm.innerText();
+  assert(
+    /জমা বা বাতিল|already submitted or cancelled/i.test(leaveLockedText),
+    "the status form locks after the application is submitted"
+  );
+  const afterStatus = await readHrMock();
+  const updatedLeave = (afterStatus.leaveApplications ?? []).find(
+    (row) => row.name === "HR-LAP-2026-00004"
+  );
+  assert(updatedLeave?.status === "Rejected", "the ERP record carries the new status (Rejected)");
+  assert(updatedLeave?.docstatus === 1, "the leave application was submitted by the update");
+
   await leaveSheet
     .getByRole("button", { name: /বন্ধ করুন|Close/i })
     .first()

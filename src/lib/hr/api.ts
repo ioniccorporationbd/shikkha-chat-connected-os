@@ -8,6 +8,8 @@ import type {
   EmployeeFormOptions,
   EmployeeListPayload,
   LeaveApplicationListPayload,
+  LeaveApplicationStatusInput,
+  LeaveApplicationStatusResult,
 } from "./types";
 
 /** `GET /api/hr/employees` — the Employee master list (newest first). */
@@ -20,6 +22,17 @@ export function fetchHrEmployees(language: string): Promise<EmployeeListPayload>
 export function fetchHrLeaveApplications(language: string): Promise<LeaveApplicationListPayload> {
   const params = new URLSearchParams({ language });
   return getJson<LeaveApplicationListPayload>(`/api/hr/leave-applications?${params.toString()}`);
+}
+
+/** `POST /api/hr/leave-applications/status` — approve / reject an Open application. */
+export function updateHrLeaveApplicationStatus(
+  data: LeaveApplicationStatusInput,
+  language: string
+): Promise<LeaveApplicationStatusResult> {
+  return postJson<LeaveApplicationStatusResult>("/api/hr/leave-applications/status", {
+    data,
+    language,
+  });
 }
 
 /** `GET /api/hr/options` — Select options for the Create Employee form. */

@@ -10668,6 +10668,64 @@ const server = createServer(async (request, response) => {
     return;
   }
 
+  if (method === "shikkha_os.api.v1.hr_leave.update_leave_application_status") {
+    if (request.method !== "POST") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(
+        response,
+        403,
+        "PermissionError",
+        "You need permission to manage Leave Application records.",
+        "Leave Application"
+      );
+      return;
+    }
+
+    const body = await readBody(request);
+    const data = body && typeof body.data === "object" && body.data ? body.data : {};
+    const name = String(data.name ?? "").trim();
+    const status = String(data.status ?? "").trim();
+    if (!name) {
+      failure(response, 417, "ValidationError", "Leave Application is required.", "Leave Application");
+      return;
+    }
+    if (!["Approved", "Rejected"].includes(status)) {
+      failure(response, 417, "ValidationError", "Select a valid Status.", "Leave Application");
+      return;
+    }
+    const row = hrLeaveApplications.find((r) => r.name === name);
+    if (!row) {
+      failure(response, 417, "ValidationError", `Leave Application ${name} does not exist.`, "Leave Application");
+      return;
+    }
+    if (row.docstatus === 1) {
+      failure(response, 417, "ValidationError", `Leave Application ${name} is already submitted.`, "Leave Application");
+      return;
+    }
+    if (row.docstatus === 2) {
+      failure(response, 417, "ValidationError", `Leave Application ${name} is cancelled.`, "Leave Application");
+      return;
+    }
+
+    row.status = status;
+    row.docstatus = 1;
+    row.modified = new Date().toISOString().slice(0, 19).replace("T", " ");
+
+    // eslint-disable-next-line no-console
+    console.log(`[mock-frappe] LEAVE ${row.name} -> ${status} (submitted) by ${email}`);
+    ok(response, { row: { ...row }, verified: true });
+    return;
+  }
+
   if (method === "shikkha_os.api.v1.hr_employee.form_options") {
     if (request.method !== "GET") {
       failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");

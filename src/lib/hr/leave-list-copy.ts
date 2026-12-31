@@ -66,6 +66,15 @@ export interface HrLeaveListCopy extends ListFilterCopy, ListPaginationCopy {
   dPostingDate: string;
   dCompany: string;
   dCreated: string;
+
+  suHeading: string;
+  suLabel: string;
+  suSave: string;
+  suSaving: string;
+  suSuccess: string;
+  suFailed: string;
+  suLocked: string;
+  suInvalid: string;
 }
 
 const BN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy> = {
@@ -130,6 +139,15 @@ const BN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy>
   dPostingDate: "পোস্টিং তারিখ",
   dCompany: "কোম্পানি",
   dCreated: "তৈরির তারিখ",
+
+  suHeading: "স্ট্যাটাস আপডেট",
+  suLabel: "নতুন স্ট্যাটাস",
+  suSave: "স্ট্যাটাস আপডেট করুন",
+  suSaving: "আপডেট হচ্ছে…",
+  suSuccess: "স্ট্যাটাস আপডেট হয়েছে।",
+  suFailed: "স্ট্যাটাস আপডেট করা যায়নি।",
+  suLocked: "এই আবেদনটি জমা বা বাতিল হয়ে গেছে — স্ট্যাটাস আর বদলানো যাবে না।",
+  suInvalid: "অনুমোদিত বা প্রত্যাখ্যাত নির্বাচন করুন।",
 };
 
 const EN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy> = {
@@ -194,6 +212,15 @@ const EN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy>
   dPostingDate: "Posting date",
   dCompany: "Company",
   dCreated: "Created on",
+
+  suHeading: "Update status",
+  suLabel: "New status",
+  suSave: "Update status",
+  suSaving: "Updating…",
+  suSuccess: "Status updated.",
+  suFailed: "Could not update the status.",
+  suLocked: "This application is already submitted or cancelled — the status can no longer be changed.",
+  suInvalid: "Select Approved or Rejected.",
 };
 
 export function hrLeaveListCopyFor(language: string): HrLeaveListCopy {

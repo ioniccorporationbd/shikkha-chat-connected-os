@@ -47,6 +47,16 @@ export interface LeaveApplicationListPayload {
   summary: { total: number; open: number; approved: number; rejected: number };
 }
 
+export interface LeaveApplicationStatusInput {
+  name: string;
+  status: string;
+}
+
+export interface LeaveApplicationStatusResult {
+  row: LeaveApplicationRow;
+  verified: boolean;
+}
+
 export interface EmployeeFormOptions {
   companies: string[];
   designations: string[];

@@ -18,7 +18,8 @@ import {
 } from "@/lib/dashboard/list-controls";
 import { useLanguage } from "@/lib/i18n/LanguageProvider";
 import { reportClientError } from "@/lib/log/report-error";
-import { fetchHrLeaveApplications } from "@/lib/hr/api";
+import { fetchHrLeaveApplications, updateHrLeaveApplicationStatus } from "@/lib/hr/api";
+import { toast } from "@/lib/ui/toast";
 import { hrLeaveListCopyFor, type HrLeaveListCopy } from "@/lib/hr/leave-list-copy";
 import type { LeaveApplicationRow } from "@/lib/hr/types";
 import { formatDate } from "@/lib/payment-entry/format";
@@ -122,6 +123,9 @@ export default function StaffLeaveApplicationHistoryPanel({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [detailRow, setDetailRow] = useState<LeaveApplicationRow | null>(null);
+  const [statusDraft, setStatusDraft] = useState<string>("");
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [statusError, setStatusError] = useState("");
 
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [amountDraft, setAmountDraft] = useState<AmountFilter>(EMPTY_AMOUNT);
@@ -155,6 +159,52 @@ export default function StaffLeaveApplicationHistoryPanel({
       setLoading(false);
     }
   }, [language, copy.loadFailed]);
+
+  const saveLeaveStatus = useCallback(async () => {
+    if (!detailRow || statusSaving) return;
+    if (statusDraft !== "Approved" && statusDraft !== "Rejected") {
+      setStatusError(copy.suInvalid);
+      return;
+    }
+    setStatusSaving(true);
+    setStatusError("");
+    try {
+      const result = await updateHrLeaveApplicationStatus(
+        { name: detailRow.name, status: statusDraft },
+        language
+      );
+      const updated = result?.row;
+      if (!updated?.name) throw new Error(copy.suFailed);
+      setRows((prev) => prev.map((r) => (r.name === updated.name ? { ...r, ...updated } : r)));
+      setDetailRow((prev) => (prev && prev.name === updated.name ? { ...prev, ...updated } : prev));
+      setSummary((prev) => {
+        if (!prev) return prev;
+        const from = statusKey(detailRow.status);
+        const to = statusKey(updated.status);
+        const next = { ...prev };
+        if (from === "open") next.open = Math.max(0, next.open - 1);
+        if (from === "approved") next.approved = Math.max(0, next.approved - 1);
+        if (from === "rejected") next.rejected = Math.max(0, next.rejected - 1);
+        if (to === "open") next.open += 1;
+        if (to === "approved") next.approved += 1;
+        if (to === "rejected") next.rejected += 1;
+        return next;
+      });
+      toast.success(copy.suSuccess);
+    } catch (error) {
+      const err = error as { code?: string; message?: string };
+      reportClientError({
+        scope: "hr:leave-application-status",
+        message: err?.message || "Leave status update failed",
+        detail: error,
+      });
+      const message = err?.message || copy.suFailed;
+      setStatusError(message);
+      toast.error(message);
+    } finally {
+      setStatusSaving(false);
+    }
+  }, [detailRow, statusDraft, statusSaving, language, copy]);
 
   useEffect(() => {
     let active = true;
@@ -438,7 +488,13 @@ export default function StaffLeaveApplicationHistoryPanel({
                           <td className="whitespace-nowrap px-3 py-3">
                             <button
                               type="button"
-                              onClick={() => setDetailRow(row)}
+                              onClick={() => {
+                                setDetailRow(row);
+                                setStatusDraft(
+                                  statusKey(row.status) === "rejected" ? "Rejected" : "Approved"
+                                );
+                                setStatusError("");
+                              }}
                               className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--color-action)_30%,transparent)] px-2.5 py-1.5 text-[11.5px] font-semibold text-[var(--color-action)] transition hover:bg-[color-mix(in_srgb,var(--color-action)_7%,var(--color-white))]"
                             >
                               <span className="pointer-events-none">
@@ -506,6 +562,55 @@ export default function StaffLeaveApplicationHistoryPanel({
             >
               {detailRow.description?.trim() ? detailRow.description : "—"}
             </p>
+          </section>
+
+          <section
+            data-leave-status-form=""
+            className="rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-4 py-3"
+          >
+            <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]">
+              {copy.suHeading}
+            </h3>
+            {Number(detailRow.docstatus ?? 0) === 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="sr-only" htmlFor="leave-status-select">
+                  {copy.suLabel}
+                </label>
+                <select
+                  id="leave-status-select"
+                  data-leave-status-select=""
+                  value={statusDraft}
+                  disabled={statusSaving}
+                  onChange={(event) => setStatusDraft(event.target.value)}
+                  className="h-9 min-w-[150px] rounded-xl border border-[color-mix(in_srgb,var(--color-primary)_18%,transparent)] bg-[var(--color-white)] px-3 text-[12.5px] font-semibold text-[var(--color-primary)] outline-none focus:border-[var(--color-action)] disabled:opacity-60"
+                >
+                  <option value="Approved">{copy.statuses.approved}</option>
+                  <option value="Rejected">{copy.statuses.rejected}</option>
+                </select>
+                <button
+                  type="button"
+                  data-leave-status-submit=""
+                  disabled={statusSaving}
+                  onClick={() => void saveLeaveStatus()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--color-action)] px-3.5 text-[12.5px] font-semibold text-[var(--color-white)] transition hover:opacity-90 disabled:opacity-60"
+                >
+                  {statusSaving ? copy.suSaving : copy.suSave}
+                </button>
+              </div>
+            ) : (
+              <p className="mt-1 text-[12.5px] font-medium text-[color-mix(in_srgb,var(--color-primary)_60%,transparent)]">
+                {copy.suLocked}
+              </p>
+            )}
+            {statusError ? (
+              <p
+                data-leave-status-error=""
+                role="alert"
+                className="mt-2 text-[12px] font-semibold text-[var(--color-danger)]"
+              >
+                {statusError}
+              </p>
+            ) : null}
           </section>
         </DetailSheet>
       ) : null}
