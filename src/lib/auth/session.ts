@@ -104,6 +104,19 @@ export function canUsePurchaseOrder(
 export const LEADS_PATH = `${STAFF_DASHBOARD_PATH}/leads`;
 
 /**
+ * Staff-only HR module (`/userDashboard/hr`), directly below Leads in the rail.
+ * Its landing page lists the module's sub-routes — currently `Employee`.
+ */
+export const HR_PATH = `${STAFF_DASHBOARD_PATH}/hr`;
+
+/**
+ * HR → Employee sub-route (`/userDashboard/hr/employee`): the employee list
+ * (Desk `/desk/hr-setup/employee`) with the Create Employee form, which also
+ * provisions the login User (role: Employee only).
+ */
+export const HR_EMPLOYEE_PATH = `${HR_PATH}/employee`;
+
+/**
  * Customer-facing sub-route that renders the account's own Payment Entry
  * history, on its own URL inside the client dashboard shell so opening it is a
  * real navigation (the address bar changes, Back works) rather than an in-place

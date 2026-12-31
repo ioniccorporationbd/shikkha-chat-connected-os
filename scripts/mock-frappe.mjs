@@ -4087,6 +4087,60 @@ const CUSTOMER_LINK_OPTIONS = {
 const createdCustomers = new Map();
 let customerCounter = 0;
 
+// --- HR Employee mock state (see the hr_employee.* handlers below) ---------- //
+// Mirrors the real ERPNext Employee master (`HR-EMP-#####`) and the login User
+// the create call provisions (role: Employee only). An e-mail that already has
+// a login (e.g. tamim@ioniccorporation.com in DEMO_USERS) is LINKED, never
+// re-roled — only a brand-new user gets the Employee role.
+const hrEmployees = [
+  {
+    name: "HR-EMP-00005",
+    employee_name: "MD Shahzalal Amin Surker",
+    first_name: "MD Shahzalal Amin Surker",
+    gender: "Male",
+    date_of_birth: "2004-02-04",
+    date_of_joining: "2026-04-01",
+    company: "Magnetic Solution Limited",
+    designation: "Software Engineer",
+    department: "Engineering",
+    status: "Active",
+    cell_number: "",
+    user_id: "magneticsolutionltdbd@gmail.com",
+    creation: "2026-11-08 12:41:52.933316",
+  },
+  {
+    name: "HR-EMP-00004",
+    employee_name: "Nusrat Jahan",
+    first_name: "Nusrat",
+    gender: "Female",
+    date_of_birth: "1996-06-12",
+    date_of_joining: "2025-01-05",
+    company: "Magnetic Solution Limited",
+    designation: "HR Officer",
+    department: "Human Resources",
+    status: "Active",
+    cell_number: "01712345678",
+    user_id: "",
+    creation: "2025-01-05 09:10:00.000000",
+  },
+];
+let hrEmployeeCounter = 5;
+
+/** Login Users created by the HR Employee form during this mock run. */
+const hrCreatedUsers = new Map();
+
+/** Select options the Create Employee form pulls from /api/hr/options. */
+const HR_OPTIONS = {
+  companies: ["Magnetic Solution Limited"],
+  designations: ["Software Engineer", "HR Officer", "Accountant", "Sales Executive"],
+  departments: ["Engineering", "Human Resources", "Accounts", "Sales"],
+  genders: ["Male", "Female", "Other"],
+  statuses: ["Active", "Inactive", "Suspended", "Left"],
+  default_company: "Magnetic Solution Limited",
+};
+const HR_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 // --- Help Desk mock state (see the help_desk_messages handler below) -------- //
 // Tickets created through the mocked `help_desk.create_ticket` live here for the
 // length of the process; the wizard + list/detail pages read them back.
@@ -10480,6 +10534,171 @@ const server = createServer(async (request, response) => {
     console.log(`[mock-frappe] CUSTOMER CREATED ${docName} (${name}) by ${email}`);
 
     ok(response, record);
+    return;
+  }
+
+  // --- HR Employee (mirrors shikkha_os.api.v1.hr_employee.*) --- //
+  if (method === "shikkha_os.api.v1.hr_employee.list_employees") {
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(response, 403, "PermissionError", "You need permission to manage Employee records.", "Employee");
+      return;
+    }
+
+    const limitRaw = Number(url.searchParams.get("limit"));
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 500) : 200;
+    const rows = hrEmployees.slice(0, limit).map((row) => ({ ...row }));
+    ok(response, {
+      rows,
+      count: rows.length,
+      summary: {
+        total: hrEmployees.length,
+        active: hrEmployees.filter((row) => row.status === "Active").length,
+      },
+    });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.hr_employee.form_options") {
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(response, 403, "PermissionError", "You need permission to manage Employee records.", "Employee");
+      return;
+    }
+    ok(response, { ...HR_OPTIONS });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.hr_employee.create_employee") {
+    if (request.method !== "POST") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(response, 403, "PermissionError", "You need permission to manage Employee records.", "Employee");
+      return;
+    }
+
+    const body = await readBody(request);
+    const data = body && typeof body.data === "object" && body.data ? body.data : {};
+
+    const first = String(data.first_name ?? "").trim();
+    const employeeName = String(data.employee_name ?? "").trim() || first;
+    const gender = String(data.gender ?? "").trim();
+    const dob = String(data.date_of_birth ?? "").trim();
+    const doj = String(data.date_of_joining ?? "").trim();
+    const company = String(data.company ?? "").trim();
+    const designation = String(data.designation ?? "").trim();
+    const department = String(data.department ?? "").trim();
+    const cell = String(data.cell_number ?? "").trim();
+    const status = String(data.status ?? "").trim() || "Active";
+    const loginEmail = String(data.email ?? "").trim().toLowerCase();
+
+    if (!first) {
+      failure(response, 417, "ValidationError", "First Name is required.", "Employee");
+      return;
+    }
+    if (!HR_OPTIONS.genders.includes(gender)) {
+      failure(response, 417, "ValidationError", "Select a valid Gender.", "Employee");
+      return;
+    }
+    if (!HR_DATE_RE.test(dob) || !HR_DATE_RE.test(doj)) {
+      failure(response, 417, "ValidationError", "Enter valid dates (YYYY-MM-DD).", "Employee");
+      return;
+    }
+    if (!company || !HR_OPTIONS.companies.includes(company)) {
+      failure(response, 417, "ValidationError", `Company ${company || ""} does not exist.`, "Employee");
+      return;
+    }
+    if (designation && !HR_OPTIONS.designations.includes(designation)) {
+      failure(response, 417, "ValidationError", `Designation ${designation} does not exist.`, "Employee");
+      return;
+    }
+    if (department && !HR_OPTIONS.departments.includes(department)) {
+      failure(response, 417, "ValidationError", `Department ${department} does not exist.`, "Employee");
+      return;
+    }
+    if (!HR_OPTIONS.statuses.includes(status)) {
+      failure(response, 417, "ValidationError", "Select a valid Status.", "Employee");
+      return;
+    }
+    if (!HR_EMAIL_RE.test(loginEmail)) {
+      failure(response, 417, "ValidationError", "Enter a valid email address.", "Employee");
+      return;
+    }
+
+    hrEmployeeCounter += 1;
+    const docName = `HR-EMP-${String(hrEmployeeCounter).padStart(5, "0")}`;
+    const creation = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const row = {
+      name: docName,
+      employee_name: employeeName,
+      first_name: first,
+      gender,
+      date_of_birth: dob,
+      date_of_joining: doj,
+      company,
+      designation,
+      department,
+      status,
+      cell_number: cell,
+      user_id: loginEmail,
+      creation,
+    };
+    hrEmployees.unshift(row);
+
+    // User provisioning, mirroring the backend: an existing login is linked as
+    // is (never re-roled); a brand-new one is created with ONLY "Employee".
+    const alreadyKnown = Boolean(DEMO_USERS[loginEmail]) || hrCreatedUsers.has(loginEmail);
+    let userInfo;
+    if (alreadyKnown) {
+      userInfo = { name: loginEmail, created: false, reason: "exists", roles: ["Employee"] };
+    } else {
+      hrCreatedUsers.set(loginEmail, {
+        email: loginEmail,
+        full_name: employeeName,
+        user_type: "System User",
+        enabled: 1,
+        roles: ["Employee"],
+      });
+      userInfo = { name: loginEmail, created: true, reason: "created", roles: ["Employee"] };
+      // eslint-disable-next-line no-console
+      console.log(`[mock-frappe] HR USER CREATED ${loginEmail} (roles: Employee)`);
+    }
+
+    // eslint-disable-next-line no-console
+    console.log(`[mock-frappe] EMPLOYEE CREATED ${docName} (${employeeName}) user=${loginEmail}`);
+
+    ok(response, { employee: { ...row }, user: userInfo, verified: true });
+    return;
+  }
+
+  if (method === "mock.hr.users.list") {
+    ok(response, { users: [...hrCreatedUsers.values()], employees: hrEmployees.map((row) => ({ ...row })) });
     return;
   }
 

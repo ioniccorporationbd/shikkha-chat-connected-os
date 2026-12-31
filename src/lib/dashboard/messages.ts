@@ -11,6 +11,8 @@ export interface DashboardCopy {
     checkin: string;
     /** Staff-only CRM lead board (`/userDashboard/leads`). */
     leads: string;
+    /** Staff-only HR module (`/userDashboard/hr`) — Employee list + onboarding. */
+    hr: string;
     expenseClaim: string;
     /** Staff-only make-a-payment form (`/userDashboard/payment-entry`). */
     paymentEntry: string;
@@ -168,6 +170,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       customers: "কাস্টমার",
       checkin: "চেক ইন / আউট",
       leads: "লিডস",
+      hr: "এইচআর",
       expenseClaim: "এক্সপেন্স ক্লেম",
       paymentEntry: "পেমেন্ট এন্ট্রি",
       journalEntry: "জার্নাল এন্ট্রি",
@@ -343,6 +346,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       customers: "Customers",
       checkin: "Check In / Out",
       leads: "Leads",
+      hr: "HR",
       expenseClaim: "Expense Claim",
       paymentEntry: "Payment Entry",
       journalEntry: "Journal Entry",

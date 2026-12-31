@@ -49,6 +49,7 @@ export const NAV_ICONS: Record<string, IconType> = {
   customers: FiUserPlus,
   checkin: FiClock,
   leads: FiTarget,
+  hr: FiUsers,
   expenseclaim: FiDollarSign,
   paymententry: FiCreditCard,
   journalentry: FiBookOpen,

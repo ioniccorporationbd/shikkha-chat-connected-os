@@ -46,6 +46,8 @@ import StaffPaymentEntryView from "@/components/dashboard/StaffPaymentEntryView"
 import StaffJournalEntryView from "@/components/dashboard/StaffJournalEntryView";
 import StaffSalesOrderView from "@/components/dashboard/StaffSalesOrderView";
 import StaffPurchaseOrderView from "@/components/dashboard/StaffPurchaseOrderView";
+import StaffHrView from "@/components/dashboard/StaffHrView";
+import StaffEmployeeView from "@/components/dashboard/StaffEmployeeView";
 import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import QuickLinks from "@/components/dashboard/QuickLinks";
 import StatCard from "@/components/dashboard/StatCard";
@@ -407,9 +409,16 @@ export default function DashboardShell({
   const journalEntryPath = `${basePath}/journal-entry`;
   const salesOrderPath = `${basePath}/sales-order`;
   const purchaseOrderPath = `${basePath}/purchase-order`;
+  // The staff "HR" module, directly below Leads in the rail. Its landing page
+  // lists sub-routes; `/hr/employee` is the Employee master (list + create).
+  const hrPath = `${basePath}/hr`;
+  const hrEmployeePath = `${hrPath}/employee`;
   const onCreateView = !isClient && pathname.startsWith(createCustomerPath);
   const onCheckinView = !isClient && pathname.startsWith(checkinPath);
   const onLeadsView = !isClient && pathname.startsWith(leadsPath);
+  // The staff "HR" landing (`/hr`) and its Employee sub-route (`/hr/employee`).
+  const onHrView = !isClient && (pathname === hrPath || pathname.startsWith(`${hrPath}/`));
+  const onHrEmployeeView = !isClient && pathname.startsWith(hrEmployeePath);
   const onExpenseClaimNewView = !isClient && pathname.startsWith(expenseClaimNewPath);
   const onExpenseClaimView =
     !isClient && pathname.startsWith(expenseClaimPath) && !onExpenseClaimNewView;
@@ -573,6 +582,8 @@ export default function DashboardShell({
       ? copy.nav.purchaseOrderStaff
       : onLeadsView
       ? copy.nav.leads
+      : onHrView
+      ? copy.nav.hr
       : onExpenseClaimNewView
       ? copy.nav.expenseClaim
       : onExpenseClaimView
@@ -663,6 +674,9 @@ export default function DashboardShell({
   // staff panel — a Website User (portal customer) never sees it.
   const isSystemUser = accountType.toLowerCase() === "system user" || Boolean(user?.is_admin);
   const showLeads = !isClient && isSystemUser;
+  // "HR" — the staff HR module landing (Employee list + onboarding) — sits
+  // directly below Leads in the rail. Same audience (desk staff panel).
+  const showHr = !isClient && isSystemUser;
   const showCreateCustomer = !isClient && isSystemUser;
   const showCheckin = !isClient && isSystemUser;
   const showExpenseClaim = !isClient && isSystemUser;
@@ -747,7 +761,7 @@ export default function DashboardShell({
   const renderNav = () => {
     const items = navKeys.map((key) => {
       const Icon = NAV_ICONS[key];
-      const active = !onCreateView && !onCheckinView && !onLeadsView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onPurchaseOrderView && !onAssistantView && !onHelpDeskView;
+      const active = !onCreateView && !onCheckinView && !onLeadsView && !onHrView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onPurchaseOrderView && !onAssistantView && !onHelpDeskView;
 
       return (
         <button
@@ -789,6 +803,32 @@ export default function DashboardShell({
           <span className={navLabelClass(active)}>
             <LeadsIcon className="shrink-0 text-[16px]" />
             <span className="truncate">{copy.nav.leads}</span>
+          </span>
+        </button>
+      );
+    }
+
+    // HR sits directly below Leads in the rail; it opens the HR module landing
+    // (`/hr`) whose sub-route is Employee (`/hr/employee`).
+    if (showHr) {
+      const HrIcon = NAV_ICONS.hr;
+      const active = onHrView;
+
+      items.push(
+        <button
+          key="hr"
+          type="button"
+          onClick={() => {
+            router.push(hrPath);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          data-nav-hr=""
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <HrIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.hr}</span>
           </span>
         </button>
       );
@@ -1300,6 +1340,10 @@ export default function DashboardShell({
               <CheckInOutView onBack={() => router.push(basePath)} />
             ) : onLeadsView ? (
               <LeadsView />
+            ) : onHrEmployeeView ? (
+              <StaffEmployeeView onBack={() => router.push(hrPath)} />
+            ) : onHrView ? (
+              <StaffHrView onBack={() => router.push(basePath)} />
             ) : onJournalEntryView ? (
               <StaffJournalEntryView onBack={() => router.push(basePath)} />
             ) : onSalesOrderView ? (
