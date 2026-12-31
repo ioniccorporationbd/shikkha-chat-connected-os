@@ -58,6 +58,7 @@ export interface HrLeaveListCopy extends ListFilterCopy, ListPaginationCopy {
   dFrom: string;
   dTo: string;
   dDays: string;
+  dDescription: string;
   dHalfDay: string;
   dStatus: string;
   dApprover: string;
@@ -121,6 +122,7 @@ const BN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy>
   dFrom: "শুরুর তারিখ",
   dTo: "শেষের তারিখ",
   dDays: "মোট ছুটির দিন",
+  dDescription: "বিবরণ",
   dHalfDay: "অর্ধদিবস",
   dStatus: "স্ট্যাটাস",
   dApprover: "অনুমোদনকারীর ইমেইল",
@@ -184,6 +186,7 @@ const EN: Omit<HrLeaveListCopy, keyof ListFilterCopy | keyof ListPaginationCopy>
   dFrom: "From date",
   dTo: "To date",
   dDays: "Total leave days",
+  dDescription: "Description",
   dHalfDay: "Half day",
   dStatus: "Status",
   dApprover: "Approver email",

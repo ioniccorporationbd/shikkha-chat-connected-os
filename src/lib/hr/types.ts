@@ -34,6 +34,7 @@ export interface LeaveApplicationRow {
   leave_approver?: string;
   leave_approver_name?: string;
   company?: string;
+  description?: string;
   status?: string;
   docstatus?: number;
   creation?: string;

@@ -198,6 +198,7 @@ export default function StaffLeaveApplicationHistoryPanel({
             row.leave_approver,
             row.leave_approver_name,
             row.company,
+            row.description,
           ],
           search
         )
@@ -494,7 +495,19 @@ export default function StaffLeaveApplicationHistoryPanel({
             footerNote: language === "en" ? "Staff copy" : "স্টাফ কপি",
             locale: language === "en" ? "en-GB" : "bn-BD",
           }}
-        />
+        >
+          <section className="rounded-2xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[color-mix(in_srgb,var(--color-secondary)_5%,var(--color-white))] px-4 py-3">
+            <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_52%,transparent)]">
+              {copy.dDescription}
+            </h3>
+            <p
+              data-leave-description=""
+              className="mt-1 whitespace-pre-wrap break-words text-[13px] font-medium text-[var(--color-primary)]"
+            >
+              {detailRow.description?.trim() ? detailRow.description : "—"}
+            </p>
+          </section>
+        </DetailSheet>
       ) : null}
     </section>
   );

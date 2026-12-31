@@ -260,6 +260,8 @@ try {
   assert(/Leave Without Pay/.test(leaveSheetText), "details sheet shows the leave type");
   assert(/HR-EMP-00004/.test(leaveSheetText), "details sheet shows the employee id");
   assert(/MD Shahzalal Amin Surker/.test(leaveSheetText), "details sheet shows the approver name");
+  const leaveDescription = await leaveSheet.locator("[data-leave-description]").first().innerText();
+  assert(leaveDescription.includes("dsfsfsdfsdgvdf"), "details sheet shows the description field");
   await leaveSheet
     .getByRole("button", { name: /বন্ধ করুন|Close/i })
     .first()
