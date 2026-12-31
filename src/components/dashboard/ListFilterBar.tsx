@@ -35,6 +35,7 @@ export default function ListFilterBar({
   onApply,
   onReset,
   error,
+  showAmount = true,
 }: {
   copy: ListFilterCopy;
   search: string;
@@ -51,6 +52,8 @@ export default function ListFilterBar({
   onApply: () => void;
   onReset: () => void;
   error?: string;
+  /** Hide the amount controls for lists with no money column (e.g. Employee). */
+  showAmount?: boolean;
 }) {
   return (
     <div className="rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] p-4 shadow-[0_20px_44px_-34px_color-mix(in_srgb,var(--color-primary)_50%,transparent)] sm:p-5">
@@ -107,21 +110,23 @@ export default function ListFilterBar({
           />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <span className={LABEL}>{copy.filterAmountLabel}</span>
-          <DashboardSelect
-            value={amount.mode}
-            onChange={(value) => onAmountChange("mode", value)}
-            ariaLabel={copy.filterAmountLabel}
-            options={[
-              { value: "any", label: copy.filterAmountAny },
-              { value: "exact", label: copy.filterAmountExact },
-              { value: "range", label: copy.filterAmountRange },
-            ]}
-          />
-        </div>
+        {showAmount ? (
+          <div className="flex flex-col gap-1.5">
+            <span className={LABEL}>{copy.filterAmountLabel}</span>
+            <DashboardSelect
+              value={amount.mode}
+              onChange={(value) => onAmountChange("mode", value)}
+              ariaLabel={copy.filterAmountLabel}
+              options={[
+                { value: "any", label: copy.filterAmountAny },
+                { value: "exact", label: copy.filterAmountExact },
+                { value: "range", label: copy.filterAmountRange },
+              ]}
+            />
+          </div>
+        ) : null}
 
-        {amount.mode === "exact" ? (
+        {showAmount && amount.mode === "exact" ? (
           <label className="flex flex-col gap-1.5">
             <span className={LABEL}>{copy.filterAmountExact}</span>
             <input
@@ -137,7 +142,7 @@ export default function ListFilterBar({
           </label>
         ) : null}
 
-        {amount.mode === "range" ? (
+        {showAmount && amount.mode === "range" ? (
           <>
             <label className="flex flex-col gap-1.5">
               <span className={LABEL}>{copy.filterMinPlaceholder}</span>
