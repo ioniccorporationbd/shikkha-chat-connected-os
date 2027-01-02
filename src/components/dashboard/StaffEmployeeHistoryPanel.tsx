@@ -375,23 +375,23 @@ export default function StaffEmployeeHistoryPanel({
               </div>
             ) : (
               <div className="overflow-hidden rounded-3xl border border-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] bg-[var(--color-white)] shadow-[0_20px_44px_-34px_color-mix(in_srgb,var(--color-primary)_50%,transparent)]">
-                <div className="overflow-x-auto">
+                <div className="no-scrollbar overflow-x-auto">
                   <table
                     className="w-full min-w-[820px] border-collapse text-left"
                     data-hr-table="employees"
                   >
                     <thead>
                       <tr className="border-b border-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] bg-[color-mix(in_srgb,var(--color-primary)_4%,var(--color-white))]">
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colSl}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colId}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colName}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colDesignation}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colDepartment}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colCompany}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colJoining}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colStatus}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colUser}</th>
-                        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colAction}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colSl}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colId}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colName}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colDesignation}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colDepartment}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colCompany}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colJoining}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colStatus}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colUser}</th>
+                        <th className="px-2 py-3 text-[11px] font-semibold uppercase tracking-wide text-[color-mix(in_srgb,var(--color-primary)_55%,transparent)]">{copy.colAction}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -401,32 +401,32 @@ export default function StaffEmployeeHistoryPanel({
                           data-employee-row={row.name}
                           className="border-b border-[color-mix(in_srgb,var(--color-primary)_7%,transparent)] last:border-b-0 hover:bg-[color-mix(in_srgb,var(--color-primary)_3%,var(--color-white))]"
                         >
-                          <td className="px-3 py-3 text-[12.5px] tabular-nums text-[color-mix(in_srgb,var(--color-primary)_60%,transparent)]">
+                          <td className="px-2 py-3 text-[12.5px] tabular-nums text-[color-mix(in_srgb,var(--color-primary)_60%,transparent)]">
                             {pageStart + index + 1}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-[12.5px] font-semibold text-[var(--color-primary)]">{row.name}</td>
-                          <td className="max-w-[150px] truncate px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.employee_name || ""}>
+                          <td className="whitespace-nowrap px-2 py-3 text-[12.5px] font-semibold text-[var(--color-primary)]">{row.name}</td>
+                          <td className="max-w-[150px] truncate px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.employee_name || ""}>
                             {row.employee_name || "—"}
                           </td>
-                          <td className="px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
+                          <td className="px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
                             {row.designation || "—"}
                           </td>
-                          <td className="px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
+                          <td className="px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
                             {row.department || "—"}
                           </td>
-                          <td className="max-w-[150px] truncate px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.company || ""}>
+                          <td className="max-w-[150px] truncate px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.company || ""}>
                             {row.company || "—"}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
+                          <td className="whitespace-nowrap px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]">
                             {row.date_of_joining ? formatDate(row.date_of_joining, language) : "—"}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3">
+                          <td className="whitespace-nowrap px-2 py-3">
                             <StatusBadge status={row.status} copy={copy} />
                           </td>
-                          <td className="max-w-[150px] truncate px-3 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.user_id || ""}>
+                          <td className="max-w-[150px] truncate px-2 py-3 text-[12.5px] text-[color-mix(in_srgb,var(--color-primary)_72%,transparent)]" title={row.user_id || ""}>
                             {row.user_id || "—"}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-3">
+                          <td className="whitespace-nowrap px-2 py-3">
                             <button
                               type="button"
                               onClick={() => setDetailRow(row)}
