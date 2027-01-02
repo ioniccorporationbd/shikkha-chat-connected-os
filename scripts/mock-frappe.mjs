@@ -4203,6 +4203,17 @@ const hrLeaveApplications = [
   },
 ];
 
+/** Desk Department `leave_approvers` — the Leave Application form's approver source. */
+const hrDepartmentApprovers = {
+  Engineering: { approver: "magneticsolutionltdbd@gmail.com", approver_name: "MD Shahzalal Amin Surker" },
+  "Human Resources": { approver: "magneticsolutionltdbd@gmail.com", approver_name: "MD Shahzalal Amin Surker" },
+  Accounts: { approver: "magneticsolutionltdbd@gmail.com", approver_name: "MD Shahzalal Amin Surker" },
+};
+
+/** Desk Leave Type master (`/desk/leaves/leave-type`). */
+const hrLeaveTypes = ["Casual Leave", "Sick Leave", "Leave Without Pay"];
+let hrLeaveCounter = 4;
+
 // --- Help Desk mock state (see the help_desk_messages handler below) -------- //
 // Tickets created through the mocked `help_desk.create_ticket` live here for the
 // length of the process; the wizard + list/detail pages read them back.
@@ -10722,6 +10733,149 @@ const server = createServer(async (request, response) => {
 
     // eslint-disable-next-line no-console
     console.log(`[mock-frappe] LEAVE ${row.name} -> ${status} (submitted) by ${email}`);
+    ok(response, { row: { ...row }, verified: true });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.hr_leave.leave_form_options") {
+    if (request.method !== "GET") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(
+        response,
+        403,
+        "PermissionError",
+        "You need permission to manage Leave Application records.",
+        "Leave Application"
+      );
+      return;
+    }
+
+    const employees = hrEmployees
+      .filter((row) => row.status === "Active")
+      .map((row) => {
+        const approver = hrDepartmentApprovers[row.department] || {};
+        return {
+          name: row.name,
+          employee_name: row.employee_name,
+          department: row.department,
+          designation: row.designation,
+          company: row.company,
+          status: row.status,
+          leave_approver: approver.approver || "",
+          leave_approver_name: approver.approver_name || "",
+        };
+      });
+    ok(response, {
+      employees,
+      leave_types: hrLeaveTypes.map((name) => ({ name })),
+    });
+    return;
+  }
+
+  if (method === "shikkha_os.api.v1.hr_leave.create_leave_application") {
+    if (request.method !== "POST") {
+      failure(response, 405, "AuthenticationError", "Method not allowed.", "Not Allowed");
+      return;
+    }
+    const email = userFor(request);
+    const account = email ? DEMO_USERS[email] : null;
+    if (!account) {
+      failure(response, 401, "AuthenticationError", "Please sign in to continue.", "Not Signed In");
+      return;
+    }
+    if (account.kind !== "staff") {
+      failure(
+        response,
+        403,
+        "PermissionError",
+        "You need permission to manage Leave Application records.",
+        "Leave Application"
+      );
+      return;
+    }
+
+    const body = await readBody(request);
+    const data = body && typeof body.data === "object" && body.data ? body.data : {};
+    const employee = String(data.employee ?? "").trim();
+    const leaveType = String(data.leave_type ?? "").trim();
+    const fromDate = String(data.from_date ?? "").trim();
+    const toDate = String(data.to_date ?? "").trim();
+    const description = String(data.description ?? "").trim();
+
+    if (!employee) {
+      failure(response, 417, "ValidationError", "Employee is required.", "Employee");
+      return;
+    }
+    if (!leaveType) {
+      failure(response, 417, "ValidationError", "Leave Type is required.", "Leave Type");
+      return;
+    }
+    if (!HR_DATE_RE.test(fromDate) || !HR_DATE_RE.test(toDate)) {
+      failure(response, 417, "ValidationError", "From Date and To Date must be dates.", "Leave Application");
+      return;
+    }
+    if (fromDate > toDate) {
+      failure(
+        response,
+        417,
+        "ValidationError",
+        "To Date cannot be before From Date.",
+        "Leave Application"
+      );
+      return;
+    }
+    const employeeRow = hrEmployees.find((row) => row.name === employee);
+    if (!employeeRow) {
+      failure(response, 417, "ValidationError", `Employee ${employee} does not exist.`, "Employee");
+      return;
+    }
+    if (!hrLeaveTypes.includes(leaveType)) {
+      failure(response, 417, "ValidationError", `Leave Type ${leaveType} does not exist.`, "Leave Type");
+      return;
+    }
+
+    hrLeaveCounter += 1;
+    const name = `HR-LAP-2026-${String(hrLeaveCounter).padStart(5, "0")}`;
+    const days =
+      Math.round(
+        (Date.parse(`${toDate}T00:00:00Z`) - Date.parse(`${fromDate}T00:00:00Z`)) / 86_400_000
+      ) + 1;
+    const approver = hrDepartmentApprovers[employeeRow.department] || {};
+    const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const row = {
+      name,
+      employee,
+      employee_name: employeeRow.employee_name,
+      leave_type: leaveType,
+      from_date: fromDate,
+      to_date: toDate,
+      posting_date: now.slice(0, 10),
+      total_leave_days: days,
+      half_day: 0,
+      leave_approver: approver.approver || "",
+      leave_approver_name: approver.approver_name || "",
+      company: employeeRow.company,
+      description,
+      status: "Open",
+      docstatus: 0,
+      creation: now,
+      modified: now,
+    };
+    hrLeaveApplications.unshift(row);
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[mock-frappe] LEAVE CREATE ${name} employee=${employee} leave_type=${leaveType} approver=${row.leave_approver} by ${email}`
+    );
     ok(response, { row: { ...row }, verified: true });
     return;
   }

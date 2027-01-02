@@ -50,6 +50,7 @@ import StaffPurchaseOrderView from "@/components/dashboard/StaffPurchaseOrderVie
 import StaffHrView from "@/components/dashboard/StaffHrView";
 import StaffEmployeeView from "@/components/dashboard/StaffEmployeeView";
 import StaffLeaveApplicationView from "@/components/dashboard/StaffLeaveApplicationView";
+import StaffLeaveApplicationFormView from "@/components/dashboard/StaffLeaveApplicationFormView";
 import ShikkhaLoader from "@/components/dashboard/ShikkhaLoader";
 import QuickLinks from "@/components/dashboard/QuickLinks";
 import StatCard from "@/components/dashboard/StatCard";
@@ -418,6 +419,10 @@ export default function DashboardShell({
   const hrPath = `${basePath}/hr`;
   const hrEmployeePath = `${hrPath}/employee`;
   const hrLeaveApplicationPath = `${hrPath}/leave-application`;
+  // The staff "Leave Application Form" pane, directly below Create Customer in
+  // the rail: a payment-entry-style screen whose primary action opens the
+  // Leave Application form (posts to the Desk `leave-application` doctype).
+  const leaveApplicationFormPath = `${basePath}/leave-application-form`;
   const onCreateView = !isClient && pathname.startsWith(createCustomerPath);
   const onCheckinView = !isClient && pathname.startsWith(checkinPath);
   const onLeadsView = !isClient && pathname.startsWith(leadsPath);
@@ -425,6 +430,7 @@ export default function DashboardShell({
   const onHrView = !isClient && (pathname === hrPath || pathname.startsWith(`${hrPath}/`));
   const onHrEmployeeView = !isClient && pathname.startsWith(hrEmployeePath);
   const onHrLeaveApplicationView = !isClient && pathname.startsWith(hrLeaveApplicationPath);
+  const onLeaveApplicationFormView = !isClient && pathname.startsWith(leaveApplicationFormPath);
   // Landing on any HR route opens the drop-down so the active Employee entry is
   // visible; everywhere else it starts closed.
   useEffect(() => {
@@ -595,6 +601,8 @@ export default function DashboardShell({
       ? copy.nav.leads
       : onHrLeaveApplicationView
       ? copy.nav.hrLeaveApplication
+      : onLeaveApplicationFormView
+      ? copy.nav.leaveApplicationForm
       : onHrView
       ? copy.nav.hr
       : onExpenseClaimNewView
@@ -691,6 +699,7 @@ export default function DashboardShell({
   // directly below Leads in the rail. Same audience (desk staff panel).
   const showHr = !isClient && isSystemUser;
   const showCreateCustomer = !isClient && isSystemUser;
+  const showLeaveApplicationForm = !isClient && isSystemUser;
   const showCheckin = !isClient && isSystemUser;
   const showExpenseClaim = !isClient && isSystemUser;
   // "Payment Entry" — the staff make-a-payment form — sits directly below
@@ -774,7 +783,7 @@ export default function DashboardShell({
   const renderNav = () => {
     const items = navKeys.map((key) => {
       const Icon = NAV_ICONS[key];
-      const active = !onCreateView && !onCheckinView && !onLeadsView && !onHrView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onPurchaseOrderView && !onAssistantView && !onHelpDeskView;
+      const active = !onCreateView && !onLeaveApplicationFormView && !onCheckinView && !onLeadsView && !onHrView && !onExpenseClaimView && !onExpenseClaimNewView && !onPaymentEntryView && !onJournalEntryView && !onPaymentHistoryView && !onServiceBuildView && !onClientSalesOrderView && !onPurchaseOrderView && !onAssistantView && !onHelpDeskView;
 
       return (
         <button
@@ -907,6 +916,7 @@ export default function DashboardShell({
         <button
           key="create-customer"
           type="button"
+          data-nav-create-customer=""
           onClick={() => {
             router.push(createCustomerPath);
             setNavOpen(false);
@@ -917,6 +927,30 @@ export default function DashboardShell({
           <span className={navLabelClass(active)}>
             <CreateIcon className="shrink-0 text-[16px]" />
             <span className="truncate">{copy.nav.customers}</span>
+          </span>
+        </button>
+      );
+    }
+
+    if (showLeaveApplicationForm) {
+      const LeaveFormIcon = NAV_ICONS.leaveapplicationform;
+      const active = onLeaveApplicationFormView;
+
+      items.push(
+        <button
+          key="leave-application-form"
+          type="button"
+          data-nav-leave-application-form=""
+          onClick={() => {
+            router.push(leaveApplicationFormPath);
+            setNavOpen(false);
+          }}
+          aria-current={active ? "page" : undefined}
+          className={navButtonClass(active)}
+        >
+          <span className={navLabelClass(active)}>
+            <LeaveFormIcon className="shrink-0 text-[16px]" />
+            <span className="truncate">{copy.nav.leaveApplicationForm}</span>
           </span>
         </button>
       );
@@ -1405,6 +1439,8 @@ export default function DashboardShell({
               <CheckInOutView onBack={() => router.push(basePath)} />
             ) : onLeadsView ? (
               <LeadsView />
+            ) : onLeaveApplicationFormView ? (
+              <StaffLeaveApplicationFormView onBack={() => router.push(basePath)} />
             ) : onHrLeaveApplicationView ? (
               <StaffLeaveApplicationView onBack={() => router.push(hrPath)} />
             ) : onHrEmployeeView ? (

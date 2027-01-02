@@ -124,6 +124,14 @@ export const HR_EMPLOYEE_PATH = `${HR_PATH}/employee`;
 export const HR_LEAVE_APPLICATION_PATH = `${HR_PATH}/leave-application`;
 
 /**
+ * Staff-only Leave Application Form (`/userDashboard/leave-application-form`):
+ * a payment-entry-style pane whose "Apply for Leave" button opens the Leave
+ * Application form that posts a real ERPNext Leave Application (Desk
+ * `/desk/leaves/leave-application`).
+ */
+export const LEAVE_APPLICATION_FORM_PATH = `${STAFF_DASHBOARD_PATH}/leave-application-form`;
+
+/**
  * Customer-facing sub-route that renders the account's own Payment Entry
  * history, on its own URL inside the client dashboard shell so opening it is a
  * real navigation (the address bar changes, Back works) rather than an in-place

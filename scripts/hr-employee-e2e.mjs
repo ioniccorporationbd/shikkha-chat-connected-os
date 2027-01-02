@@ -62,6 +62,14 @@ function latestOtp(email) {
 
 async function login(page, email = EMAIL) {
   await page.goto(`${APP_URL}/login`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+  // Let React hydrate before typing: filling inputs before hydration leaves the
+  // form state empty and the submit click does nothing (dev-server flake).
+  await page
+    .waitForFunction(() => {
+      const field = document.querySelector("input[name=username]");
+      return Boolean(field && Object.keys(field).some((k) => k.startsWith("__react")));
+    }, undefined, { timeout: 60_000 })
+    .catch(() => {});
   await page.fill("input[name=username]", email);
   await page.fill("input[type=password]", PASSWORD);
   await page.click("button[type=submit]");
@@ -423,6 +431,99 @@ try {
   const linkedEmployee = (afterLink.employees ?? []).find((e) => e.name === "HR-EMP-00007");
   assert(linkedEmployee?.user_id === EMAIL, "HR-EMP-00007.user_id reuses the existing login");
 
+  // --- Leave Application Form (rail item below Create Customer) -----------
+  const railOrder = await page.evaluate(() => {
+    const all = [
+      ...document.querySelectorAll("[data-nav-create-customer],[data-nav-leave-application-form]"),
+    ];
+    return {
+      customer: all.findIndex((el) => el.hasAttribute("data-nav-create-customer")),
+      leaveForm: all.findIndex((el) => el.hasAttribute("data-nav-leave-application-form")),
+    };
+  });
+  assert(
+    railOrder.customer >= 0 && railOrder.leaveForm === railOrder.customer + 1,
+    `Leave Application Form rail item sits directly below Create Customer (customer=${railOrder.customer}, leaveForm=${railOrder.leaveForm})`
+  );
+
+  await page.locator("[data-nav-leave-application-form]").first().click();
+  await page.waitForURL(/userDashboard\/leave-application-form$/, { timeout: 90_000 });
+  await page.locator("[data-leave-intro]").first().waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "Leave Application Form route opens a payment-entry-style pane");
+
+  assert(
+    (await page.locator('[data-leave-form="create-leave-application"]').count()) === 0,
+    "the Leave Application form stays hidden until Apply for Leave is clicked"
+  );
+  await page.locator('[data-leave-action="apply"]').first().click();
+  const leaveForm = page.locator('[data-leave-form="create-leave-application"]').first();
+  await leaveForm.waitFor({ state: "visible", timeout: 30_000 });
+  assert(true, "Apply for Leave opens the Leave Application form");
+
+  await page.locator('[data-leave-action="submit"]').first().click();
+  const leaveReqToast = page.locator(".Toastify__toast", { hasText: /পূরণ করুন|Fill in/i }).first();
+  await leaveReqToast.waitFor({ state: "visible", timeout: 15_000 });
+  assert(true, "submitting an empty leave form shows the required-fields toast");
+
+  // Employee + Leave Type options come from the ERP masters.
+  await pickSelect(page, /কর্মচারী|Employee/i, "MD Shahzalal Amin Surker (HR-EMP-00005)");
+  await pickSelect(page, /ছুটির ধরন|Leave type/i, "Casual Leave");
+
+  // Leave Approver resolved from the employee's Department `leave_approvers`.
+  await page.waitForFunction(
+    () =>
+      document.querySelector("[data-leave-approver]")?.getAttribute("data-leave-approver") ===
+      "magneticsolutionltdbd@gmail.com",
+    undefined,
+    { timeout: 30_000 }
+  );
+  const approverText = await page.locator("[data-leave-approver]").first().innerText();
+  assert(
+    /MD Shahzalal Amin Surker/.test(approverText),
+    "leave approver auto-filled from the department leave_approvers"
+  );
+
+  await page.getByLabel(/শুরুর তারিখ|From date/i).first().fill("2027-02-01");
+  await page.getByLabel(/শেষ তারিখ|To date/i).first().fill("2027-02-03");
+  await page.getByLabel(/কারণ|Reason/i).first().fill("E2E leave request");
+  await page.locator('[data-leave-action="submit"]').first().click();
+
+  const leaveCreatedToast = page.locator(".Toastify__toast", { hasText: /HR-LAP-2026-00005/ }).first();
+  await leaveCreatedToast.waitFor({ state: "visible", timeout: 60_000 });
+  assert(true, "toast names the new Leave Application (HR-LAP-2026-00005)");
+
+  await page.locator("[data-leave-intro]").first().waitFor({ state: "visible", timeout: 30_000 });
+  assert(true, "after submit the pane returns to the intro card");
+
+  const afterLeave = await readHrMock();
+  const createdLeave = (afterLeave.leaveApplications ?? []).find(
+    (row) => row.name === "HR-LAP-2026-00005"
+  );
+  assert(Boolean(createdLeave), "Leave Application HR-LAP-2026-00005 exists in the ERP table");
+  assert(createdLeave.employee === "HR-EMP-00005", "Leave Application employee saved");
+  assert(createdLeave.leave_type === "Casual Leave", "Leave Application leave_type saved");
+  assert(
+    createdLeave.from_date === "2027-02-01" && createdLeave.to_date === "2027-02-03",
+    "Leave Application dates saved"
+  );
+  assert(createdLeave.total_leave_days === 3, "Leave Application total_leave_days computed (3)");
+  assert(
+    createdLeave.leave_approver === "magneticsolutionltdbd@gmail.com",
+    "Leave Approver resolved from the department leave_approvers"
+  );
+  assert(
+    createdLeave.leave_approver_name === "MD Shahzalal Amin Surker",
+    "Leave Approver name resolved from the User record"
+  );
+  assert(
+    createdLeave.status === "Open" && createdLeave.docstatus === 0,
+    "new Leave Application lands Open / draft (submitted from Desk)"
+  );
+  assert(
+    createdLeave.description === "E2E leave request",
+    "Leave Application description saved"
+  );
+
   // --- no JS errors on the way --------------------------------------------
   assert(pageErrors.length === 0, "no uncaught page errors during the HR walk");
 
@@ -438,11 +539,23 @@ try {
       (await pg.locator("[data-nav-hr]").count()) === 0,
       "HR rail item is hidden for a portal customer"
     );
+    assert(
+      (await pg.locator("[data-nav-leave-application-form]").count()) === 0,
+      "Leave Application Form rail item is hidden for a portal customer"
+    );
     await pg.goto(`${APP_URL}/userDashboard/hr`, { waitUntil: "domcontentloaded" });
     await pg.waitForTimeout(1500);
     assert(
       pg.url().includes("/clientDashboard"),
       `direct visit to /userDashboard/hr redirects a customer to the client dashboard (${pg.url()})`
+    );
+    await pg.goto(`${APP_URL}/userDashboard/leave-application-form`, {
+      waitUntil: "domcontentloaded",
+    });
+    await pg.waitForTimeout(1500);
+    assert(
+      pg.url().includes("/clientDashboard"),
+      `direct visit to /userDashboard/leave-application-form redirects a customer to the client dashboard (${pg.url()})`
     );
     await ctx.close();
   }

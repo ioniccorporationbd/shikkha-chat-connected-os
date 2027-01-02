@@ -91,3 +91,34 @@ export interface SelectOption {
   value: string;
   label: string;
 }
+
+/** One Employee choice in the Leave Application form (approver pre-resolved). */
+export interface LeaveFormEmployeeOption {
+  name: string;
+  employee_name: string;
+  department?: string;
+  designation?: string;
+  company?: string;
+  status?: string;
+  /** User resolved from the Department `leave_approvers` child table. */
+  leave_approver?: string;
+  leave_approver_name?: string;
+}
+
+export interface LeaveFormOptions {
+  employees: LeaveFormEmployeeOption[];
+  leave_types: { name: string }[];
+}
+
+export interface LeaveApplicationCreateInput {
+  employee: string;
+  leave_type: string;
+  from_date: string;
+  to_date: string;
+  description?: string;
+}
+
+export interface LeaveApplicationCreateResult {
+  row: LeaveApplicationRow;
+  verified: boolean;
+}

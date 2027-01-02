@@ -7,7 +7,10 @@ import type {
   EmployeeCreateResult,
   EmployeeFormOptions,
   EmployeeListPayload,
+  LeaveApplicationCreateInput,
+  LeaveApplicationCreateResult,
   LeaveApplicationListPayload,
+  LeaveFormOptions,
   LeaveApplicationStatusInput,
   LeaveApplicationStatusResult,
 } from "./types";
@@ -47,4 +50,21 @@ export function createHrEmployee(
   language: string
 ): Promise<EmployeeCreateResult> {
   return postJson<EmployeeCreateResult>("/api/hr/employees/create", { data, language });
+}
+
+/** `GET /api/hr/leave-form-options` — Employee + Leave Type options for the form. */
+export function fetchHrLeaveFormOptions(language: string): Promise<LeaveFormOptions> {
+  const params = new URLSearchParams({ language });
+  return getJson<LeaveFormOptions>(`/api/hr/leave-form-options?${params.toString()}`);
+}
+
+/** `POST /api/hr/leave-applications/create` — file an Open Leave Application. */
+export function createHrLeaveApplication(
+  data: LeaveApplicationCreateInput,
+  language: string
+): Promise<LeaveApplicationCreateResult> {
+  return postJson<LeaveApplicationCreateResult>("/api/hr/leave-applications/create", {
+    data,
+    language,
+  });
 }
