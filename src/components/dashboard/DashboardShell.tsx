@@ -890,7 +890,7 @@ export default function DashboardShell({
               >
                 <span className={navLabelClass(leaveActive)}>
                   <HrLeaveIcon className="shrink-0 text-[15px]" />
-                  <span className="truncate">{copy.nav.hrLeaveApplication}</span>
+                  <span className="truncate">{copy.nav.hrLeaveApplicationList}</span>
                 </span>
               </button>
             </div>

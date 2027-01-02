@@ -199,6 +199,14 @@ try {
     hrEntryOrder !== 0,
     "Leave Application entry sits below Employee in the HR drop-down"
   );
+  const leaveNavLabel = await page
+    .locator("[data-nav-hr-leave-application]")
+    .first()
+    .innerText();
+  assert(
+    /ছুটির আবেদন তালিকা|Leave Application List/i.test(leaveNavLabel),
+    "the HR drop-down entry reads Leave Application List"
+  );
 
   // Clicking HR a second time collapses the group again.
   await page.locator("[data-nav-hr-toggle]").first().click();

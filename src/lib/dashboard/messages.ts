@@ -17,6 +17,7 @@ export interface DashboardCopy {
     hrEmployee: string;
     /** HR rail drop-down entry (`/userDashboard/hr/leave-application`). */
     hrLeaveApplication: string;
+    hrLeaveApplicationList: string;
     expenseClaim: string;
     /** Staff-only make-a-payment form (`/userDashboard/payment-entry`). */
     paymentEntry: string;
@@ -177,6 +178,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       hr: "এইচআর",
       hrEmployee: "কর্মচারী",
       hrLeaveApplication: "ছুটির আবেদন",
+      hrLeaveApplicationList: "ছুটির আবেদন তালিকা",
       expenseClaim: "এক্সপেন্স ক্লেম",
       paymentEntry: "পেমেন্ট এন্ট্রি",
       journalEntry: "জার্নাল এন্ট্রি",
@@ -355,6 +357,7 @@ export const dashboardCopy: Record<"bn" | "en", DashboardCopy> = {
       hr: "HR",
       hrEmployee: "Employee",
       hrLeaveApplication: "Leave Application",
+      hrLeaveApplicationList: "Leave Application List",
       expenseClaim: "Expense Claim",
       paymentEntry: "Payment Entry",
       journalEntry: "Journal Entry",
